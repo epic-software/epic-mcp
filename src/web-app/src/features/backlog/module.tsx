@@ -10,6 +10,7 @@ import { useStorageRoute } from "../../lib/use-storage-route"
 import { RegisterViewPicker } from "../../lib/view-picker"
 import { backlogGateway, type Storage } from "./gateway"
 import { Planner } from "./planner"
+import { loadBacklogFonts } from "./typography"
 
 const home = route("backlog", "")
 const local = route("backlog", "local")
@@ -31,6 +32,7 @@ export const connectedBacklogFeature: EpicFeature = {
 }
 
 function Backlog({ context, hash, localOnly }: { context: PageContext; hash: string; localOnly?: boolean }) {
+  useLayoutEffect(loadBacklogFonts, [])
   const connected = useContext(Connected)
   const { storage } = useStorageRoute<Storage>(context, hash, connected && !localOnly ? "connected" : "local")
   return <StoragePage key={storage} storage={storage} context={context} />
@@ -70,7 +72,7 @@ function StoragePage({ storage, context }: { storage: Storage; context: PageCont
   const destination = storage === "connected" ? "Connected · " + (catalog.data?.host ?? "Epic host") : "Local · This PC"
   return <Page title="Backlog" actions={<Button variant="ghost" size="icon-sm" aria-label="Refresh backlog"
     disabled={loading} onClick={() => { catalog.reload(); read.reload() }}><RefreshCw aria-hidden className={loading ? "animate-spin" : ""} /></Button>}>
-    <div className="mx-auto w-full max-w-[1272px] space-y-4 p-4 sm:p-6">
+    <div className="backlog-type mx-auto w-full max-w-[1272px] space-y-4 p-4 sm:p-6">
       {error ? <div role="alert" className="space-y-3 rounded-xl border p-6 text-sm">
         <h2 className="font-semibold">{storage === "connected" ? "Connected backlog unavailable" : "Local backlog unavailable"}</h2>
         <p>{error.message}</p><Button variant="outline" onClick={catalog.error ? catalog.reload : read.reload}>Retry</Button>

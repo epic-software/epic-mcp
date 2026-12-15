@@ -8,7 +8,7 @@ import { Status, stripes } from "./status"
 function Facts({ fields }: { fields: Record<string, string | undefined | null> }) {
   return <dl className="grid gap-3 text-sm sm:grid-cols-2">
     {Object.entries(fields).map(([name, value]) => value && <div key={name}>
-      <dt className="text-xs font-medium text-muted-foreground">{name}</dt><dd className="whitespace-pre-wrap">{value}</dd>
+      <dt className="text-xs font-medium text-muted-foreground">{name}</dt><dd className="backlog-copy">{value}</dd>
     </div>)}
   </dl>
 }
@@ -19,7 +19,7 @@ function Comparison({ data, id }: { data: View; id: string }) {
   if (!list.length) return null
   const changes = scopeChanges(data, id, index)
   return <section className="space-y-3">
-    <h3 className="font-semibold">Scope changes</h3>
+    <h3>Scope changes</h3>
     <select aria-label="Compare baseline" value={index} onChange={e => setIndex(Number(e.target.value))}
       className="h-9 w-full rounded-md border bg-background px-2">
       {list.map(b => <option key={b.i} value={b.i}>{b.name} · {b.actor} · {new Date(b.recordedAt).toLocaleString()}</option>)}
@@ -41,9 +41,9 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
   const item = kind === "item" && plan.items.find(i => i.id === id)
   const requirement = kind === "requirement" && data.requirements.find(r => r.id === id)
   const evidence = kind === "evidence" && plan.evidence.find(e => e.observation.id === id)
-  const criterion = gate ? gate.criterion : test ? test.criterion : undefined
+  const criterion = gate ? gate.criterion : test ? test.criterion : evidence ? evidence.observation.summary : undefined
   const title = milestone ? milestone.title : gate ? gate.title : test ? test.title : item ? item.title : requirement ? requirement.description
-    : evidence ? evidence.observation.summary : undefined
+    : evidence ? evidence.observation.stage + " evidence" : undefined
   const milestoneId = gate ? gate.milestoneId : milestone ? milestone.id : undefined
   const gateId = gate ? gate.id : undefined
   const review = milestoneId !== undefined ? data.readiness.find(r => r.milestoneId === milestoneId && r.gateId === (gateId ?? null)) : undefined
@@ -56,34 +56,38 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
   const status = item ? item.state : evidence ? evidence.observation.result : milestone ? review?.state : combined(checks)
 
   function link(label: string, destination: Panel, result?: string) {
-    return <button type="button" className="flex w-full cursor-pointer items-center gap-3 border-t py-3 text-left text-[13px] hover:text-primary"
+    const observation = destination.kind === "evidence"
+    return <button type="button" className="group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2.5 gap-y-1.5 border-t py-3 text-left text-[0.8125rem] leading-normal hover:text-primary"
       data-backlog-link={JSON.stringify(destination)} onClick={() => open(destination)}>
       <span className="min-w-0 flex-1">
-        <span className="mb-1 block text-xs text-muted-foreground">{destination.id}</span>
-        <span className="font-semibold">{label}</span>
+        <span className="backlog-id block">{destination.id}</span>
+        {!observation && <span className="mt-0.5 block font-semibold">{label}</span>}
       </span>
       {result && <Status value={result} />}
-      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+      <ChevronRight className="col-start-3 size-4 text-muted-foreground" aria-hidden />
+      {observation && <span className="backlog-copy col-span-full group-hover:text-primary">{label}</span>}
     </button>
   }
   function action(label: string, destination: Panel) {
-    return <Button type="button" size="sm" variant="outline" className="h-auto max-w-full py-2 text-left whitespace-normal"
+    return <Button type="button" size="sm" variant="outline" className="h-auto max-w-full py-2 text-left text-[0.8125rem] leading-normal font-semibold whitespace-normal"
       data-backlog-link={JSON.stringify(destination)} onClick={() => open({ ...destination, edit: true })}>{label}</Button>
   }
   function progress(p: Progress) {
     const history = plan.evidence.filter(({ observation: o }) => o.target === p.target && o.targetId === id && o.gateId === p.gateId)
     return <section key={p.gateId} className="space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[15px] font-bold">Evidence{checks.length > 1 && " · " + p.gateId}</h3>
+      {checks.length > 1 && <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3>Evidence · {p.gateId}</h3>
         {action("Record evidence", { kind: "evidence", target: p })}
-      </div>
+      </div>}
       {!history.length && <p className="text-muted-foreground">No evidence recorded.</p>}
       {(["Verification", "Implementation"] as const).map(stage => {
         const records = history.filter(e => e.observation.stage === stage).reverse()
         const latest = records[0]?.observation
         if (!latest) return null
         return <div key={stage}>
-          <div className="text-xs font-medium text-muted-foreground">{stage} · {latest.environment}</div>
+          <div className="mb-1 flex flex-wrap items-baseline gap-x-2"><h3>{stage} evidence</h3>
+            <span className="text-xs text-muted-foreground">{latest.environment}</span>
+          </div>
           {link(latest.summary, { kind: "evidence", id: latest.id }, stage === "Verification" ? p.verification : p.implementation)}
           {records.length > 1 && <details>
             <summary className="cursor-pointer">Earlier {stage.toLowerCase()} ({records.length - 1})</summary>
@@ -93,14 +97,14 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
       })}
     </section>
   }
-  return <div className="min-w-0 space-y-6 text-sm [&_h3]:text-[15px] [&_h3]:font-bold">
+  return <div className="min-w-0 space-y-6 text-sm leading-normal">
     <div>
       <div className="flex flex-wrap items-center gap-2">
         {status && <Status value={status} />}
-        <span className="text-xs text-muted-foreground">{id}</span>
+        <span className="backlog-id">{id}</span>
       </div>
-      <h2 className="mt-3.5 text-2xl leading-snug font-bold tracking-[-.035em] whitespace-pre-wrap text-pretty">{title}</h2>
-      {criterion && <p className="mt-2 leading-relaxed whitespace-pre-wrap text-muted-foreground">{criterion}</p>}
+      <h2 className="mt-3.5 whitespace-pre-wrap">{title}</h2>
+      {criterion && <p className="backlog-copy mt-[0.5625rem]">{criterion}</p>}
     </div>
     <div className="flex flex-wrap gap-2">
       {!evidence && action("Edit", panel)}
@@ -110,6 +114,7 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
       {gate && (data.requirements.length ? action("Link requirement", { kind: "mapping", gateId: gate.id }) : action("New requirement", { kind: "requirement" }))}
       {requirement && !!plan.gates.length && action("Link gate", { kind: "mapping", requirementId: id })}
       {requirement && !!data.scenarios.length && action("Manage scenarios", { kind: "scenario", requirementId: id })}
+      {checks.length === 1 && action("Record evidence", { kind: "evidence", target: checks[0] })}
       {review && action("Record decision", { kind: "decision", milestoneId, gateId })}
       {!item && !evidence && action("Create follow-up", { kind: "item", title: "Follow up on " + id, milestoneId: milestoneId ??
         (test ? plan.gates.find(g => g.id === test.gateId)?.milestoneId : undefined), gateId: gateId ?? (test ? test.gateId : undefined),
@@ -134,8 +139,8 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
       "Recorded by": evidence.actor, "Recorded at": new Date(evidence.recordedAt).toLocaleString() }} />}
     {checks.map(progress)}
     {review && <section className="space-y-2 rounded-lg bg-muted/60 p-4">
-      <h3 className="font-semibold">Readiness · {review.state}</h3>
-      <ul className="list-disc space-y-1 pl-4">{review.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul>
+      <h3>Readiness · {review.state}</h3>
+      <ul className="backlog-copy list-disc space-y-1 pl-4">{review.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul>
       {plan.decisions.filter(d => d.milestoneId === milestoneId && d.gateId === (gateId ?? null)).reverse().map((d, i) =>
         <div key={i} className="border-t pt-2">
           <strong>{d.outcome}</strong> · {d.actor} · {new Date(d.recordedAt).toLocaleString()} {d.scope !== review.scope && "· Previous scope"}
@@ -143,7 +148,7 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
         </div>)}
     </section>}
     {milestone && <>
-      <h3 className="font-semibold">Gates</h3>
+      <h3>Gates</h3>
       {plan.gates.filter(g => g.milestoneId === id).map(g => <div key={g.id}>{link(g.title, { kind: "gate", id: g.id })}</div>)}
       <Comparison data={data} id={milestone.id} />
     </>}
@@ -172,7 +177,7 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
       </div>)}
     </section>}
     {requirement && <>
-      <h3 className="font-semibold">Related gates and business scenarios</h3>
+      <h3>Related gates and business scenarios</h3>
       {applicable.map(g => <div key={g.id}>{link(g.title, { kind: "gate", id: g.id })}</div>)}
       {plan.scenarios.filter(s => s.requirementId === id).map(s => {
         const scenario = data.scenarios.find(c => s.domainId === c.domainId && s.scenarioId === c.scenarioId)

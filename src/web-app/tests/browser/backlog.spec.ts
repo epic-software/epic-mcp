@@ -34,18 +34,29 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
         }
       }, true)
     })
-    await page.setViewportSize({ width: 1440, height: 860 })
     await page.goto("/epic-app.html?view=backlog&connected&initial=research")
     const app = page.frameLocator("iframe[title=Epic]")
     await expect(app.getByText(/Connected · https:.*Research team/)).toBeVisible()
+    const viewport = app.locator("html")
+    // The test host adds its own margins. The embedded view owns the sheet width.
+    const inset = await page.evaluate(() => window.innerWidth) - await viewport.evaluate(el => el.clientWidth)
+    async function resizeView(width: number) {
+      await page.setViewportSize({ width: width + inset, height: 860 })
+      await expect.poll(() => viewport.evaluate(el => el.clientWidth)).toBe(width)
+    }
+    await resizeView(1536)
     await app.getByRole("button", { name: "New proposal" }).click()
     const dialog = app.getByRole("dialog")
-    const viewport = app.locator("html")
     await expect.poll(() => dialog.evaluate(element => {
       const box = element.getBoundingClientRect()
       const frame = element.ownerDocument.documentElement
       return [box.top, box.right - frame.clientWidth, box.height - frame.clientHeight, box.width]
-    })).toEqual([0, 0, 0, 1120])
+    })).toEqual([0, 0, 0, 896])
+    await resizeView(1920)
+    await expect(dialog).toHaveCSS("width", "992px")
+    await resizeView(768)
+    await expect.poll(() => dialog.evaluate(el => el.getBoundingClientRect().width / el.ownerDocument.documentElement.clientWidth)).toBeCloseTo(0.8, 2)
+    await resizeView(1440)
     await dialog.getByLabel("Title").fill("Export customer history")
     await dialog.getByRole("button", { name: "Save work item" }).click()
     await expect(dialog.getByLabel("Title")).toBeDisabled()
@@ -64,12 +75,12 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
     const row = app.getByRole("button", { name: /Export customer history/ })
     await row.click()
     await expect(dialog.getByRole("button", { name: "Close details" })).toBeFocused()
-    await page.setViewportSize({ width: 390, height: 780 })
+    await resizeView(390)
     await expect.poll(() => dialog.evaluate(el => el.getBoundingClientRect().width)).toBe(await viewport.evaluate(el => el.clientWidth))
     await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
     await page.keyboard.press("Escape")
     await expect(row).toBeFocused()
-    await page.setViewportSize({ width: 1440, height: 860 })
+    await resizeView(1440)
     await app.getByRole("link", { name: "Local backlog" }).click()
     await expect(app.getByText(/Local · This PC · Private research/)).toBeVisible()
     await expect(app.getByText("Export customer history")).toHaveCount(0)

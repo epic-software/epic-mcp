@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { defineConfig, type Plugin } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
@@ -15,7 +16,9 @@ function verifyEpicAsset(): Plugin {
         if (Object.keys(bundle).length !== 1 || html?.type !== "asset" || typeof html.source !== "string") {
           this.error("Epic must build to one self-contained HTML resource.")
         }
-        html.source = html.source.replace(/\r\n|\r|\n/g, "\r\n")
+        // The MCP host distributes the fonts inside the HTML, so the license must travel with it.
+        const license = readFileSync(new URL("./src/features/backlog/assets/open-sans-OFL.txt", import.meta.url), "utf8")
+        html.source = html.source.replace("</head>", "<!--\n" + license + "-->\n</head>").replace(/\r\n|\r|\n/g, "\r\n")
       },
     },
   }

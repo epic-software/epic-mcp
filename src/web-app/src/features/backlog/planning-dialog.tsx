@@ -100,7 +100,7 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
   return <Sheet open onOpenChange={value => { if (!value) requestClose("close") }}>
     <SheetContent side="right" showCloseButton={false}
       overlayClassName="bg-slate-950/35 backdrop-blur-[2px]"
-      className="h-dvh w-full gap-0 overflow-hidden bg-card text-card-foreground shadow-2xl sm:max-w-[1120px] motion-reduce:animate-none"
+      className="backlog-type backlog-sheet h-dvh w-full gap-0 overflow-hidden bg-card shadow-2xl sm:w-4/5 sm:max-w-[calc(25%_+_32rem)] motion-reduce:animate-none"
       onOpenAutoFocus={event => {
         if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement
         event.preventDefault()
@@ -117,7 +117,7 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
         {trail.length > 0 && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => requestClose("back")}>
           <ArrowLeft aria-hidden />Back
         </Button>}
-        <SheetTitle className="min-w-0 text-sm text-muted-foreground">{group}</SheetTitle>
+        <SheetTitle className="min-w-0 text-sm leading-normal text-muted-foreground">{group}</SheetTitle>
         <SheetDescription className="min-w-0 flex-1 truncate text-right text-xs max-sm:sr-only">{destination}</SheetDescription>
         <Button ref={closeButton} type="button" className="ml-auto shrink-0" variant="ghost" size="icon" aria-label="Close details"
           disabled={busy} onClick={() => requestClose("close")}><X aria-hidden /></Button>
@@ -125,7 +125,7 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
       {panel.edit ? <form key={panel.kind} onSubmit={submit} onChange={() => { setDirty(true); setDiscard(undefined) }}
         className="flex min-h-0 flex-1 flex-col wrap-anywhere">
         <section ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 sm:px-7 sm:py-6">
-          <h2 className="text-2xl font-bold tracking-tight">{prefix}{title}{panel.id && " · " + panel.id}</h2>
+          <h2>{prefix}{title}{panel.id && " · " + panel.id}</h2>
           <p className="mt-2 mb-6 text-sm text-muted-foreground">{destination} · Required fields are marked *</p>
           <fieldset disabled={busy || !!uncertain} className="min-w-0 space-y-4">
             <Editor panel={panel} data={props.data} />

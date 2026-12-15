@@ -148,12 +148,12 @@ function Listing({ tab, rows, filter, open, create, clear, pending }: {
       })}</TableRow></TableHeader>
       <TableBody>{matches.slice(current * 10, current * 10 + 10).map(row => {
         const inspect = () => open({ kind: tab, id: row.id })
-        return <TableRow key={row.id} className="cursor-pointer [&_td]:px-4 [&_td]:py-4 [&_td]:text-[13px] [&_td]:wrap-anywhere [&_td]:whitespace-normal" onClick={event => {
+        return <TableRow key={row.id} className="cursor-pointer [&_td]:px-4 [&_td]:py-4 [&_td]:text-[0.8125rem] [&_td]:leading-normal [&_td]:wrap-anywhere [&_td]:whitespace-normal" onClick={event => {
           event.currentTarget.querySelector("button")?.focus({ preventScroll: true })
           inspect()
         }}>
           <TableCell><button type="button" onClick={e => { e.stopPropagation(); inspect() }} className="block cursor-pointer text-left hover:underline">
-            <span className="block text-xs font-medium text-primary">{row.id}</span>
+            <span className="backlog-id mb-0.5 block">{row.id}</span>
             <strong className="line-clamp-2 font-semibold">{row.title}</strong>
             <span className="text-xs text-muted-foreground">{row.subtitle}</span>
           </button></TableCell>
