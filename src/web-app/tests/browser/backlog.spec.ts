@@ -3,7 +3,24 @@ import { expect, type Page } from "@playwright/test"
 import type { View } from "../../src/features/backlog/gateway"
 import { test } from "./fixtures/test"
 
-test("Backlog selects connected storage first and holds an uncertain edit for exact replay",
+async function selectBacklog(page: Page) {
+  await page.goto("/epic-app.html?view=index&views=index,backlog&connected&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const modules = app.getByRole("combobox", { name: "Epic module" })
+  await modules.selectOption({ label: "Backlog" })
+  await expect(modules).toHaveValue("backlog")
+  return app
+}
+
+async function returnToBacklog(app: Awaited<ReturnType<typeof selectBacklog>>) {
+  const body = app.locator("body")
+  await body.evaluate(el => el.ownerDocument.defaultView?.history.back())
+  await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveValue("index")
+  await body.evaluate(el => el.ownerDocument.defaultView?.history.forward())
+  await expect(app.getByRole("combobox", { name: "Epic module", includeHidden: true })).toHaveValue("backlog")
+}
+
+test("Backlog shows only Milestones and holds an uncertain edit for exact replay",
   { tag: "@requirement:backlog-connected-planning" }, async ({ page }, testInfo) => {
     await page.addInitScript(() => {
       if (window !== window.top) return
@@ -18,16 +35,16 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
         const send = (result: unknown) => (event.source as Window).postMessage({ jsonrpc: "2.0", id, result }, { targetOrigin: location.origin })
         const answer = (data: unknown) => send({ content: [], structuredContent: { data, storage, host: "https://epic.test" } })
         const workspaceId = "workspace-1"
-        const connected = storage === "connected"
+        if (storage !== "connected") throw new Error("Backlog requires the platform")
         if (params.name === "backlog_catalog") {
-          answer({ workspaces: [{ id: workspaceId, name: connected ? "Research team" : "Private research", code: "R" }] })
+          answer({ workspaces: [{ id: workspaceId, name: "Research team", code: "R" }] })
         } else if (params.name === "backlog_read" && args.workspaceId === workspaceId) {
           const backlogId = args.backlogId
-          const backlogs = [{ id: workspaceId, name: connected ? "Naga" : "Main" }, ...(connected ? [{ id: "mobile", name: "Mobile" }] : [])]
+          const backlogs = [{ id: workspaceId, name: "Naga" }, { id: "mobile", name: "Mobile" }]
           answer({ workspaceId, backlogId, backlogs, version: "read-version", progress: [], requirements: [], scenarios: [], currentScope: [], readiness: [],
-            plan: { revision: item && connected && backlogId === workspaceId ? 1 : 0, items: item && connected && backlogId === workspaceId ? [item] : [], milestones: [], gates: [], tests: [],
+            plan: { revision: item && backlogId === workspaceId ? 1 : 0, items: item && backlogId === workspaceId ? [item] : [], milestones: [], gates: [], tests: [],
               evidence: [], scenarios: [], decisions: [], baselines: [] } })
-        } else if (params.name === "backlog_change" && connected && args.workspaceId === workspaceId && args.change.expectedVersion === "read-version") {
+        } else if (params.name === "backlog_change" && args.workspaceId === workspaceId && args.change.expectedVersion === "read-version") {
           if (!previous) {
             previous = JSON.stringify(args)
             send({ isError: true, content: [{ type: "text", text: "Save unconfirmed" }], _meta: { "epic/writeOutcome": "Unknown" } })
@@ -38,8 +55,11 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
         }
       }, true)
     })
-    await page.goto("/epic-app.html?view=backlog&connected&initial=research")
-    const app = page.frameLocator("iframe[title=Epic]")
+    const app = await selectBacklog(page)
+    const links = app.getByRole("navigation", { name: "Epic pages" }).getByRole("link")
+    await expect(links).toHaveText(["Milestones"])
+    await expect(links).toHaveAttribute("aria-current", "page")
+    await expect(links).toHaveCSS("text-transform", "uppercase")
     await expect(app.getByText(/Connected · https:.*Research team/)).toBeVisible({ timeout: 15000 })
     const viewport = app.locator("html")
     // The test host adds its own margins. The embedded view owns the sheet width.
@@ -108,26 +128,23 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
     await page.screenshot({ path: testInfo.outputPath("backlog-dropdown.png"), animations: "disabled" })
     await page.keyboard.press("Escape")
     await expect(backlog).toBeFocused()
-    await app.getByRole("link", { name: "Local backlog" }).click()
-    await expect(app.getByText(/Local · This PC · Private research/)).toBeVisible()
-    await expect(trail.getByRole("combobox")).toHaveText(["Private research", "Main"])
-    await expect(app.getByText("Export customer history")).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath("milestones.png"), animations: "disabled" })
     await app.getByRole("button", { name: "New proposal" }).click()
-    await dialog.getByLabel("Title").fill("Private draft")
-    await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.back())
-    const guard = app.getByRole("dialog", { name: "Discard drafts?" })
-    await guard.getByRole("button", { name: "Keep drafts" }).click()
-    await expect(dialog.getByLabel("Title")).toHaveValue("Private draft")
-    await expect(app.getByRole("link", { name: "Local backlog", includeHidden: true })).toHaveAttribute("aria-current", "page")
+    await dialog.getByLabel("Title").fill("Proposal draft")
+    await returnToBacklog(app)
+    await expect(dialog.getByLabel("Title")).toHaveValue("Proposal draft")
+    await expect(app.getByRole("link", { name: /^Milestones$/i, includeHidden: true })).toHaveAttribute("aria-current", "page")
     await dialog.getByRole("button", { name: "Cancel" }).click()
     await dialog.getByRole("button", { name: "Discard draft" }).click()
-    await app.getByRole("link", { name: "Connected backlog" }).click()
     await app.getByRole("tab", { name: /Follow-up/ }).click()
     await expect(app.getByText("Export customer history")).toBeVisible()
+    await app.locator("body").evaluate(el => { el.ownerDocument.location.hash = "#/backlog/local" })
+    await expect(app.getByRole("link", { name: "Go to Backlog home" })).toBeVisible()
+    await expect(app.getByRole("button", { name: "New proposal" })).toHaveCount(0)
   })
 
 const planning = { tag: "@requirement:backlog-connected-planning" }
-type Write = { workspaceId: string; change?: { expectedVersion: string; item: { title: string; owner: string } }
+type Write = { storage: string; workspaceId: string; change?: { expectedVersion: string; item: { title: string; owner: string } }
   requirement?: { operationId: string; description: string } }
 
 async function openPlan(page: Page, mode: "refresh" | "uncertain" | "mapping" | "workspace" | "wording") {
@@ -139,7 +156,7 @@ async function openPlan(page: Page, mode: "refresh" | "uncertain" | "mapping" | 
     Object.assign(window, { writes })
     const research = { id: "workspace-1", code: "RSH", name: "Research" }
     const operations = { id: "workspace-3", code: "OPS", name: "Operations" }
-    let localCatalogs = 0
+    let catalogs = 0
     let reads = 0
     if (mode === "mapping") {
       const mappings = data.plan.gates[0].requirements
@@ -154,12 +171,13 @@ async function openPlan(page: Page, mode: "refresh" | "uncertain" | "mapping" | 
       event.stopImmediatePropagation()
       const args = params.arguments
       const { storage, workspaceId } = args
+      if (storage !== "connected") throw new Error("Backlog requires the platform")
       const send = (result: unknown) => (event.source as Window).postMessage({ jsonrpc: "2.0", id, result }, { targetOrigin: location.origin })
       const answer = (value: unknown) => send({ content: [], structuredContent: { data: value, storage, host: "https://epic.test" } })
       const unknown = () => send({ isError: true, content: [{ type: "text", text: "Lost reply" }], _meta: { "epic/writeOutcome": "Unknown" } })
       if (params.name === "backlog_catalog") {
-        if (storage === "local") localCatalogs++
-        answer({ workspaces: localCatalogs > 1 ? [research, operations] : [research] })
+        catalogs++
+        answer({ workspaces: catalogs > 1 ? [research, operations] : [research] })
       } else if (params.name === "backlog_read") {
         data.backlogId = workspaceId
         data.backlogs = [{ id: workspaceId, name: workspaceId === operations.id ? "Rollout" : "Main" }]
@@ -184,8 +202,7 @@ async function openPlan(page: Page, mode: "refresh" | "uncertain" | "mapping" | 
       }
     }, true)
   }, { data, mode })
-  await page.goto("/epic-app.html?view=backlog&connected&initial=research")
-  const app = page.frameLocator("iframe[title=Epic]")
+  const app = await selectBacklog(page)
   await expect(app.getByRole("button", { name: /g1.*Review/ })).toBeVisible({ timeout: 15000 })
   const dialog = app.getByRole("dialog")
   const writes = () => page.evaluate(() => (window as unknown as { writes: Write[] }).writes)
@@ -208,14 +225,12 @@ test("an editor opened during refresh keeps the version that supplied its fields
 
 test("Back protects the exact retry for an untouched prefilled follow-up", planning, async ({ page }) => {
   const { app, dialog, writes } = await openPlan(page, "uncertain")
-  await app.getByRole("link", { name: "Local backlog" }).click()
   await app.getByRole("button", { name: /g1.*Review/ }).click()
   await dialog.getByRole("button", { name: "Create follow-up" }).click()
   await dialog.getByRole("button", { name: "Save work item" }).click()
   const retry = dialog.getByRole("button", { name: "Retry same request" })
   await expect(retry).toBeVisible()
-  await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.back())
-  await app.getByRole("dialog", { name: "Discard drafts?" }).getByRole("button", { name: "Keep drafts" }).click()
+  await returnToBacklog(app)
   await retry.click()
   await expect(dialog).toHaveCount(0)
   const attempts = await writes()
@@ -241,22 +256,21 @@ test("Back reopens earlier mappings before restoring the selected link", plannin
 
 test("choosing the launch workspace after a catalogue refresh restores the write destination", planning, async ({ page }) => {
   const { app, dialog, writes } = await openPlan(page, "workspace")
-  await app.getByRole("link", { name: "Local backlog" }).click()
-  await expect(app.getByText(/Local · This PC · Research/)).toBeVisible()
+  await expect(app.getByText(/Connected · https:.*Research/)).toBeVisible()
   await app.getByRole("button", { name: "Refresh backlog" }).click()
   const picker = app.getByRole("combobox", { name: "Switch workspace" })
   for (const name of ["Operations", "Research"]) {
     await picker.click()
     await app.getByRole("option", { name, exact: true }).click()
     await expect(picker).toHaveText(name)
-    await expect(app.getByText("Local · This PC · " + name)).toBeVisible()
+    await expect(app.getByText("Connected · https://epic.test · " + name)).toBeVisible()
     await expect(app.getByRole("combobox", { name: "Switch backlog" })).toHaveText(name === "Operations" ? "Rollout" : "Main")
   }
   await app.getByRole("button", { name: "New proposal" }).click()
   await dialog.getByLabel("Title").fill("Research question")
   await dialog.getByRole("button", { name: "Save work item" }).click()
   await expect(dialog).toHaveCount(0)
-  expect((await writes())[0].workspaceId).toBe("workspace-1")
+  expect((await writes())[0]).toMatchObject({ storage: "connected", workspaceId: "workspace-1" })
 })
 
 test("a lost wording confirmation checks the saved text before another write", planning, async ({ page }) => {

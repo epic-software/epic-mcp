@@ -39,7 +39,7 @@ export const backlogParsers = {
   backlog_decide: response(receipt),
 }
 
-export type Storage = ReturnType<typeof storage>
+export const backlogStorage = "connected"
 export type View = ReturnType<typeof view>
 export type Gate = ReturnType<typeof gate>
 type Work = ReturnType<typeof item>
@@ -58,12 +58,12 @@ export function refused(failure: unknown) {
   return failure instanceof ToolError && (failure.writeOutcome === "NotCommitted" || failure.writeOutcome === "Rejected")
 }
 
-export function backlogGateway(bridge: ToolBridge, selected: Storage) {
+export function backlogGateway(bridge: ToolBridge) {
   const client = createToolClient(bridge)
   async function call<K extends keyof typeof backlogParsers>(name: K, args: Record<string, unknown>, signal?: AbortSignal) {
     type Result = ReturnType<typeof backlogParsers[K]>
-    const result = await client.call(name, { ...args, storage: selected }, backlogParsers[name] as Parser<Result>, { signal })
-    if (result.storage !== selected) throw new PayloadMismatch("Backlog returned a different storage.")
+    const result = await client.call(name, { ...args, storage: backlogStorage }, backlogParsers[name] as Parser<Result>, { signal })
+    if (result.storage !== backlogStorage) throw new PayloadMismatch("Backlog returned a different storage.")
     return result
   }
   async function read(workspaceId: string, signal?: AbortSignal, backlogId = workspaceId) {

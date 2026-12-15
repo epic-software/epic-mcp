@@ -61,7 +61,7 @@ requirement("backlog-gateway", "the Backlog client refuses a response from a dif
   const gateway = backlogGateway({ async callServerTool({ name }) {
     return { content: [], structuredContent: name === "backlog_change" ?
       { ...response, data: { workspaceId, backlogId: workspaceId, operationId: "other", revision: 1 } } : response }
-  } }, "connected")
+  } })
   const signal = new AbortController().signal
   await assert.rejects(gateway.read("other", signal), /different workspace/)
   await assert.rejects(gateway.save(workspaceId, { backlogId: workspaceId, operationId: "expected", expectedVersion: "v", item: response.data.plan.items[0] }), /not confirmed/)
@@ -78,7 +78,7 @@ requirement("backlog-gateway", "a different backlog cannot confirm a read, chang
     assert.equal((body as { backlogId: string }).backlogId, "second")
     return { content: [], structuredContent: name === "backlog_read" ? response :
       { ...response, data: { workspaceId, backlogId: workspaceId, operationId: "edit", revision: 1 } } }
-  } }, "connected")
+  } })
   await assert.rejects(gateway.read(workspaceId, undefined, "second"), /different backlog/)
   await assert.rejects(gateway.save(workspaceId, { ...meta, renameBacklog: "App" }), /not confirmed/)
   await assert.rejects(gateway.save(workspaceId, { ...meta, decision: { milestoneId: "m", gateId: null,
@@ -97,7 +97,7 @@ requirement("backlog-gateway", "wording receipts match the submitted ID even whe
     assert.equal(name, "backlog_requirement_save")
     assert.deepEqual(args, { storage: "connected", workspaceId, requirement: { ...edit.requirement, operationId: edit.operationId } })
     return { content: [], structuredContent: { ...response, data } }
-  } }, "connected")
+  } })
   await gateway.save(workspaceId, edit)
   for (const mismatch of [{ workspaceId: "other" }, { operationId: "other" }, { submittedId: "STRASSE" }]) {
     data = { ...receipt, ...mismatch }
@@ -117,7 +117,7 @@ requirement("backlog-gateway", "a lost wording reply is reconciled without a sec
     if (name === "backlog_requirement_save") throw new Error("Lost reply")
     assert.deepEqual(args, { workspaceId, backlogId: workspaceId, storage: "connected" })
     return { content: [], structuredContent: response }
-  } }, "connected")
+  } })
   response.data.requirements = [{ id: original.id, description: edit.requirement.description, descriptionVersion: "v2" }]
   await gateway.save(workspaceId, edit)
   assert.deepEqual(calls, ["backlog_requirement_save", "backlog_read"])

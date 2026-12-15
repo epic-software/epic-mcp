@@ -1,22 +1,47 @@
 import { test, expect } from "@playwright/test"
 import { publishedApp } from "./published-app"
 
-test("connected launch requires sign-in and leaves local plans available by explicit choice", { tag: "@requirement:backlog-published" }, async ({ page }, testInfo) => {
-  const launch = await publishedApp("backlog", "Connected Backlog", testInfo, true)
+test("Backlog requires a host before showing any planning tools", { tag: "@requirement:backlog-published" }, async ({ page }, testInfo) => {
+  const launch = await publishedApp("backlog", "Backlog", testInfo)
   try {
     await page.goto(launch.url)
-    const app = page.frameLocator('iframe[title="Connected Backlog"]')
+    const app = page.frameLocator('iframe[title="Backlog"]')
+    await expect(app.getByText("Connect Epic to a host to open this page.")).toBeVisible({ timeout: 15000 })
+    await expect(app.getByRole("navigation", { name: "Epic pages" })).toHaveCount(0)
+    await expect(app.getByRole("button", { name: "New proposal" })).toHaveCount(0)
+  } finally { await launch.stop() }
+})
+
+test("Milestones requires sign-in without offering a local plan", { tag: "@requirement:backlog-published" }, async ({ page }, testInfo) => {
+  const launch = await publishedApp("backlog", "Backlog", testInfo, true)
+  try {
+    await page.goto(launch.url)
+    const app = page.frameLocator('iframe[title="Backlog"]')
     await expect(app.getByRole("alert")).toContainText("sign-in --host https://epic.invalid --client-id browser-test", { timeout: 15000 })
     await expect(app.getByRole("button", { name: "New proposal" })).toHaveCount(0)
-    await app.getByRole("link", { name: "Local backlog" }).click()
-    await expect(app.getByText(/Local · This PC · Smoke workspace/)).toBeVisible()
-    await expect(app.getByRole("button", { name: "New proposal" })).toBeVisible()
+    await expect(app.getByRole("navigation", { name: "Epic pages" }).getByRole("link")).toHaveText(["Milestones"])
+    await app.getByRole("button", { name: "Retry" }).click()
+    await expect(app.getByRole("alert")).toContainText("sign-in --host")
+    await expect(app.getByRole("button", { name: "New proposal" })).toHaveCount(0)
   } finally { await launch.stop() }
 })
 
 test("the published Backlog keeps a proposal, a gated milestone and evidence across launches", { tag: "@requirement:backlog-published" }, async ({ page }, testInfo) => {
-  const launch = await publishedApp("backlog", "Published Backlog", testInfo)
+  const launch = await publishedApp("backlog", "Published Backlog", testInfo, true)
   try {
+    // Stand in for the platform with the isolated MCP database so the packaged planner can exercise real edits offline.
+    await page.route("**/tool", async route => {
+      const request = route.request().postDataJSON()
+      if (!request.name.startsWith("backlog_")) return route.continue()
+      expect(request.arguments.storage).toBe("connected")
+      const response = await route.fetch({ postData: { ...request, arguments: { ...request.arguments, storage: "local" } } })
+      const result = await response.json()
+      if (result.structuredContent) {
+        expect(result.structuredContent.storage).toBe("local")
+        result.structuredContent = { ...result.structuredContent, storage: "connected", host: "https://epic.invalid" }
+      }
+      await route.fulfill({ response, json: result })
+    })
     page.setDefaultTimeout(12000)
     await page.goto(launch.url)
     const app = page.frameLocator('iframe[title="Published Backlog"]')

@@ -14,7 +14,7 @@
     },
     "backlog-connected-planning": {
       "suite": "browser",
-      "description": "Backlog opens the connected workspace first. The breadcrumb shows the workspace and active backlog as adjacent selectors. Keyboard and pointer selection change the plan and keep focus in the breadcrumb on narrow screens. Only the breadcrumb contains a backlog picker. Connected and local selections remain separate. The verification chart uses the Epic accent color. Details and editors share a full-height sheet on the right, with a fluid width that grows from 896 pixels at a 1536-pixel viewport to 992 at 1920 with the default text size. It uses at most 80 percent on tablets and fills a phone screen. The sheet fits narrow screens, focuses Close on entry and restores the opening record on Escape. After an uncertain change the draft is held for an identical retry. Switching storage keeps private and shared items separate, including when both workspaces have the same ID. Back and Forward protect drafts and uncertain saves, including untouched prefilled follow-ups. An editor opened during refresh keeps the version and values it started with. Switching workspaces updates the backlog name. Returning to the launch workspace after a catalogue refresh directs reads and writes to that workspace. Back restores expanded sections and keeps the originating link visible and focused. A lost wording reply is reconciled against the same workspace before retrying."
+      "description": "The module selector retains Backlog. Its only page link is Milestones, shown in uppercase and marked as current. The former local address cannot open a plan. The breadcrumb shows the workspace and active backlog as adjacent selectors. Keyboard and pointer selection change the plan and keep focus in the breadcrumb on narrow screens. Only the breadcrumb contains a backlog picker. The verification chart uses the Epic accent color. Details and editors share a full-height sheet on the right, with a fluid width that grows from 896 pixels at a 1536-pixel viewport to 992 at 1920 with the default text size. It uses at most 80 percent on tablets and fills a phone screen. The sheet fits narrow screens, focuses Close on entry and restores the opening record on Escape. After an uncertain change the draft is held for an identical retry. Navigating to Index and back with browser history preserves drafts and uncertain saves, including untouched prefilled follow-ups. An editor opened during refresh keeps the version and values it started with. Switching workspaces updates the backlog name. Returning to the launch workspace after a catalogue refresh directs reads and writes to that workspace. Back restores expanded sections and keeps the originating link visible and focused. A lost wording reply is reconciled against the same workspace before retrying."
     },
     "backlog-multiple-plans": {
       "suite": "contract",
@@ -46,7 +46,7 @@
     },
     "backlog-launch": {
       "suite": "process",
-      "description": "Selecting Backlog alone starts exactly Workspace and Backlog and offers only the Backlog view. The launcher refuses unknown views and lists enabled views in order. Index and Backlog expose separate local pages only on a connected installation. Explicit launch respects view order and the configured default. Index and Backlog refuse a local workspace restriction in connected mode and give the sign-in command when no credential is available."
+      "description": "Selecting Backlog alone starts exactly Workspace and Backlog and offers only the Backlog view. The launcher refuses unknown views and lists enabled views in order. The launch reports whether a platform connection is configured. Explicit launch respects view order and the configured default. Index and Backlog refuse a local workspace restriction in connected mode and give the sign-in command when no credential is available."
     },
     "backlog-summary": {
       "suite": "web",
@@ -54,7 +54,7 @@
     },
     "backlog-gateway": {
       "suite": "web",
-      "description": "The gateway checks storage, workspace, backlog on reads, changes and decisions, operation and the original requirement ID. It confirms an uncertain wording edit by reading the same workspace before offering another write. A changed version prevents a stale retry."
+      "description": "The app requests connected storage for every planning call and rejects local replies. The gateway checks workspace, backlog on reads, changes and decisions, operation and the original requirement ID. It confirms an uncertain wording edit by reading the same workspace before offering another write. A changed version prevents a stale retry."
     },
     "backlog-wire": {
       "suite": "contract",
@@ -62,7 +62,7 @@
     },
     "backlog-published": {
       "suite": "published",
-      "description": "The published app shows Main beside the workspace, updates the breadcrumb when a plan is renamed or created, rejects duplicate names and switches between independent backlogs after restart. The Requirements tab separates linked requirements from the shared workspace list. The published app persists proposals, milestone gates, Designer requirement mappings, evidence and decisions through the real MCP bridge and reloads them from a prepared database. The packaged sheet bundles regular, semibold and bold Open Sans. Headings use a bold 24-pixel title, evidence uses regular 14-pixel text with 1.65 line spacing and identifiers use monospace. Following a related record starts at the top of the sheet. Back restores the previous link and scroll position. A required mapping keeps a verified gate blocked until its own evidence is verified. A signed-out connected launch shows the host sign-in command and requires explicit local selection."
+      "description": "The published app shows Main beside the workspace, updates the breadcrumb when a plan is renamed or created, rejects duplicate names and switches between independent backlogs after restart. The Requirements tab separates linked requirements from the shared workspace list. The persistence test uses an isolated MCP database as a stand-in for the platform. It checks that the packaged app requests connected storage and reloads proposals, milestone gates, Designer requirement mappings, evidence and decisions. The packaged sheet bundles regular, semibold and bold Open Sans. Headings use a bold 24-pixel title, evidence uses regular 14-pixel text with 1.65 line spacing and identifiers use monospace. Following a related record starts at the top of the sheet. Back restores the previous link and scroll position. A required mapping keeps a verified gate blocked until its own evidence is verified. Without a configured host, the module asks for a connection. With a configured host, a signed-out user sees Milestones and the sign-in command. Neither case offers local planning."
     }
   }
 }

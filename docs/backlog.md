@@ -4,10 +4,11 @@ Use Backlog for proposals, planned work and milestone reviews. A workspace can h
 
 ## Open the module
 
-- Add `backlog` to `MCP_MODULES` and restart Epic. Use `epic_open` with `module` set to `backlog`, or select Backlog in the app switcher.
-- Include `designer` to work with local business scenarios. Backlog can author shared requirements independently.
+- Follow [Hosted MCP setup](hosted-mcp.md#epic-on-windows) to configure `EPIC_HOSTED_URL` and `EPIC_HOSTED_CLIENT_ID`. If Epic asks you to sign in, run the command it displays.
+- Add `backlog` to `MCP_MODULES` and restart Epic. Choose **Backlog** in the module selector or call `epic_open` with `module` set to `backlog`.
+- **Milestones** opens the platform planner. The platform supplies workspaces, requirements, scenarios and review decisions. The app requires a connection and offers no offline plan.
 - Prepare the database with the matching build. The `ScopeBacklogPlans` migration keeps earlier revisions on the original backlog. Back up the database before upgrading. Restore the backup if you need to roll back.
-- For a source build, choose an unused publish directory and a database path. The example creates an isolated installation. Register a workspace through Workspace before planning locally.
+- For a source build, choose an unused publish directory and a database path. The example creates an isolated installation. Configure the platform connection before opening the planner.
 
 ```powershell
 $build = 'artifacts/planning'
@@ -39,11 +40,10 @@ $env:MCP_MODULES = 'workspace,index,designer,backlog'
 
 The donut counts each requirement once in the selected scope. The bar on a gate counts only that gate's mappings. A mixed result is partial unless it includes a failure or stale evidence. Failed, stale and unchecked results count as open. Verification, readiness and a person's decision answer separate questions.
 
-## Connected storage
+## MCP tools
 
-- Follow [Hosted MCP setup](hosted-mcp.md#epic-on-windows) to configure `EPIC_HOSTED_URL` and `EPIC_HOSTED_CLIENT_ID`. The sign-in command uses the existing Index challenge on that host. Run the exact command returned by Epic if it needs a sign-in.
-- **Connected backlog** opens first. The host supplies its own workspace catalogue, requirements, scenarios and decisions. **Local backlog** is private to the installation. Choosing a local workspace with the same ID never synchronizes plans.
-- A failed host request leaves the connected page in error. Select local explicitly to work offline. A local workspace allow-list cannot constrain the host, so the server refuses a connected launch with `MCP_ALLOWED_WORKSPACES` set.
+- The app always requests `connected` storage. Retry a failed request on the same host. A local workspace allow-list cannot constrain the host, so the server refuses a connected launch with `MCP_ALLOWED_WORKSPACES` set.
+- Direct MCP callers can still use `local` storage. Those records stay on the installation, even when a workspace ID matches one on the platform.
 - Call `backlog_read` with storage and workspace ID to discover `backlogs` and open the original plan. Supply `backlogId` to read another one. Copy the returned ID and version into `change` or `decision`.
 - Use `createBacklog` or `renameBacklog` as the only edit in `backlog_change`. Each takes the proposed name. Creation uses the operation ID as the new backlog ID. Read the returned `backlogId` before editing the new plan.
 - Read before editing. A plan edit sends the reviewed version and a new UUID. An identical retry returns the original receipt. Reusing the ID for another edit or actor conflicts. After an uncertain response retain the request and reconcile on the same host. Requirement edits use Designer wording versions. Read the current wording to reconcile an uncertain requirement edit.
@@ -58,7 +58,7 @@ The donut counts each requirement once in the selected scope. The bar on a gate 
 | `backlog_decide` | Record an acceptance, rejection, waiver or reopening | Write permissions and `backlog.decide` |
 
 - Base permissions are `workspace.read` and `backlog.read`. All writes add `workspace.write` and `backlog.write`. All connected writes add `backlog.share`. Local plan operations also require `designer.read` when Designer is enabled.
-- When the Designer module is disabled, local Backlog still has access to the shared wording catalogue under Backlog permissions. Treat these permissions as access to that wording. Scenario selection requires the scenario provider.
+- When the Designer module is disabled, the local MCP service still has access to the shared wording catalogue under Backlog permissions. Treat these permissions as access to that wording. Scenario selection requires the scenario provider.
 
 ## Platform integration
 
@@ -66,7 +66,8 @@ The PC release ships the client. A platform deployment must include the [API pro
 
 ```mermaid
 flowchart LR
-  View[Backlog view] --> Tools[MCP tools]
+  View[Milestones page] -->|connected only| Tools[MCP tools]
+  Caller[Direct MCP caller] --> Tools
   Tools -->|connected| Client[HostConnection]
   Client -->|HTTPS| API[Platform Backlog API]
   API --> Shared[Host application service]
