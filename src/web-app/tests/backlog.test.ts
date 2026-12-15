@@ -35,6 +35,16 @@ requirement("backlog-summary", "a shared requirement counts once while each gate
   assert.deepEqual(countStatus(planningRows(data, "").requirement), [0, 0, 1])
 })
 
+requirement("backlog-summary", "the chart excludes wording that belongs only to another plan", () => {
+  const { data } = fixture()
+  data.requirements.push({ id: "R2", description: "Mobile sign-in", descriptionVersion: "v1" })
+  const rows = planningRows(data, "")
+  assert.deepEqual(rows.requirement.map(r => r.id), ["R1"])
+  assert.deepEqual(rows.workspaceRequirements.map(r => r.id), ["R1", "R2"])
+  data.plan.items[0].requirementIds = ["R2"]
+  assert.deepEqual(planningRows(data, "").requirement.map(r => r.id), ["R1", "R2"])
+})
+
 requirement("backlog-summary", "scope comparison identifies added work, removed tests and revised terms independently", () => {
   const { data } = fixture()
   const scope = data.currentScope[0]
@@ -50,19 +60,35 @@ requirement("backlog-gateway", "the Backlog client refuses a response from a dif
   const workspaceId = response.data.workspaceId
   const gateway = backlogGateway({ async callServerTool({ name }) {
     return { content: [], structuredContent: name === "backlog_change" ?
-      { ...response, data: { workspaceId, operationId: "other", revision: 1 } } : response }
+      { ...response, data: { workspaceId, backlogId: workspaceId, operationId: "other", revision: 1 } } : response }
   } }, "connected")
   const signal = new AbortController().signal
   await assert.rejects(gateway.read("other", signal), /different workspace/)
-  await assert.rejects(gateway.save(workspaceId, { operationId: "expected", expectedVersion: "v", item: response.data.plan.items[0] }), /not confirmed/)
+  await assert.rejects(gateway.save(workspaceId, { backlogId: workspaceId, operationId: "expected", expectedVersion: "v", item: response.data.plan.items[0] }), /not confirmed/)
   response.storage = "local"
   await assert.rejects(gateway.read(workspaceId, signal), /different storage/)
+})
+
+requirement("backlog-gateway", "a different backlog cannot confirm a read, change or review decision", async () => {
+  const response = fixture()
+  const { workspaceId } = response.data
+  const meta = { backlogId: "second", operationId: "edit", expectedVersion: "v" }
+  const gateway = backlogGateway({ async callServerTool({ name, arguments: args }) {
+    const body = name === "backlog_read" ? args : name === "backlog_decide" ? args?.decision : args?.change
+    assert.equal((body as { backlogId: string }).backlogId, "second")
+    return { content: [], structuredContent: name === "backlog_read" ? response :
+      { ...response, data: { workspaceId, backlogId: workspaceId, operationId: "edit", revision: 1 } } }
+  } }, "connected")
+  await assert.rejects(gateway.read(workspaceId, undefined, "second"), /different backlog/)
+  await assert.rejects(gateway.save(workspaceId, { ...meta, renameBacklog: "App" }), /not confirmed/)
+  await assert.rejects(gateway.save(workspaceId, { ...meta, decision: { milestoneId: "m", gateId: null,
+    outcome: "Rejected", expectedScope: "scope", reason: "Unfinished" } }), /not confirmed/)
 })
 
 requirement("backlog-gateway", "wording receipts match the submitted ID even when Unicode casing differs", async () => {
   const response = fixture()
   const { workspaceId } = response.data
-  const edit = { operationId: "edit", expectedVersion: "plan",
+  const edit = { backlogId: workspaceId, operationId: "edit", expectedVersion: "plan",
     requirement: { id: "straße", description: "Keep the address", expectedVersion: null } }
   const receipt = { workspaceId, operationId: edit.operationId, submittedId: edit.requirement.id,
     requirement: { id: "STRAßE", description: edit.requirement.description, descriptionVersion: "v1" } }
@@ -83,13 +109,13 @@ requirement("backlog-gateway", "a lost wording reply is reconciled without a sec
   const response = fixture()
   const { workspaceId } = response.data
   const original = response.data.requirements[0]
-  const edit = { operationId: "edit", expectedVersion: "plan",
+  const edit = { backlogId: workspaceId, operationId: "edit", expectedVersion: "plan",
     requirement: { id: original.id, description: "Keep all rows", expectedVersion: original.descriptionVersion } }
   const calls: string[] = []
   const gateway = backlogGateway({ async callServerTool({ name, arguments: args }) {
     calls.push(name)
     if (name === "backlog_requirement_save") throw new Error("Lost reply")
-    assert.deepEqual(args, { workspaceId, storage: "connected" })
+    assert.deepEqual(args, { workspaceId, backlogId: workspaceId, storage: "connected" })
     return { content: [], structuredContent: response }
   } }, "connected")
   response.data.requirements = [{ id: original.id, description: edit.requirement.description, descriptionVersion: "v2" }]

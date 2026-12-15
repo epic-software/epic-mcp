@@ -49,7 +49,7 @@ export function combined(checks: Progress[]) {
   return "Partial"
 }
 
-export function planningRows(data: View, milestone: string): Record<Tab, Row[]> {
+export function planningRows(data: View, milestone: string): Record<Tab, Row[]> & { workspaceRequirements: Row[] } {
   const { plan, progress, readiness } = data
   const gates = plan.gates.filter(g => !milestone || g.milestoneId === milestone)
   const ids = new Set(gates.map(g => g.id))
@@ -59,6 +59,15 @@ export function planningRows(data: View, milestone: string): Record<Tab, Row[]> 
   }
   const names = new Map(plan.milestones.map(m => [m.id, m.title]))
   const scoped = progress.filter(p => ids.has(p.gateId))
+  const linked = new Set([...plan.items.flatMap(item => item.requirementIds ?? []), ...plan.scenarios.map(link => link.requirementId)])
+  const workspaceRequirements = data.requirements.flatMap(r => {
+    const checks = scoped.filter(p => p.target === "Requirement" && p.targetId === r.id)
+    if (milestone && !checks.length) return []
+    const links = plan.scenarios.filter(s => s.requirementId === r.id)
+    const scenarios = links.map(s => data.scenarios.find(c => s.domainId === c.domainId && s.scenarioId === c.scenarioId)?.title ?? s.scenarioId)
+    return [{ id: r.id, title: r.description, status: combined(checks), gates: checks.map(p => p.gateId),
+      related: checks.map(p => p.gateId).join(", ") || "Unassigned", detail: scenarios.join(", ") || "No scenario linked" }]
+  })
   return {
     milestone: plan.milestones.map(m => {
       const assessment = readiness.find(r => !r.gateId && r.milestoneId === m.id)
@@ -72,14 +81,8 @@ export function planningRows(data: View, milestone: string): Record<Tab, Row[]> 
       coverage: scoped.filter(p => p.gateId === g.id && p.target === "Requirement").map(p => p.verification),
       related: (g.requirements?.length ?? 0) + " requirements", detail: latest.get(g.id) ?? g.criterion,
     })),
-    requirement: data.requirements.flatMap(r => {
-      const checks = scoped.filter(p => p.target === "Requirement" && p.targetId === r.id)
-      if (milestone && !checks.length) return []
-      const links = plan.scenarios.filter(s => s.requirementId === r.id)
-      const scenarios = links.map(s => data.scenarios.find(c => s.domainId === c.domainId && s.scenarioId === c.scenarioId)?.title ?? s.scenarioId)
-      return [{ id: r.id, title: r.description, status: combined(checks), gates: checks.map(p => p.gateId),
-        related: checks.map(p => p.gateId).join(", ") || "Unassigned", detail: scenarios.join(", ") || "No scenario linked" }]
-    }),
+    workspaceRequirements,
+    requirement: workspaceRequirements.filter(r => r.gates.length || linked.has(r.id)),
     test: plan.tests.filter(t => ids.has(t.gateId)).map(t => ({
       id: t.id, title: t.title, subtitle: t.code ?? t.requirementId ?? undefined, gates: [t.gateId],
       status: scoped.find(p => p.target === "Test" && p.targetId === t.id)?.verification ?? "Open",

@@ -14,11 +14,11 @@
     },
     "backlog-connected-planning": {
       "suite": "browser",
-      "description": "Backlog opens the connected workspace first. The verification chart uses the Epic accent color. Details and editors share a full-height sheet on the right, with a fluid width that grows from 896 pixels at a 1536-pixel viewport to 992 at 1920 with the default text size. It uses at most 80 percent on tablets and fills a phone screen. The sheet fits narrow screens, focuses Close on entry and restores the opening record on Escape. After an uncertain change the draft is held for an identical retry. Switching storage keeps private and shared items separate, including when both workspaces have the same ID. Back and Forward protect drafts and uncertain saves, including untouched prefilled follow-ups. An editor opened during refresh keeps the version and values it started with. Returning to the launch workspace after a catalogue refresh directs reads and writes to that workspace. Back restores expanded sections and keeps the originating link visible and focused. A lost wording reply is reconciled against the same workspace before retrying."
+      "description": "Backlog opens the connected workspace first. Switching backlogs in a narrow viewport replaces the previous plan and keeps the controls on screen. The verification chart uses the Epic accent color. Details and editors share a full-height sheet on the right, with a fluid width that grows from 896 pixels at a 1536-pixel viewport to 992 at 1920 with the default text size. It uses at most 80 percent on tablets and fills a phone screen. The sheet fits narrow screens, focuses Close on entry and restores the opening record on Escape. After an uncertain change the draft is held for an identical retry. Switching storage keeps private and shared items separate, including when both workspaces have the same ID. Back and Forward protect drafts and uncertain saves, including untouched prefilled follow-ups. An editor opened during refresh keeps the version and values it started with. Returning to the launch workspace after a catalogue refresh directs reads and writes to that workspace. Back restores expanded sections and keeps the originating link visible and focused. A lost wording reply is reconciled against the same workspace before retrying."
     },
     "backlog-multiple-plans": {
       "suite": "contract",
-      "description": "An upgrade preserves existing revisions in the original plan. Connected MCP callers can list, create, select and rename distinct backlogs in one workspace. Record IDs may repeat across backlogs. Versions, decisions and exact retries stay with the selected plan. Duplicate names, unknown plans and redirected writes fail."
+      "description": "An upgrade preserves existing revisions and exact retries in the original plan. Connected MCP callers can list, create, select and rename distinct backlogs in one workspace. Record IDs may repeat across backlogs. Versions, decisions and exact retries stay with the selected plan. Blank, multiline, oversized and duplicate names, unknown plans and redirected writes fail."
     },
     "REQ-BLG01": {
       "suite": "contract",
@@ -50,11 +50,11 @@
     },
     "backlog-summary": {
       "suite": "web",
-      "description": "Count a shared requirement once, preserve verification per gate, count stale proof as open, and separate additions, removals and changed terms in a milestone comparison."
+      "description": "Count only requirements linked to the active plan through a gate, item or scenario. Keep unassigned wording accessible in the workspace view. Count a shared requirement once, preserve verification per gate, count stale proof as open, and separate additions, removals and changed terms in a milestone comparison."
     },
     "backlog-gateway": {
       "suite": "web",
-      "description": "The gateway checks storage, workspace, operation and the original requirement ID. It confirms an uncertain wording edit by reading the same workspace before offering another write. A changed version prevents a stale retry."
+      "description": "The gateway checks storage, workspace, backlog on reads, changes and decisions, operation and the original requirement ID. It confirms an uncertain wording edit by reading the same workspace before offering another write. A changed version prevents a stale retry."
     },
     "backlog-wire": {
       "suite": "contract",
@@ -62,7 +62,7 @@
     },
     "backlog-published": {
       "suite": "published",
-      "description": "The published app persists proposals, milestone gates, Designer requirement mappings, evidence and decisions through the real MCP bridge and reloads them from a prepared database. The packaged sheet bundles regular, semibold and bold Open Sans. Headings use a bold 24-pixel title, evidence uses regular 14-pixel text with 1.65 line spacing and identifiers use monospace. Following a related record starts at the top of the sheet. Back restores the previous link and scroll position. A required mapping keeps a verified gate blocked until its own evidence is verified. A signed-out connected launch shows the host sign-in command and requires explicit local selection."
+      "description": "The published app can rename a plan, reject duplicate names and switch between independent backlogs after restart. The Requirements tab separates linked requirements from the shared workspace list. The published app persists proposals, milestone gates, Designer requirement mappings, evidence and decisions through the real MCP bridge and reloads them from a prepared database. The packaged sheet bundles regular, semibold and bold Open Sans. Headings use a bold 24-pixel title, evidence uses regular 14-pixel text with 1.65 line spacing and identifiers use monospace. Following a related record starts at the top of the sheet. Back restores the previous link and scroll position. A required mapping keeps a verified gate blocked until its own evidence is verified. A signed-out connected launch shows the host sign-in command and requires explicit local selection."
     }
   }
 }

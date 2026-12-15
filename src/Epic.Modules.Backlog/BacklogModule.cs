@@ -89,7 +89,7 @@ public sealed class BacklogModule(IBacklogInstallation installation) : IMcpModul
     /// <inheritdoc />
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddServerInstructions("Plan future work with backlog_catalog and backlog_read. Connected writes are shared. Keep storage, workspaceId and backlogId together. Read the selected backlog before changing it. Requirement wording is shared across the workspace. Only record a decision the user explicitly made.");
+        services.AddServerInstructions("Use backlog_catalog then backlog_read. Keep storage, workspaceId and backlogId together. Connected edits are shared. Record only explicit user decisions.");
         installation.ConfigureServices(services);
         services.AddSingleton(provider => new BacklogStores(installation.Address,
             provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IDesignerDefinitions)),

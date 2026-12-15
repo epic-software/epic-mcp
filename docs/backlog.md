@@ -29,7 +29,7 @@ $env:MCP_MODULES = 'workspace,index,designer,backlog'
 
 - Use **New proposal** for an idea. **Follow-up** also tracks actions, questions, findings, commitments and implementation work. An unscheduled item belongs to the inbox.
 - Define the outcome and target date under **New milestone**. Add gates with a measurable criterion. Mark advisory gates optional.
-- Author or reuse wording under **Requirements**. Open a gate to link the requirement. Cite the source of an explicit mapping. Explain the rationale for derived or proposed mappings. Only mark a mapping required when its verification must block the gate.
+- **Requirements** opens on wording linked to this plan by a gate, work item or scenario. Choose **Entire workspace** to find shared wording. The verification chart counts only the current plan. Open a gate to link the requirement. Cite the source of an explicit mapping. Explain the rationale for derived or proposed mappings. Only mark a mapping required when its verification must block the gate.
 - Use **Manage scenarios** on a requirement to link it to a Designer business scenario. This works before the scenario has a flow. Step applicability remains in Designer.
 - Schedule an acceptance test on its gate. Reuse its test code on other gates with separate occurrence IDs. Each occurrence has its own pass criterion and history.
 - Open a milestone and **Capture baseline** to compare agreed obligations against the current plan. Adding an idea alone leaves the agreement unchanged.

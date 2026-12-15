@@ -22,8 +22,10 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
         if (params.name === "backlog_catalog") {
           answer({ workspaces: [{ id: workspaceId, name: connected ? "Research team" : "Private research", code: "R" }] })
         } else if (params.name === "backlog_read" && args.workspaceId === workspaceId) {
-          answer({ workspaceId, version: "read-version", progress: [], requirements: [], scenarios: [], currentScope: [], readiness: [],
-            plan: { revision: item && connected ? 1 : 0, items: item && connected ? [item] : [], milestones: [], gates: [], tests: [],
+          const backlogId = args.backlogId
+          const backlogs = [{ id: workspaceId, name: "Main" }, ...(connected ? [{ id: "mobile", name: "Mobile" }] : [])]
+          answer({ workspaceId, backlogId, backlogs, version: "read-version", progress: [], requirements: [], scenarios: [], currentScope: [], readiness: [],
+            plan: { revision: item && connected && backlogId === workspaceId ? 1 : 0, items: item && connected && backlogId === workspaceId ? [item] : [], milestones: [], gates: [], tests: [],
               evidence: [], scenarios: [], decisions: [], baselines: [] } })
         } else if (params.name === "backlog_change" && connected && args.workspaceId === workspaceId && args.change.expectedVersion === "read-version") {
           if (!previous) {
@@ -31,7 +33,7 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
             send({ isError: true, content: [{ type: "text", text: "Save unconfirmed" }], _meta: { "epic/writeOutcome": "Unknown" } })
           } else if (previous === JSON.stringify(args)) {
             item = args.change.item
-            answer({ workspaceId, operationId: args.change.operationId, revision: 1 })
+            answer({ workspaceId, backlogId: args.change.backlogId, operationId: args.change.operationId, revision: 1 })
           }
         }
       }, true)
@@ -82,6 +84,13 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
     await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
     await page.keyboard.press("Escape")
     await expect(row).toBeFocused()
+    const backlog = app.getByRole("combobox", { name: "Active backlog" })
+    await backlog.selectOption("mobile")
+    await expect(app.getByText("Export customer history")).toHaveCount(0)
+    await expect(backlog).toHaveValue("mobile")
+    await expect.poll(() => viewport.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+    await backlog.selectOption("workspace-1")
+    await expect(app.getByText("Export customer history")).toBeVisible()
     await resizeView(1440)
     await app.getByRole("link", { name: "Local backlog" }).click()
     await expect(app.getByText(/Local · This PC · Private research/)).toBeVisible()
@@ -135,6 +144,8 @@ async function openPlan(page: Page, mode: "refresh" | "uncertain" | "mapping" | 
         if (storage === "local") localCatalogs++
         answer({ workspaces: localCatalogs > 1 ? [research, operations] : [research] })
       } else if (params.name === "backlog_read") {
+        data.backlogId = workspaceId
+        data.backlogs = [{ id: workspaceId, name: "Main" }]
         reads++
         if (mode === "refresh" && reads === 2) {
           window.addEventListener("finishRefresh", () => {
@@ -152,7 +163,7 @@ async function openPlan(page: Page, mode: "refresh" | "uncertain" | "mapping" | 
         } else if (mode === "uncertain" && writes.length === 1) unknown()
         else if (mode === "refresh") send({ isError: true, content: [{ type: "text", text: "Review the newer version" }],
           _meta: { "epic/writeOutcome": "NotCommitted" } })
-        else answer({ workspaceId, operationId: args.change.operationId, revision: 12 })
+        else answer({ workspaceId, backlogId: args.change.backlogId, operationId: args.change.operationId, revision: 12 })
       }
     }, true)
   }, { data, mode })

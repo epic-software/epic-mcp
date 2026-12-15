@@ -55,13 +55,17 @@ public sealed record CaptureBaseline(string MilestoneId, string Name);
 /// </summary>
 public sealed record PlanChange(Guid OperationId, string ExpectedVersion, BacklogItem? Item = null, Milestone? Milestone = null,
     Gate? Gate = null, AcceptanceTest? Test = null, Observation? Evidence = null, ScenarioLink? Scenario = null,
-    CaptureBaseline? Baseline = null, Guid? BacklogId = null, string? CreateBacklog = null, string? RenameBacklog = null);
+    CaptureBaseline? Baseline = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? BacklogId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CreateBacklog = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RenameBacklog = null);
 
 /// <summary>
 /// A separate permission and operation protect acceptance, rejection and waivers.
 /// </summary>
 public sealed record ReviewDecision(Guid OperationId, string ExpectedVersion, string MilestoneId, string ExpectedScope,
-    string Outcome, string Reason, string? GateId = null, Guid? BacklogId = null);
+    string Outcome, string Reason, string? GateId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? BacklogId = null);
 
 /// <summary>
 /// Omitting the wording version permits creation or exact reuse only.

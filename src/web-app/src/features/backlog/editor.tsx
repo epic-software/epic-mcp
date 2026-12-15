@@ -113,7 +113,7 @@ export function Editor({ panel, data }: { panel: Panel; data: View }) {
     case "requirement": return <>
       <Field name="id" label="Requirement ID" initial={id} locked={!!id} required />
       <Field name="description" label="Requirement wording" initial={data.requirements.find(r => r.id === id)?.description} area required />
-      <p className="text-sm text-muted-foreground">This wording is shared with Designer. Changing it can invalidate evidence and decisions wherever it applies.</p>
+      <p className="text-sm text-muted-foreground">Designer and all backlogs in this workspace share this wording. Changes can invalidate evidence and decisions across plans.</p>
     </>
     case "mapping": return <>
       {gateField}
@@ -176,7 +176,7 @@ export function prepare(form: FormData, panel: Panel, data: View): Mutation {
   const get = (name: string) => String(form.get(name) ?? "").trim()
   const optional = (name: string) => get(name) || null
   const many = (name: string) => form.getAll(name).map(String)
-  const meta = { operationId: crypto.randomUUID(), expectedVersion: data.version }
+  const meta = { backlogId: data.backlogId, operationId: crypto.randomUUID(), expectedVersion: data.version }
   const id = get("id") || panel.kind.slice(0, 1).toUpperCase() + "-" + meta.operationId.slice(0, 8)
   const records = { milestone: data.plan.milestones, gate: data.plan.gates, test: data.plan.tests, item: data.plan.items }
   if (!panel.id && (panel.kind === "milestone" || panel.kind === "gate" || panel.kind === "test" || panel.kind === "item")

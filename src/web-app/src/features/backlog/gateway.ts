@@ -22,12 +22,12 @@ const decision = shape({ ...recorded, milestoneId: text, gateId: note, outcome: 
 const baseline = shape({ ...recorded, milestoneId: text, name: text, scope: list(shape({ key: text, text })) })
 const progress = shape({ ...target, implementation: text, verification: text })
 const readiness = shape({ milestoneId: text, gateId: note, state: text, blockers: list(text), scope: text })
-const view = shape({ workspaceId: text, version: text, plan: shape({
+const view = shape({ workspaceId: text, backlogId: text, backlogs: list(shape({ id: text, name: text })), version: text, plan: shape({
   revision: number, milestones: list(milestone), gates: list(gate), items: list(item), scenarios: list(link), tests: list(test),
   evidence: list(evidence), decisions: list(decision), baselines: list(baseline),
 }), requirements: list(requirement), progress: list(progress), readiness: list(readiness), currentScope: list(baseline),
   scenarios: list(shape({ domainId: text, domainName: text, scenarioId: text, title: text })) })
-const receipt = shape({ workspaceId: text, operationId: text, revision: number })
+const receipt = shape({ workspaceId: text, backlogId: text, operationId: text, revision: number })
 
 function response<T>(data: Parser<T>) { return shape({ storage, host: note, data }) }
 
@@ -46,11 +46,11 @@ type Work = ReturnType<typeof item>
 type Test = ReturnType<typeof test>
 type Milestone = ReturnType<typeof milestone>
 export type Progress = ReturnType<typeof progress>
-type Change = { item: Work } | { milestone: Milestone } | { gate: Gate } | { test: Test }
+type Change = { createBacklog: string } | { renameBacklog: string } | { item: Work } | { milestone: Milestone } | { gate: Gate } | { test: Test }
   | { scenario: ReturnType<typeof link> } | { evidence: ReturnType<typeof observation> }
   | { baseline: { milestoneId: string; name: string } }
 type RequirementEdit = { id: string; description: string; expectedVersion: string | null }
-export type Mutation = { operationId: string; expectedVersion: string } & (Change |
+export type Mutation = { backlogId: string; operationId: string; expectedVersion: string } & (Change |
   { decision: Pick<ReturnType<typeof decision>, "milestoneId" | "gateId" | "outcome" | "reason"> & { expectedScope: string } }
   | { requirement: RequirementEdit })
 
@@ -66,17 +66,22 @@ export function backlogGateway(bridge: ToolBridge, selected: Storage) {
     if (result.storage !== selected) throw new PayloadMismatch("Backlog returned a different storage.")
     return result
   }
-  async function read(workspaceId: string, signal?: AbortSignal) {
-    const result = await call("backlog_read", { workspaceId }, signal)
+  async function read(workspaceId: string, signal?: AbortSignal, backlogId = workspaceId) {
+    const result = await call("backlog_read", { workspaceId, backlogId }, signal)
     if (result.data.workspaceId !== workspaceId || !result.data.version) throw new PayloadMismatch("Backlog returned a different workspace or no version.")
+    const { backlogs } = result.data
+    if (result.data.backlogId !== backlogId || !backlogs.some(b => b.id === backlogId) ||
+      backlogs.some(b => !b.id || !b.name.trim()) || new Set(backlogs.map(b => b.id)).size !== backlogs.length) {
+      throw new PayloadMismatch("Epic returned a different backlog or an invalid list of backlogs.")
+    }
     return result.data
   }
 
   // Wording versions change on save. Replaying a committed edit with its old version would conflict.
-  async function wordingSaved(workspaceId: string, edit: RequirementEdit) {
+  async function wordingSaved(workspaceId: string, backlogId: string, edit: RequirementEdit) {
     let current: View
     try {
-      current = await read(workspaceId)
+      current = await read(workspaceId, undefined, backlogId)
     } catch {
       throw new PayloadMismatch("The saved wording could not be checked. Check it again before retrying.")
     }
@@ -92,10 +97,10 @@ export function backlogGateway(bridge: ToolBridge, selected: Storage) {
     catalog: (signal: AbortSignal) => call("backlog_catalog", {}, signal),
     read,
     async save(workspaceId: string, edit: Mutation, retry = false) {
-      const { operationId, expectedVersion } = edit
+      const { backlogId, operationId, expectedVersion } = edit
       if ("requirement" in edit) {
         const wording = edit.requirement
-        if (retry && wording.expectedVersion && await wordingSaved(workspaceId, wording)) return
+        if (retry && wording.expectedVersion && await wordingSaved(workspaceId, backlogId, wording)) return
         try {
           const { data } = await call("backlog_requirement_save", { workspaceId, requirement: { ...wording, operationId } })
           const saved = data.requirement
@@ -104,14 +109,16 @@ export function backlogGateway(bridge: ToolBridge, selected: Storage) {
             throw new PayloadMismatch("The requirement save was not confirmed.")
           }
         } catch (failure) {
-          if (refused(failure) || !wording.expectedVersion || !await wordingSaved(workspaceId, wording)) throw failure
+          if (refused(failure) || !wording.expectedVersion || !await wordingSaved(workspaceId, backlogId, wording)) throw failure
         }
         return
       }
       const result = "decision" in edit
-        ? await call("backlog_decide", { workspaceId, decision: { ...edit.decision, operationId, expectedVersion } })
+        ? await call("backlog_decide", { workspaceId, decision: { ...edit.decision, backlogId, operationId, expectedVersion } })
         : await call("backlog_change", { workspaceId, change: edit })
-      if (result.data.workspaceId !== workspaceId || result.data.operationId !== operationId || result.data.revision < 1) {
+      const destination = "createBacklog" in edit ? operationId : backlogId
+      if (result.data.workspaceId !== workspaceId || result.data.backlogId !== destination ||
+        result.data.operationId !== operationId || result.data.revision < 1) {
         throw new PayloadMismatch("The planning edit was not confirmed.")
       }
     },

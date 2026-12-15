@@ -66,8 +66,13 @@ function StoragePage({ storage, context }: { storage: Storage; context: PageCont
     return () => register(undefined)
   }, [register, active, workspaces, current, preferred, storage])
 
-  useModelContext("page", current ? { items: [{ kind: "backlog", title: current.name, ids: { workspaceId: current.id, storage } }] } : undefined)
-  const read = useToolRead(current ? ["backlog_read", storage, current.id] : null, signal => gateway.read(current!.id, signal))
+  const [selections, setSelections] = useState<Record<string, string>>({})
+  const backlogId = current && (selections[current.id] ?? current.id)
+  const read = useToolRead(current ? ["backlog_read", storage, current.id, backlogId] : null,
+    signal => gateway.read(current!.id, signal, backlogId))
+  const activePlan = read.data?.backlogs.find(b => b.id === backlogId)
+  useModelContext("page", current && activePlan ? { items: [{ kind: "backlog", title: activePlan.name,
+    ids: { workspaceId: current.id, backlogId: activePlan.id, storage } }] } : undefined)
   const error = catalog.error ?? read.error
   const loading = catalog.status === "loading" || read.status === "loading"
   const destination = storage === "connected" ? "Connected · " + (catalog.data?.host ?? "Epic host") : "Local · This PC"
@@ -77,7 +82,8 @@ function StoragePage({ storage, context }: { storage: Storage; context: PageCont
       {error ? <div role="alert" className="space-y-3 rounded-xl border p-6 text-sm">
         <h2 className="font-semibold">{storage === "connected" ? "Connected backlog unavailable" : "Local backlog unavailable"}</h2>
         <p>{error.message}</p><Button variant="outline" onClick={catalog.error ? catalog.reload : read.reload}>Retry</Button>
-      </div> : current && read.data ? <Planner key={current.id} data={read.data} destination={destination + " · " + current.name}
+      </div> : current && read.data ? <Planner key={current.id + "/" + backlogId} data={read.data}
+        destination={destination + " · " + current.name} select={id => setSelections(previous => ({ ...previous, [current.id]: id }))}
         pending={loading} save={(edit, retry) => context.holdWorkspaceSelection(gateway.save(current.id, edit, retry))}
         reload={read.reload} /> : <p role="status" className="rounded-xl border p-8 text-center text-sm text-muted-foreground">
         {!workspaces || current ? "Loading backlog…" : workspaces.length ? "Select an available workspace above."

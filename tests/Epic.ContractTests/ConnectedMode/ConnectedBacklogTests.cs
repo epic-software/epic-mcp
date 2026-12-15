@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Epic.Backlog;
 using Epic.Backlog.Data.Sql;
@@ -217,6 +218,14 @@ public sealed class ConnectedBacklogTests : IDisposable
     public async Task UpgradeAndCreate_KeepSeparateHistoriesInOneWorkspace(CancellationToken cancellationToken)
     {
         string path = Path.Combine(_directory.Path, "existing.db");
+        var first = new PlanChange(Guid.NewGuid(), "initial", Milestone: new("m1", "Pilot"));
+        // Simulate an original receipt from before the name and selection fields existed.
+        byte[] request = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            first.OperationId, first.ExpectedVersion, first.Item, first.Milestone, first.Gate, first.Test,
+            first.Evidence, first.Scenario, first.Baseline
+        }, JsonSerializerOptions.Web);
+        string fingerprint = Convert.ToHexStringLower(SHA256.HashData(request));
         await TestDatabase.CreateAsync(path, cancellationToken);
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
@@ -225,7 +234,7 @@ public sealed class ConnectedBacklogTests : IDisposable
             string payload = """{"milestone":{"id":"m1","title":"Pilot"}}""";
             await db.Database.ExecuteSqlAsync($"""
                 INSERT INTO BacklogRevisions (WorkspaceId, Sequence, OperationId, Fingerprint, Actor, RecordedAt, Payload)
-                VALUES ({Workspace.ToString("D")}, 1, {Guid.NewGuid().ToString("D")}, 'original', 'planner', 0, {payload})
+                VALUES ({Workspace.ToString("D")}, 1, {first.OperationId.ToString("D")}, {fingerprint}, 'reviewer', 0, {payload})
                 """, cancellationToken);
             await db.Database.MigrateAsync(cancellationToken);
         }
@@ -241,6 +250,7 @@ public sealed class ConnectedBacklogTests : IDisposable
         BacklogView original = Data<BacklogView>(await Read());
         await Assert.That(original.Plan.Milestones.Single().Title).IsEqualTo("Pilot");
         await Assert.That(original.Plan.Revision).IsEqualTo(1L);
+        await Assert.That(Data<PlanReceipt>(await Change(first))).IsEqualTo(new PlanReceipt(Workspace, first.OperationId, 1, Workspace));
         var second = Guid.NewGuid();
         var create = new PlanChange(second, original.Version, BacklogId: original.BacklogId, CreateBacklog: "  Mobile  ");
         PlanReceipt receipt = Data<PlanReceipt>(await Change(create));
@@ -254,6 +264,14 @@ public sealed class ConnectedBacklogTests : IDisposable
         {
             OperationId = Guid.NewGuid(), CreateBacklog = "MOBILE"
         })).Kind).IsEqualTo("Validation");
+        foreach (string invalid in new[] { " ", "two\nlines", new string('a', 101) })
+        {
+            await Assert.That(ConnectedIndexServer.FailureOf(await Change(create with
+            {
+                OperationId = Guid.NewGuid(), CreateBacklog = invalid
+            })).Kind).IsEqualTo("Validation");
+        }
+
         var save = new PlanChange(Guid.NewGuid(), empty.Version, BacklogId: second, Milestone: new("m1", "Launch"));
         await Assert.That(ConnectedIndexServer.FailureOf(await Change(save with { BacklogId = original.BacklogId })).Kind).IsEqualTo("Conflict");
         _ = Data<PlanReceipt>(await Change(save));

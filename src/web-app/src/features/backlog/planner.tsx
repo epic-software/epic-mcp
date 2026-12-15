@@ -5,6 +5,7 @@ import { Input } from "@epic/web-ui/components/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@epic/web-ui/components/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@epic/web-ui/components/tabs"
 import type { Mutation, View } from "./gateway"
+import { BacklogPicker } from "./backlog-picker"
 import { PlanningSheet } from "./planning-dialog"
 import { bucket, planningRows, statuses, tabs, type Panel, type Row, type Tab } from "./rows"
 import { Status } from "./status"
@@ -21,31 +22,32 @@ const columns = {
 const action = { milestone: "New milestone", gate: "New gate", requirement: "New requirement", test: "New test", evidence: "Record evidence", item: "New item" }
 const selectClass = "h-9 max-w-full rounded-md border border-input bg-background px-2 text-sm shadow-xs focus-visible:ring-2 focus-visible:ring-ring"
 
-type Props = { data: View; destination: string; pending: boolean; save: (edit: Mutation, retry: boolean) => Promise<void>; reload: () => void }
+type Props = { select: (id: string) => void; data: View; destination: string; pending: boolean; save: (edit: Mutation, retry: boolean) => Promise<void>; reload: () => void }
 
 export function Planner(props: Props) {
   const { data, destination, pending } = props
   const [tab, setTab] = useState<Tab>(data.plan.milestones.length ? "gate" : "item")
   const [milestone, setMilestone] = useState("")
   const [filter, setFilter] = useState("")
+  const [workspaceScope, setWorkspaceScope] = useState(false)
   const [panel, setPanel] = useState<Panel>()
   const rows = useMemo(() => planningRows(data, milestone), [data, milestone])
+  const listing = workspaceScope && tab === "requirement" && !milestone ? { ...rows, requirement: rows.workspaceRequirements } : rows
   const selected = data.plan.milestones.find(m => m.id === milestone)
   const review = data.readiness.find(r => !r.gateId && r.milestoneId === milestone)
   function show(next: Tab, status = "") {
     setTab(next)
     setFilter(status)
+    setWorkspaceScope(false)
   }
   function create(kind: Tab) {
     setPanel({ kind, edit: true, milestoneId: milestone || undefined })
   }
-  const empty = !data.plan.revision && !data.requirements.length
+  const empty = !data.plan.milestones.length && !data.plan.items.length && !rows.requirement.length
+  const backlog = data.backlogs.find(b => b.id === data.backlogId)!
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight">Backlog</h1>
-        <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">{destination} · Revision {data.plan.revision}</p>
-      </div>
+      <BacklogPicker {...props} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <select className={selectClass + " sm:max-w-72"} aria-label="Milestone scope" value={milestone}
           onChange={event => { setMilestone(event.target.value); show("gate") }}>
@@ -69,17 +71,25 @@ export function Planner(props: Props) {
     <Tabs value={tab} onValueChange={next => show(next as Tab)}>
       <TabsList aria-label="Backlog views" className="h-auto w-full flex-wrap justify-start gap-1 rounded-xl p-1.5">
         {(Object.keys(tabs) as Tab[]).map(key => <TabsTrigger key={key} value={key} className="flex-auto text-[13px]">
-          {tabs[key]}<span className="rounded-md bg-muted px-1.5 text-xs tabular-nums">{rows[key].length}</span>
+          {tabs[key]}<span className="rounded-md bg-muted px-1.5 text-xs tabular-nums">{listing[key].length}</span>
         </TabsTrigger>)}
       </TabsList>
       <TabsContent value={tab}>
-        <Listing key={tab + milestone + filter} tab={tab} rows={rows} filter={filter} open={setPanel}
+        {tab === "requirement" && !milestone && <label className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <span>Show requirements</span>
+          <select className={selectClass} value={workspaceScope ? "workspace" : "backlog"}
+            onChange={event => { setWorkspaceScope(event.target.value === "workspace"); setFilter("") }}>
+            <option value="backlog">This backlog ({rows.requirement.length})</option>
+            <option value="workspace">Entire workspace ({rows.workspaceRequirements.length})</option>
+          </select>
+        </label>}
+        <Listing key={tab + milestone + filter + workspaceScope} tab={tab} rows={listing} filter={filter} open={setPanel}
           pending={pending} create={create} clear={() => setFilter("")} />
       </TabsContent>
     </Tabs>
     <p className="text-xs leading-5 text-muted-foreground">Verification measures evidence. A milestone needs a separate decision on each required gate. Failed, stale and unchecked results count as open.</p>
-    {panel && <PlanningSheet {...props} panel={panel} close={() => setPanel(undefined)}
-      saved={kind => { setPanel(undefined); setMilestone(""); show(kind); props.reload() }} />}
+    {panel && <PlanningSheet {...props} destination={destination + " · " + backlog.name} panel={panel} close={() => setPanel(undefined)}
+      saved={kind => { setPanel(undefined); setMilestone(""); show(kind); setWorkspaceScope(kind === "requirement"); props.reload() }} />}
   </>
 }
 
