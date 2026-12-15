@@ -6,10 +6,10 @@ Start with an existing Epic stdio registration. This example uses an Azure DevOp
 
 ## Store the token and create the launcher
 
-1. Store the token. Keep `-w` last so Keychain prompts for the value.
+1. Create a new item with `-T ""` so Keychain does not automatically trust the `security` tool that creates it. Keep `-w` last so Keychain prompts for the token.
 
    ```sh
-   security add-generic-password -a "$(id -un)" -s epic-ado-pat -w
+   security add-generic-password -a "$(id -un)" -s epic-ado-pat -T "" -w
    ```
 
 2. Create a private directory for the launcher.
@@ -83,7 +83,11 @@ Check that Keychain returns a nonempty value. This command reports whether the l
 
 Restart your client and [verify provider access](provider-access.md#verify-provider-access) with a read-only request for private data.
 
-If you replace the stored token, update the same item with `-U` before the trailing `-w`, then restart your client.
+## Rotate an existing token
+
+If you created the item with an earlier guide or chose **Always Allow**, open the item in Keychain Access. Under **Access Control**, require confirmation before allowing access and remove `security` from the list of applications that always have access. Save the changes.
+
+The following command updates the token on an existing item without changing its access settings. Keep `-w` last and restart your client after the update.
 
 ```sh
 security add-generic-password -a "$(id -un)" -s epic-ado-pat -U -w
