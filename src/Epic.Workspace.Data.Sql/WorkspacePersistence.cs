@@ -47,8 +47,11 @@ public static class WorkspacePersistence
             provider.GetRequiredService<IWorkspaceProviderConnections>());
         services.AddSingleton<IWorkspaceRepositoryIdentityStore>(provider =>
             new SqliteWorkspaceRepositoryIdentityStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
-        services.AddSingleton<IWorkspaceCatalogQueryService>(provider =>
+        services.AddSingleton(provider =>
             new SqliteWorkspaceCatalogQueryService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+        services.AddSingleton<IWorkspaceCatalogQueryService>(provider => provider.GetRequiredService<SqliteWorkspaceCatalogQueryService>());
+        services.AddSingleton<IWorkspaceCatalogReader>(provider => provider.GetRequiredService<SqliteWorkspaceCatalogQueryService>());
+        services.AddSingleton<IWorkspaceDirectory>(provider => provider.GetRequiredService<SqliteWorkspaceCatalogQueryService>());
         services.TryAddSingleton<IWorkspaceRepositoryAssignments>(provider => provider.GetRequiredService<IWorkspaceCatalogQueryService>());
         services.AddSingleton(provider =>
             new SqliteWorkspaceRegistrationStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit,

@@ -27,7 +27,7 @@ public sealed class WorkspaceCatalogToolTests : IDisposable
 
     private Task<CallToolResult> Sut(CancellationToken cancellationToken) => RegisteredTools.InvokeAsync(new WorkspaceCatalogModule(), services =>
     {
-        services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(DatabasePath));
+        services.AddSingleton<IWorkspaceCatalogReader>(new SqliteWorkspaceCatalogQueryService(DatabasePath));
         services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
     }, "workspace_catalog", new { }, cancellationToken);
 

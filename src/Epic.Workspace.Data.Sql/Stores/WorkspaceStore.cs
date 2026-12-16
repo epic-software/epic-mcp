@@ -1,3 +1,4 @@
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql.Rows;
 using Epic.Workspace.Domain;
 
@@ -77,6 +78,23 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     /// </summary>
     internal IEnumerable<WorkspaceRow> List(Guid? organizationId, Guid[]? permitted, CancellationToken cancellationToken) =>
         CancellableRows.Read(InNameOrder(Visible(organizationId, permitted)), cancellationToken);
+
+    /// <summary>
+    /// Batches the tool's checkouts without publishing local paths or opening a new transaction per workspace.
+    /// </summary>
+    internal WorkspaceCatalogEntry[] Catalog(Guid organizationId, Guid[]? permitted, CancellationToken token)
+    {
+        IQueryable<WorkspaceRow> visible = Visible(organizationId, permitted);
+        WorkspaceSummary[] workspaces = [.. CancellableRows.Read(InNameOrder(visible)
+            .Select(row => new WorkspaceSummary(row.WorkspaceId, row.OrganizationId, row.Code, row.Name)), token)];
+        var query = db.WorkspaceRepositories
+            .Where(row => row.OrganizationId == organizationId && visible.Any(w => w.WorkspaceId == row.WorkspaceId))
+            .OrderBy(row => row.CheckoutName).ThenBy(row => row.RepositoryId)
+            .Select(row => new { row.WorkspaceId, row.RepositoryId, row.CheckoutName, row.Repository!.ShortName });
+        ILookup<Guid, CatalogCheckout> checkouts = CancellableRows.Read(query, token)
+            .ToLookup(row => row.WorkspaceId, row => new CatalogCheckout(row.RepositoryId, row.CheckoutName, row.ShortName));
+        return [.. workspaces.Select(w => new WorkspaceCatalogEntry(w, [.. checkouts[w.Id]]))];
+    }
 
     /// <summary>
     /// Lists workspaces by name, each with its checkouts and their repositories.

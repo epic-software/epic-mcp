@@ -14,7 +14,7 @@ namespace Epic.Workspace.Data.Sql;
 /// Every member reads one committed state in its own transaction.
 /// Instances hold no mutable state and are safe for concurrent calls.
 /// </remarks>
-public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryService
+public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryService, IWorkspaceDirectory, IWorkspaceCatalogReader
 {
     private readonly WorkspaceUnitOfWork _unitOfWork;
     private readonly WorkspaceAccess _access;
@@ -45,6 +45,18 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
         _access = access;
         _permitted = access.Workspaces?.ToArray();
     }
+
+    /// <inheritdoc/>
+    public Task<WorkspaceCatalogEntry[]> ReadAsync(Guid organizationId, CancellationToken cancellationToken) =>
+        Task.FromResult(_unitOfWork.Read(db => new WorkspaceStore(db).Catalog(organizationId, _permitted, cancellationToken), cancellationToken));
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<WorkspaceSummary>> ListAsync(Guid? organizationId, CancellationToken cancellationToken) =>
+        Task.FromResult(ListWorkspaces(organizationId, cancellationToken));
+
+    /// <inheritdoc/>
+    public Task<WorkspaceSummary?> FindAsync(Guid workspaceId, CancellationToken cancellationToken) =>
+        Task.FromResult(FindWorkspace(workspaceId, cancellationToken));
 
     /// <inheritdoc/>
     public WorkspaceAccess Access => _access;
