@@ -15,27 +15,36 @@ public static class ModuleHost
     /// </summary>
     /// <param name="args">Host command-line arguments.</param>
     /// <param name="compose">Validated release or caller-owned composition. Factories run before host registration.</param>
+    /// <param name="dashboardMode">Serve the packaged browser app with an in-process MCP session.</param>
     /// <returns>The process exit code.</returns>
-    public static async Task<int> RunAsync(string[] args, Func<IReadOnlyList<IMcpModule>> compose)
+    public static async Task<int> RunAsync(string[] args, Func<IReadOnlyList<IMcpModule>> compose, bool dashboardMode = false)
     {
         try
         {
             IReadOnlyList<IMcpModule> modules = compose();
-            var uiUrl = Environment.GetEnvironmentVariable("MCP_UI_URL");
+            await using Dashboard? dashboard = dashboardMode ? new Dashboard() : null;
+            var uiUrl = dashboardMode ? null : Environment.GetEnvironmentVariable("MCP_UI_URL");
             var uiToken = Environment.GetEnvironmentVariable("MCP_UI_TOKEN");
             IPEndPoint? uiEndpoint = uiUrl is null ? null : UiEndpoints.ValidateConfiguration(uiUrl, uiToken);
 
-            IHostApplicationBuilder builder = uiEndpoint is null
+            IHostApplicationBuilder builder = uiEndpoint is null && dashboard is null
                 ? Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(args)
                 : WebApplication.CreateBuilder(args);
-            if (builder is WebApplicationBuilder web && uiEndpoint is not null)
+            if (builder is WebApplicationBuilder web)
             {
                 web.WebHost.PreferHostingUrls(false);
                 web.WebHost.ConfigureKestrel(options =>
                 {
                     // The UI's listener must come from the validated endpoint, including after configuration reloads.
                     options.Configure(new ConfigurationBuilder().Build(), reloadOnChange: false);
-                    options.Listen(uiEndpoint);
+                    if (dashboard is not null)
+                    {
+                        dashboard.Listen(options);
+                    }
+                    else
+                    {
+                        options.Listen(uiEndpoint!);
+                    }
                 });
             }
 
@@ -55,7 +64,15 @@ public static class ModuleHost
             builder.Services.AddSingleton<ICapabilityAvailability>(registry);
             // Traces leave only when the standard OTEL_* variables name an exporter; logs stay on standard error.
             bool tracing = HostTelemetry.AddIfRequested(builder.Services, Environment.GetEnvironmentVariable, ServerIdentity.Create().Version);
-            IMcpServerBuilder mcp = builder.Services.AddEpicServer().WithStdioServerTransport();
+            IMcpServerBuilder mcp = builder.Services.AddEpicServer();
+            if (dashboard is not null)
+            {
+                dashboard.UseTransport(mcp);
+            }
+            else
+            {
+                mcp.WithStdioServerTransport();
+            }
             foreach (IMcpModule item in modules)
             {
                 try
@@ -99,12 +116,23 @@ public static class ModuleHost
                 }
             }
             registry.MarkReady();
-            if (host is WebApplication app && uiEndpoint is not null)
+            if (host is WebApplication app)
             {
-                UiEndpoints.Map(app, modules, registry, uiToken!, uiEndpoint.Address);
+                if (dashboard is not null)
+                {
+                    dashboard.Map(app);
+                }
+                else
+                {
+                    UiEndpoints.Map(app, modules, registry, uiToken!, uiEndpoint!.Address);
+                }
             }
 
             await host.StartAsync();
+            if (dashboard is not null)
+            {
+                await dashboard.OpenAsync(host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
+            }
             logger.LogInformation("Composition ready with {ModuleCount} modules", modules.Count);
             await host.WaitForShutdownAsync();
             // The provider owns every selected service through shutdown.

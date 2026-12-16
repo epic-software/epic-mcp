@@ -44,6 +44,21 @@ try {
   $env:CLAUDE_CONFIG_DIR = $root
   $env:JUNIE_HOME = Join-Path $root '.junie'
   $installed = Join-Path $env:LOCALAPPDATA 'EpicMcp/current'
+  $fixtureState.UserPath = '%USERPROFILE%\other'
+  $fixtureRegistry = [pscustomobject]@{ State = $fixtureState }
+  $fixtureRegistry | Add-Member ScriptMethod GetValue { $this.State.UserPath }
+  $fixtureRegistry | Add-Member ScriptMethod GetValueKind { 'ExpandString' }
+  function Get-Item {
+    [CmdletBinding()]
+    param($LiteralPath, [switch]$Force)
+    if ($LiteralPath -eq 'HKCU:\Environment') { return $fixtureRegistry }
+    Microsoft.PowerShell.Management\Get-Item @PSBoundParameters
+  }
+  function Set-ItemProperty {
+    param($LiteralPath, $Name, $Value, $Type)
+    if ($LiteralPath -ne 'HKCU:\Environment' -or $Name -ne 'Path' -or $Type -ne 'ExpandString') { throw 'Unexpected registry write.' }
+    $fixtureState.UserPath = $Value
+  }
   $releaseRsa = [Security.Cryptography.RSA]::Create(3072)
   $foreignRsa = [Security.Cryptography.RSA]::Create(3072)
   $oldRsa = [Security.Cryptography.RSA]::Create(3072)
@@ -130,6 +145,8 @@ try {
   }
   function Assert-Preserved([string]$Hash) {
     if ((Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash -ne $Hash) { throw 'The active database changed after a failed update.' }
+    $recordedDatabase = [IO.File]::ReadAllText((Join-Path $installed 'DATABASE')).TrimEnd("`r", "`n")
+    if ($recordedDatabase -cne $env:EPIC_DATABASE) { throw 'The recorded database changed after a failed update.' }
     if ((Get-Content -LiteralPath (Join-Path $installed 'marker') -Raw).Trim() -ne 'previous') { throw 'The previous binaries were lost.' }
     if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'EpicMcp/.install-lock')) { throw 'Installer leaked its lock.' }
   }
@@ -252,19 +269,37 @@ try {
   $fixtureState.ManifestVersion = ''
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne $fixtureState.Version) { throw 'Selected the wrong release.' }
   if (-not (Test-Path -LiteralPath $env:EPIC_DATABASE -PathType Leaf)) { throw 'Fresh install did not prepare its database.' }
+  $bin = Join-Path $env:LOCALAPPDATA 'EpicMcp/bin'
+  $expectedPath = '%USERPROFILE%\other;' + $bin
+  if ($fixtureState.UserPath -cne $expectedPath -or -not (Test-Path -LiteralPath (Join-Path $bin 'epic.cmd') -PathType Leaf)) {
+    throw 'Fresh install did not expose the Epic command through its user PATH.'
+  }
   $signingTargets = @(& (Join-Path $repository 'scripts/release/Get-EpicPackageFiles.ps1') -PackageRoot $PackageRoot |
     Where-Object IsSigningTarget | Select-Object -ExpandProperty RelativePath)
   if (-not $signingTargets.Count -or (($fixtureState.Verified | Sort-Object) -join "`n") -cne (($signingTargets | Sort-Object) -join "`n")) {
     throw 'The installer did not check the signature of exactly the files the release pipeline signs.'
   }
+  $previousPath = $env:PATH
+  try {
+    Set-Content -LiteralPath (Join-Path $root 'epic.cmd') -Value '@exit /b 1' -Encoding ascii
+    $env:PATH = "$root;$previousPath"
+    $message = (& $installer -Client skip 6>&1 | ForEach-Object ToString) -join "`n"
+    $escaped = (Join-Path $bin 'epic.cmd').Replace("'", "''")
+    if (-not $message.Contains("Use & '$escaped' dashboard.")) { throw 'The fallback command did not escape the launcher path.' }
+  }
+  finally { $env:PATH = $previousPath }
   $beforeNoOp = $fixtureState.Downloads
   Assert-ClientSetup
+  if ($fixtureState.UserPath -cne $expectedPath) { throw 'Repeat installation changed the user PATH.' }
   Assert-ClientPathPrecedence
   if ($fixtureState.Downloads -ne $beforeNoOp) { throw 'An unchanged version was downloaded again.' }
   $alternate = Join-Path $root 'alternate.db'
   Set-Content -LiteralPath $alternate -Value 'not a database'
   Assert-Failure 'Database copy failed' { & $installer -Database $alternate }
   Set-Content -LiteralPath (Join-Path $installed 'marker') -Value 'previous'
+  $dashboard = Join-Path $PSScriptRoot 'installed-dashboard.mjs'
+  & node $dashboard seed $env:EPIC_DATABASE
+  if ($LASTEXITCODE) { throw 'Could not seed the installed workspace selection.' }
   $databaseHash = (Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.2'
   if ([IO.File]::ReadAllText($rolloutInstaller) -cmatch '(?m)^\$manifestPolicy = ''rollout''') {
@@ -357,7 +392,12 @@ try {
   Assert-Failure 'Database preparation failed' { & $installer -Database $future }
   if ((Get-FileHash -LiteralPath $future -Algorithm SHA256).Hash -ne $futureHash) { throw 'Failed migration changed the original database.' }
   Assert-Preserved $databaseHash
+  $customDatabase = $env:EPIC_DATABASE
+  $env:EPIC_DATABASE = $null
   & $installer
+  & node $dashboard launch $customDatabase $bin
+  if ($LASTEXITCODE) { throw 'Installed dashboard failed.' }
+  $env:EPIC_DATABASE = $customDatabase
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'v0.0.2') { throw 'Update did not activate.' }
   $backups = @(Get-ChildItem -LiteralPath (Split-Path $env:EPIC_DATABASE -Parent) -Filter 'epic.db.previous-*')
   if ($backups.Count -ne 1 -or (Get-FileHash -LiteralPath $backups[0].FullName -Algorithm SHA256).Hash -ne $databaseHash) { throw 'Update did not retain the previous database.' }

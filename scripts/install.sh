@@ -71,7 +71,13 @@ PYTHON
 version=
 beta=0
 client=
-database=${EPIC_DATABASE:-${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db}
+base=${XDG_DATA_HOME:-$HOME/.local/share}/epic-mcp
+current=$base/current
+database=${EPIC_DATABASE:-}
+if [ -z "$database" ] && [ -f "$current/DATABASE" ]; then
+  database=$(tr -d '\r\n' < "$current/DATABASE")
+fi
+database=${database:-${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version) [ "$#" -ge 2 ] || { echo '--version needs a tag.' >&2; exit 2; }; version=$2; shift 2 ;;
@@ -102,9 +108,7 @@ if [ -n "$version" ]; then
 fi
 repo=https://github.com/epic-software/epic-mcp
 api=https://api.github.com/repos/epic-software/epic-mcp/releases
-base=${XDG_DATA_HOME:-$HOME/.local/share}/epic-mcp
 case "$database" in "$base"|"$base"/*) echo 'Keep EPIC_DATABASE outside the epic-mcp installation directory so updates can replace binaries safely.' >&2; exit 1 ;; esac
-current=$base/current
 lock=$base/.install-lock
 mkdir -p "$base"
 # An installation directory from an earlier installer may still be open to other users.
@@ -270,6 +274,78 @@ for file in "$database" "$database".previous-*; do
 done
 # Client tools run below with the caller's own umask.
 umask "$user_umask"
+if [ -f "$current/dashboard-host.js" ]; then
+  if ! python3 - "$base/bin" <<'PYTHON'
+import os
+from pathlib import Path
+import shlex
+import shutil
+import sys
+
+home = Path.home()
+bin_dir = Path(sys.argv[1])
+command = bin_dir / "epic"
+launcher = """#!/bin/sh
+if [ "$#" -eq 0 ]; then
+  echo 'Usage: epic dashboard'
+  exit 0
+fi
+current=$(dirname "$0")/../current
+if [ ! -f "$current/dashboard-host.js" ]; then
+  echo 'This installed Epic release does not include the dashboard.' >&2
+  exit 1
+fi
+exec "$current/Epic.Mcp.Host" "$@"
+"""
+if bin_dir.is_symlink():
+    sys.exit(f"Epic command directory is a symbolic link: {bin_dir}")
+if ":" in str(bin_dir):
+    sys.exit(f"The Epic bin path contains the PATH separator: {bin_dir}")
+bin_dir.mkdir(exist_ok=True)
+try:
+    with command.open("x", encoding="utf-8") as file:
+        file.write(launcher)
+except FileExistsError:
+    if command.is_symlink() or not command.is_file() or command.read_text(encoding="utf-8") != launcher:
+        sys.exit(f"An existing command is already at {command}.")
+command.chmod(0o700)
+
+quoted_bin = shlex.quote(str(bin_dir))
+path_block = f"""
+# Epic MCP install bin
+case ":$PATH:" in
+  *:{quoted_bin}:*) ;;
+  *) export PATH="$PATH":{quoted_bin} ;;
+esac
+"""
+profiles = [home / ".profile"]
+if shutil.which("bash"):
+    profiles.append(home / ".bashrc")
+    bash_login = next((home / name for name in (".bash_profile", ".bash_login") if (home / name).exists()), None)
+    if bash_login is not None:
+        profiles.append(bash_login)
+if shutil.which("zsh"):
+    profiles.append(Path(os.environ.get("ZDOTDIR") or home) / ".zshrc")
+for profile in profiles:
+    if profile.is_symlink():
+        print(f"Add {bin_dir} to PATH in {profile} to use Epic from that shell.", file=sys.stderr)
+        continue
+    if profile.exists() and path_block in profile.read_text(encoding="utf-8"):
+        continue
+    with profile.open("a", encoding="utf-8") as file:
+        file.write(path_block)
+
+existing = shutil.which("epic")
+if existing and Path(existing).resolve() != command.resolve():
+    print(f"An existing epic command already takes precedence. Use {shlex.quote(str(command))} dashboard.")
+else:
+    print(f"Open a new terminal and run epic dashboard. Installed command: {command}")
+PYTHON
+  then
+    printf 'Epic is installed. To open the dashboard, run "%s/Epic.Mcp.Host" dashboard.\n' "$current" >&2
+  fi
+fi
+
 printf 'Database: %s\n' "$database"
 modules=reviews,index,workspace-catalog
 host=$current/Epic.Mcp.Host

@@ -3,7 +3,7 @@
   "ignoreBinaries": ["script"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/dev/Trace-WorkspaceMcp.mjs", "scripts/browser/start-mcp-app.mts"]
+      "entry": ["scripts/dev/Trace-WorkspaceMcp.mjs", "scripts/browser/start-mcp-app.mts", "scripts/tests/installed-dashboard.mjs"]
     },
     "src/web-app": {
       "entry": ["tests/browser/epic-app.ts", "tests/browser/finding-quickview.tsx", "tests/browser/flag-refresh.tsx", "tests/browser/requirement-reporter.ts"]

@@ -18,14 +18,18 @@ $releaseKeys = @(
 if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) { throw 'Use scripts/install.sh on Linux.' }
 $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 if ($arch -ne 'X64') { throw "Unsupported Windows architecture: $arch" }
+$base = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'EpicMcp'))
+$current = Join-Path $base 'current'
+$databaseFile = Join-Path $current 'DATABASE'
+if (-not $Database -and (Test-Path -LiteralPath $databaseFile -PathType Leaf)) {
+  $Database = [IO.File]::ReadAllText($databaseFile).TrimEnd("`r", "`n")
+}
 if (-not $Database) { $Database = Join-Path $env:LOCALAPPDATA 'Epic/epic.db' }
 if ($Database -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])') { throw 'EPIC_DATABASE must be an absolute path.' }
 $Database = [IO.Path]::GetFullPath($Database)
-$base = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'EpicMcp'))
 if ($Database.StartsWith($base + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $Database -eq $base) {
   throw 'Keep EPIC_DATABASE outside the EpicMcp installation directory so updates can replace binaries safely.'
 }
-$current = Join-Path $base 'current'
 $lock = Join-Path $base '.install-lock'
 $stage = Join-Path $base ('.install-' + [Guid]::NewGuid().ToString('N'))
 $backup = Join-Path $base ('.previous-' + [Guid]::NewGuid().ToString('N'))
@@ -100,6 +104,76 @@ function Invoke-InstallStep([string]$Activity, [scriptblock]$Action) {
   try { & $Action }
   finally {
     if ($showProgress) { Write-Progress -Activity $Activity -Completed }
+  }
+}
+
+function Install-EpicCommand {
+  $bin = Join-Path $base 'bin'
+  $command = Join-Path $bin 'epic.cmd'
+  $launcher = @'
+@echo off
+if "%~1"=="" (
+  echo Usage: epic dashboard
+  exit /b 0
+)
+if not exist "%~dp0..\current\dashboard-host.js" (
+  echo This installed Epic release does not include the dashboard. 1>&2
+  exit /b 1
+)
+"%~dp0..\current\Epic.Mcp.Host.exe" %*
+'@
+  $launcher = ($launcher -replace '\r?\n', "`r`n") + "`r`n"
+  if ($bin.Contains(';')) { throw "The Epic bin path contains the Windows PATH separator: $bin" }
+  $binItem = Get-Item -LiteralPath $bin -Force -ErrorAction SilentlyContinue
+  if ($binItem -and ($binItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Epic command directory is a link: $bin" }
+  [void][IO.Directory]::CreateDirectory($bin)
+  $existingCommand = Get-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
+  if ($existingCommand) {
+    if (($existingCommand.Attributes -band [IO.FileAttributes]::ReparsePoint) -or [IO.File]::ReadAllText($command) -cne $launcher) {
+      throw "An existing command is already at $command."
+    }
+  }
+  else {
+    $stream = [IO.File]::Open($command, [IO.FileMode]::CreateNew)
+    try {
+      $bytes = [Text.Encoding]::ASCII.GetBytes($launcher)
+      $stream.Write($bytes, 0, $bytes.Length)
+    }
+    finally { $stream.Dispose() }
+  }
+
+  $environmentKey = 'HKCU:\Environment'
+  $registry = Get-Item -LiteralPath $environmentKey -ErrorAction SilentlyContinue
+  if (-not $registry) { $registry = New-Item -Path $environmentKey }
+  try {
+    $userPath = $registry.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    if (-not ($userPath -split ';' | Where-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') -eq $bin })) {
+      $kind = if ($userPath) { $registry.GetValueKind('Path') } else { 'ExpandString' }
+      $updatedPath = if (-not $userPath) { $bin } elseif ($userPath.EndsWith(';')) { $userPath + $bin } else { $userPath + ';' + $bin }
+      Set-ItemProperty -LiteralPath $environmentKey -Name Path -Value $updatedPath -Type $kind
+      if ($registry -is [Microsoft.Win32.RegistryKey]) {
+        # Notify Explorer so new terminals see the updated user environment.
+        if (-not ('Epic.EnvironmentChange' -as [type])) {
+          Add-Type -Namespace Epic -Name EnvironmentChange -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint message, System.IntPtr wParam,
+    string setting, uint flags, uint timeout, out System.IntPtr result);
+'@
+        }
+        $result = [IntPtr]::Zero
+        [void][Epic.EnvironmentChange]::SendMessageTimeout([IntPtr]0xffff, 0x001a, [IntPtr]::Zero, 'Environment', 2, 1000, [ref]$result)
+      }
+    }
+  }
+  finally { if ($registry -is [Microsoft.Win32.RegistryKey]) { $registry.Dispose() } }
+
+  $resolved = Get-Command epic -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($resolved -and $resolved.Source -ne $command) {
+    $quotedCommand = $command -replace "['\u2018\u2019]", '$0$0'
+    Write-Host "An existing epic command already takes precedence. Use & '$quotedCommand' dashboard."
+  }
+  else {
+    Write-Host "Open a new terminal and run epic dashboard. Installed command: $command"
   }
 }
 
@@ -239,7 +313,6 @@ try {
     if (-not $Version) { throw 'No beta release is available.' }
   }
   $versionFile = Join-Path $current 'VERSION'
-  $databaseFile = Join-Path $current 'DATABASE'
   $upToDate = (Test-Path -LiteralPath $versionFile) -and (Get-Content -LiteralPath $versionFile -Raw).Trim() -eq $Version -and
     (Test-Path -LiteralPath $databaseFile) -and (Get-Content -LiteralPath $databaseFile -Raw).Trim() -eq $Database -and
     (Test-Path -LiteralPath $Database -PathType Leaf)
@@ -299,7 +372,12 @@ try {
     if ((Test-Path -LiteralPath "$Database-wal") -or (Test-Path -LiteralPath "$Database-shm")) { throw 'Stop all Epic clients before updating. The active database still has SQLite sidecar files.' }
     Write-Host '[4/4] Activating the verified release...'
     try {
-      if (Test-Path -LiteralPath $current) { Move-Item -LiteralPath $current -Destination $backup; $oldMoved = $true }
+      # Move-Item can fall back to moving individual files when a running host locks the directory.
+      # Keep DATABASE and the binaries together if the rename fails.
+      if (Test-Path -LiteralPath $current) {
+        [IO.Directory]::Move($current, $backup)
+        $oldMoved = $true
+      }
       if (Test-Path -LiteralPath $Database) { Move-Item -LiteralPath $Database -Destination $databaseBackup; $databaseMoved = $true }
       Move-Item -LiteralPath $candidate -Destination $Database
       $newDatabaseMoved = $true
@@ -310,7 +388,7 @@ try {
       try {
         if ($newDatabaseMoved) { Remove-Item -LiteralPath $Database -Force }
         if ($databaseMoved) { Move-Item -LiteralPath $databaseBackup -Destination $Database }
-        if ($oldMoved) { Move-Item -LiteralPath $backup -Destination $current }
+        if ($oldMoved) { [IO.Directory]::Move($backup, $current) }
       }
       catch { Write-Warning "Restore failed. Recover the previous binaries from $backup and database from $databaseBackup. $($_.Exception.Message)" }
       throw "Activation failed. Stop Epic clients and retry. $($activationError.Exception.Message)"
@@ -319,6 +397,10 @@ try {
     catch { Write-Warning "Installed successfully. Previous binaries remain at $backup" }
     Write-Host "Installed $Version at $current"
     if ($databaseMoved) { Write-Host "Previous database: $databaseBackup" }
+  }
+  if (Test-Path -LiteralPath (Join-Path $current 'dashboard-host.js') -PathType Leaf) {
+    try { Install-EpicCommand }
+    catch { Write-Warning "Epic is installed, but command setup failed. $($_.Exception.Message) Run the installed Epic.Mcp.Host.exe with dashboard directly." }
   }
   Write-Host "Database: $Database"
   $modules = 'reviews,index,workspace-catalog'

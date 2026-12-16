@@ -25,10 +25,10 @@
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/dist-mcp/epic.html" LogicalName="epic.html" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/dist-mcp/mermaid.js" LogicalName="mermaid.js" />
-    <WorkspaceUiSource Include="$(WorkspaceUiDir)/src/**/*;$(WorkspaceUiDir)/index.html;$(WorkspaceUiDir)/vite.config.ts;$(WorkspaceUiDir)/tsconfig.json;$(WorkspaceUiDir)/package.json;@(EpicWebBuildInputs)" />
+    <WorkspaceUiSource Include="$(WorkspaceUiDir)/src/**/*;$(WorkspaceUiDir)/index.html;$(WorkspaceUiDir)/vite.config.ts;$(WorkspaceUiDir)/tsconfig.json;$(WorkspaceUiDir)/package.json;$(WorkspaceUiDir)/build-dashboard.mjs;../../scripts/browser/*.mjs;../../scripts/browser/bundle-mcp-browser-host.mts;@(EpicWebBuildInputs)" />
   </ItemGroup>
   <Target Name="BuildWorkspaceUi" BeforeTargets="PrepareForBuild" DependsOnTargets="RestoreEpicWebDependencies"
-          Inputs="@(WorkspaceUiSource)" Outputs="$(WorkspaceUiDir)/dist-mcp/epic.html;$(WorkspaceUiDir)/dist-mcp/mermaid.js">
+          Inputs="@(WorkspaceUiSource)" Outputs="$(WorkspaceUiDir)/dist-mcp/epic.html;$(WorkspaceUiDir)/dist-mcp/mermaid.js;$(WorkspaceUiDir)/dist-mcp/dashboard-host.js">
     <Exec WorkingDirectory="$(EpicWebRoot)" Command="npm run build --workspace epic-app" />
   </Target>
 </Project>
