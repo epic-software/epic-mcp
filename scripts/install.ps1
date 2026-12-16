@@ -94,6 +94,48 @@ function Get-ReleaseManifestHash([string]$ReleaseUrl, [string]$Tag, [string]$Ass
   return $entry.Value
 }
 
+function Get-SharedRuntimeStatus([string]$Probe) {
+  # An installed dotnet on PATH is not necessarily the runtime this executable will use.
+  $previousPreference = $ErrorActionPreference
+  $previousGuiErrors = $env:DOTNET_DISABLE_GUI_ERRORS
+  try {
+    $ErrorActionPreference = 'Continue'
+    $env:DOTNET_DISABLE_GUI_ERRORS = '1'
+    $diagnostic = & $Probe --check-runtime 2>&1
+    return @{ ExitCode = $LASTEXITCODE; Diagnostic = ($diagnostic -join [Environment]::NewLine) }
+  }
+  finally {
+    $ErrorActionPreference = $previousPreference
+    $env:DOTNET_DISABLE_GUI_ERRORS = $previousGuiErrors
+  }
+}
+
+function Confirm-SharedRuntime([string]$PackageDirectory) {
+  $marker = Join-Path $PackageDirectory 'ASP.NET-CORE-RUNTIME'
+  if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return }
+  $requiredRuntime = (Get-Content -LiteralPath $marker -Raw).Trim()
+  if ($requiredRuntime -cne '11.0') { throw "Unsupported runtime requirement: $requiredRuntime." }
+
+  $probe = Join-Path $PackageDirectory 'Epic.Database.Migrations.exe'
+  $status = Get-SharedRuntimeStatus $probe
+  if ($status.ExitCode -eq 0) { return }
+  # The .NET apphost returns these codes for a missing host library or shared framework.
+  if ($status.ExitCode -notin @(-2147450749, -2147450730)) {
+    throw "Epic could not start: $($status.Diagnostic)"
+  }
+
+  $manual = 'Install the x64 ASP.NET Core Runtime 11 and run this installer again: https://dotnet.microsoft.com/download/dotnet/11.0'
+  $winget = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($env:CI -or $Host.Name -ne 'ConsoleHost' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or -not $winget) {
+    throw $manual
+  }
+
+  $answer = Read-Host 'Epic needs ASP.NET Core Runtime 11. Install it with WinGet? [y/N]'
+  if ($answer -notmatch '^(y|yes)$') { throw $manual }
+  & $winget.Source install --id Microsoft.DotNet.AspNetCore.11 --exact --architecture x64 --source winget
+  if ($LASTEXITCODE -ne 0 -or (Get-SharedRuntimeStatus $probe).ExitCode -ne 0) { throw $manual }
+}
+
 function Invoke-InstallStep([string]$Activity, [scriptblock]$Action) {
   $ProgressPreference = if ($showProgress) { 'Continue' } else { 'SilentlyContinue' }
   if ($showProgress) { Write-Progress -Activity $Activity }
@@ -243,7 +285,10 @@ try {
   $upToDate = (Test-Path -LiteralPath $versionFile) -and (Get-Content -LiteralPath $versionFile -Raw).Trim() -eq $Version -and
     (Test-Path -LiteralPath $databaseFile) -and (Get-Content -LiteralPath $databaseFile -Raw).Trim() -eq $Database -and
     (Test-Path -LiteralPath $Database -PathType Leaf)
-  if ($upToDate) { Write-Host "Already installed: $Version" }
+  if ($upToDate) {
+    Confirm-SharedRuntime $current
+    Write-Host "Already installed: $Version"
+  }
   else {
     Write-Host "[2/4] Downloading and verifying $Version..."
     New-Item -ItemType Directory -Path $stage | Out-Null
@@ -283,6 +328,7 @@ try {
       if ($problem) { throw "Signature verification failed: $($binary.Name) $problem. Nothing from the download was run." }
     }
     Write-Host "Signed by: $publisher"
+    Confirm-SharedRuntime $contents
     [IO.File]::WriteAllText((Join-Path $contents 'VERSION'), $Version + "`r`n")
     [IO.File]::WriteAllText((Join-Path $contents 'DATABASE'), $Database + "`r`n")
     Write-Host '[3/4] Preparing a database copy. Stop all clients using Epic before updating.'
@@ -321,6 +367,13 @@ try {
     if ($databaseMoved) { Write-Host "Previous database: $databaseBackup" }
   }
   Write-Host "Database: $Database"
+  if (Test-Path -LiteralPath (Join-Path $current 'ASP.NET-CORE-RUNTIME') -PathType Leaf) {
+    $runtimeRoot = if ($env:DOTNET_ROOT_X64) { $env:DOTNET_ROOT_X64 } else { $env:DOTNET_ROOT }
+    if ($runtimeRoot) {
+      Write-Host 'A separately launched MCP client may not inherit the terminal runtime. Set this in the Epic server environment and restart the client:'
+      Write-Host "DOTNET_ROOT_X64=$runtimeRoot"
+    }
+  }
   $modules = 'reviews,index,workspace-catalog'
   $hostPath = Join-Path $current 'Epic.Mcp.Host.exe'
   $codex = $null

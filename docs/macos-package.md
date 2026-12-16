@@ -1,6 +1,6 @@
 # Install Epic on Apple Silicon
 
-Epic runs on Apple Silicon Macs. The archive includes the .NET runtime. For Windows or Linux, use the [quick start](../README.md#quick-start) instead.
+Epic runs on Apple Silicon Macs. For Windows or Linux, use the [quick start](../README.md#quick-start) instead.
 
 - [First install](#first-install): Set up a new Epic database and register **epic** in Codex.
 - [Update an existing install](#update-an-existing-install): Keep your server name and database, even if your existing registration is named **epic-macos-check**.
@@ -66,6 +66,10 @@ test -n "$install_dir" && printf 'Extracted Epic to %s\n' "$install_dir"
 ```
 
 The signed archive digest covers every packaged file. Apple Developer ID signing and notarization are separate from this release check. The production key must be pinned in this guide before the first signed beta can pass it.
+
+## Check the runtime
+
+If the extracted archive contains `ASP.NET-CORE-RUNTIME`, install or reuse the arm64 [ASP.NET Core Runtime 11](https://dotnet.microsoft.com/download/dotnet/11.0) before continuing. The plain .NET Runtime is not enough. For a runtime installed outside the system location, set `DOTNET_ROOT_ARM64` to its absolute directory in the terminal and in the MCP client environment. Run `"$install_dir/Epic.Database.Migrations" --check-runtime` before setting up or updating your database. Older archives without the marker already include the runtime.
 
 ## First install
 
