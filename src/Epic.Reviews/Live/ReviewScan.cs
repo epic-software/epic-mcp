@@ -35,8 +35,19 @@ public sealed record SignedUpdate(FindingUpdate Update, string Signature);
 /// <summary>Record server time and the authenticated name independently of client-provided text.</summary>
 public sealed record FindingReceipt(FindingUpdate Update, DateTimeOffset At, string? Author);
 
-/// <summary>The workspace sees only the approved projection and its server timestamp.</summary>
-public sealed record PublishedReview(SharedReview Finding, DateTimeOffset PublishedAt, FindingReceipt[]? History = null);
+/// <summary>One row per finding, independent of the age and size of its evidence history.</summary>
+public sealed record WorkspaceFindingSummary(Guid ScanId, Guid FindingId, string Title, string Location, string State,
+    DateTimeOffset PublishedAt, DateTimeOffset UpdatedAt, string? Author);
+
+/// <summary>A continuation retains the original cutoff while the user moves through the list.</summary>
+public sealed record WorkspaceFindingPage(WorkspaceFindingSummary[] Items, string? Next);
+
+/// <summary>The server receipt and verification facts do not repeat the immutable finding text.</summary>
+public sealed record WorkspaceFindingAudit(int Version, Guid FlagId, string Revision, string State, string Head, string Branch,
+    string Model, string Level, DateTimeOffset CheckedAt, string CheckHash, string Verdict, DateTimeOffset At, string? Author);
+
+/// <summary>The immutable original is sent once. Earlier receipts can be requested by version.</summary>
+public sealed record WorkspaceFindingDetail(SharedReview Finding, DateTimeOffset PublishedAt, WorkspaceFindingAudit[] History, int? Before);
 
 /// <summary>A source is pinned by identity, revision and the exact text that the reviewer approved for analysis.</summary>
 public sealed record ContextPin(string Source, string Key, string Revision, string Title, string Text);

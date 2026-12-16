@@ -14,7 +14,8 @@ internal sealed record SourceChoice(string Source, string Key, string Revision);
 internal sealed record LiveCommand(string Action, Guid? ScanId = null, Guid? ParentId = null, Guid? RepositoryId = null,
     string? Question = null, string[]? Checks = null, string[]? Files = null, SourceChoice[]? Context = null,
     string? Source = null, string? Digest = null, Guid? FlagId = null, Guid? RequestId = null, string? Revision = null,
-    string? Decision = null, string? Reason = null, int? Version = null, string? Head = null, string? Branch = null);
+    string? Decision = null, string? Reason = null, int? Version = null, string? Head = null, string? Branch = null,
+    string? Cursor = null, Guid? FindingId = null, int? Before = null);
 
 /// <summary>Provides only a registered identifier and friendly name to the browser.</summary>
 internal sealed record CheckoutChoice(Guid Id, string Name);
@@ -27,8 +28,16 @@ internal sealed record ReviewTarget(string Branch, string Head);
 
 /// <summary>Live state comes from private checkpoints and the separately authorized workspace list.</summary>
 internal sealed record LiveResult(ReviewAccount Account, CheckoutChoice[] Repositories, string Model, bool Available,
-    ReviewScan[]? Scans = null, ContextPin[]? Sources = null, PreparedScan? Preview = null, PublishedReview[]? Shared = null)
+    ReviewScan[]? Scans = null, ContextPin[]? Sources = null, PreparedScan? Preview = null, WorkspaceFindingSummary[]? Shared = null)
 {
+    /// <summary>Only the list operation returns an opaque continuation.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Next { get; init; }
+
+    /// <summary>Read the approved evidence only after the user selects a finding.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public WorkspaceFindingDetail? Detail { get; init; }
+
     /// <summary>No working copy contents are sent in the target preview.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReviewTarget? Target { get; init; }
@@ -61,12 +70,18 @@ internal sealed partial class LiveReviews(ReviewHost host, ReviewDevice device, 
             case "read":
                 return Read();
             case "shared":
-                return result with { Shared = await host.SharedAsync(account, token) };
+                WorkspaceFindingPage page = await host.SharedAsync(account, request.Cursor, token);
+                return result with { Shared = page.Items, Next = page.Next };
+            case "detail" when request.FindingId is Guid findingId:
+                return result with { Detail = await host.DetailAsync(account, id, findingId, request.Before, token) };
             case "excerpt":
                 ReviewScan? local = journal.Read(scope, id).SingleOrDefault();
                 SharedReview? recorded = local?.Tracks?.FirstOrDefault(t => t.Finding?.ProofHash == request.Digest)?.Finding ??
-                    local?.Finding ?? (await host.SharedAsync(account, token))
-                        .SingleOrDefault(entry => entry.Finding.ScanId == id && entry.Finding.ProofHash == request.Digest)?.Finding;
+                    local?.Finding;
+                if (recorded == null && request.FindingId is Guid selected)
+                {
+                    recorded = (await host.DetailAsync(account, id, selected, null, token)).Finding;
+                }
                 if (recorded == null || recorded.WorkspaceId != account.WorkspaceId || recorded.ProofHash != request.Digest)
                 {
                     throw new ReviewValidationException("The selected finding is no longer available.");

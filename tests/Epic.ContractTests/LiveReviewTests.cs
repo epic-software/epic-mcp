@@ -259,7 +259,7 @@ public sealed class LiveReviewTests
         track = scan.Tracks![selected];
         await Assert.That(track.PublishedAt.HasValue).IsTrue();
         await Assert.That(api.Promotions).IsEqualTo(1);
-        var excerpt = new LiveCommand("excerpt", scanId, Digest: track.Finding!.ProofHash);
+        var excerpt = new LiveCommand("excerpt", scanId, Digest: track.Finding!.ProofHash, FindingId: track.Finding.FindingId);
         await Assert.That(async () => await live.ExecuteAsync(local, excerpt with { Digest = "other" }, cancellationToken))
             .Throws<ReviewValidationException>();
         await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "changed since verification\r\n", cancellationToken);
@@ -286,6 +286,19 @@ public sealed class LiveReviewTests
         await Assert.That(middle.Line).IsEqualTo(4);
         await Assert.That(string.Join("|", middle.Lines)).IsEqualTo("second|third|changed after promotion|fifth|sixth");
         api.Reader = "another member";
+        LiveResult page = await live.ExecuteAsync(local, new("shared"), cancellationToken);
+        WorkspaceFindingSummary summary = page.Shared!.Single();
+        await Assert.That(page.Next).IsEqualTo("1234-25");
+        LiveResult next = await live.ExecuteAsync(local, new("shared", Cursor: page.Next), cancellationToken);
+        await Assert.That(next.Next).IsNull();
+        await Assert.That(next.Shared!).IsEmpty();
+        await Assert.That(summary.FindingId).IsEqualTo(track.Finding.FindingId);
+        LiveResult details = await live.ExecuteAsync(local, new("detail", scanId, FindingId: summary.FindingId), cancellationToken);
+        await Assert.That(details.Detail!.Finding).IsEqualTo(track.Finding);
+        await Assert.That(details.Detail.Before).IsEqualTo(2);
+        LiveResult older = await live.ExecuteAsync(local, new("detail", scanId, FindingId: summary.FindingId,
+            Before: details.Detail.Before), cancellationToken);
+        await Assert.That(older.Detail!.Before).IsNull();
         LiveResult sharedResult = await live.ExecuteAsync(local, excerpt, cancellationToken);
         await Assert.That(sharedResult.Excerpt!.Lines.Single()).IsEqualTo("bool Allow(bool dispatched) => true;");
         await Assert.That(sharedResult.Scans).IsNull();
@@ -494,7 +507,7 @@ public sealed class LiveReviewTests
     {
         private readonly ReviewAccount _account = new(new Guid("50000000-0000-0000-0000-000000000005"), "owner");
         private Guid _id;
-        private PublishedReview? _published;
+        private WorkspaceFindingDetail? _published;
 
         /// <summary>A second member cannot read the first member's journal.</summary>
         internal string Reader { get; set; } = "owner";
@@ -519,21 +532,37 @@ public sealed class LiveReviewTests
             if (path.EndsWith("/updates", StringComparison.Ordinal))
             {
                 SignedUpdate approval = JsonSerializer.Deserialize<SignedUpdate>(body, JsonSerializerOptions.Web)!;
-                _published = new(approval.Update.Finding, DateTimeOffset.UtcNow);
+                _published = new(approval.Update.Finding, DateTimeOffset.UtcNow, [], null);
                 Leaked |= body.Contains("bool Allow", StringComparison.Ordinal) || body.Contains("True for dispatched", StringComparison.Ordinal);
                 Promotions++;
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new FindingReceipt(approval.Update, DateTimeOffset.UtcNow, "Reviewer")) };
+            }
+
+            if (request.Method == HttpMethod.Get && _published is { } detail && path.EndsWith(
+                $"/scans/{detail.Finding.ScanId:D}/findings/{detail.Finding.FindingId:D}", StringComparison.Ordinal))
+            {
+                return new(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(detail with { Before = request.RequestUri.Query == "?before=2" ? null : 2 })
+                };
             }
 
             if (path.EndsWith("/findings", StringComparison.Ordinal))
             {
                 if (request.Method == HttpMethod.Get)
                 {
-                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(_published == null ? Array.Empty<PublishedReview>() : new[] { _published }) };
+                    if (request.RequestUri.Query == "?cursor=1234-25")
+                    {
+                        return new(HttpStatusCode.OK) { Content = JsonContent.Create(new WorkspaceFindingPage([], null)) };
+                    }
+
+                    WorkspaceFindingSummary[] items = _published is { Finding: { } f } ?
+                        [new(f.ScanId, f.FindingId, f.Title, f.Location, "Open", _published.PublishedAt, _published.PublishedAt, "Reviewer")] : [];
+                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(new WorkspaceFindingPage(items, "1234-25")) };
                 }
 
                 Approval approval = JsonSerializer.Deserialize<Approval>(body, JsonSerializerOptions.Web)!;
-                _published = new(approval.Finding, DateTimeOffset.UtcNow);
+                _published = new(approval.Finding, DateTimeOffset.UtcNow, [], null);
                 Leaked |= body.Contains("bool Allow", StringComparison.Ordinal) || body.Contains("True for dispatched", StringComparison.Ordinal);
                 Promotions++;
                 step = new(6, "Published", 2);

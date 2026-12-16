@@ -24,7 +24,10 @@ const proof = shape({ flagId: text, branch: text, head: text, tree: text, inputH
   measured: optional(nullable(cases)), policy: optional(text), provider: optional(text), intentDigest: optional(text) })
 const update = shape({ finding, flagId: text, revision: text, version: number, state: text, head: text,
   branch: text, model: text, level: text, checkedAt: text, checkHash: text, verdict: text })
-const receipt = shape({ update, at: text, author: optional(nullable(text)) })
+const receipt = shape({ version: number, flagId: text, revision: text, state: text, head: text, branch: text, model: text,
+  level: text, checkedAt: text, checkHash: text, verdict: text, at: text, author: optional(nullable(text)) })
+const summary = shape({ scanId: text, findingId: text, title: text, location: text, state: text, publishedAt: text,
+  updatedAt: text, author: optional(nullable(text)) })
 const track = shape({ flagId: text, index: number, revision: text, state: text, pending: optional(nullable(request)),
   finding: optional(nullable(finding)), publishedAt: optional(nullable(text)), approvalDigest: optional(nullable(text)),
   preview: optional(nullable(update)), sharedVersion: number, sharedThrough: number,
@@ -44,7 +47,8 @@ const liveResult = shape({
   excerpt: optional(nullable(shape({ firstLine: number, line: number, lines: list(text) }))),
   account, repositories: list(shape({ id: text, name: text })), model: text, available: flag,
   scans: optional(nullable(list(scan))), sources: optional(nullable(list(pin))), preview: optional(nullable(preview)),
-  shared: optional(nullable(list(shape({ finding, publishedAt: text, history: optional(nullable(list(receipt))) })))),
+  shared: optional(nullable(list(summary))), next: optional(nullable(text)),
+  detail: optional(nullable(shape({ finding, publishedAt: text, history: list(receipt), before: optional(nullable(number)) }))),
 })
 export type Track = ReturnType<typeof track>
 export type Receipt = ReturnType<typeof receipt>
@@ -56,7 +60,7 @@ export const liveParsers = { reviews_live_read: liveResult, reviews_live_apply: 
 
 export function liveTools(bridge: ToolBridge, workspaceId: string) {
   const { scoped } = workspaceToolClient(bridge, liveParsers, workspaceId)
-  return (action: "read" | "excerpt" | "shared" | "sources" | "preview" | "queue" | "stop" | "publish" |
+  return (action: "read" | "excerpt" | "shared" | "detail" | "sources" | "preview" | "queue" | "stop" | "publish" |
     "verify" | "resolve" | "cancelCheck" | "decide" | "share" | "target", args: Record<string, unknown> = {}, signal?: AbortSignal) => {
     const input = { request: { ...args, action } }
     return ["queue", "stop", "publish", "verify", "resolve", "cancelCheck", "decide", "share"].includes(action)

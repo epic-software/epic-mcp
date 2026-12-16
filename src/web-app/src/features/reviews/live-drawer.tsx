@@ -167,11 +167,11 @@ function LocalExcerpt({ api, finding, showLocation = true }: { api: LiveApi; fin
   const [excerpt, setExcerpt] = useState<LiveState["excerpt"]>()
   useEffect(() => {
     const controller = new AbortController()
-    void api("excerpt", { scanId: finding.scanId, digest: finding.proofHash }, controller.signal).then(result => {
+    void api("excerpt", { scanId: finding.scanId, findingId: finding.findingId, digest: finding.proofHash }, controller.signal).then(result => {
       if (!controller.signal.aborted) setExcerpt(result.excerpt ?? null)
     }).catch(() => { if (!controller.signal.aborted) setExcerpt(null) })
     return () => controller.abort()
-  }, [api, finding.scanId, finding.proofHash])
+  }, [api, finding.scanId, finding.proofHash, finding.findingId])
   if (!excerpt) return <div>
     {showLocation && <SourceLocation value={finding.location} />}
     <small className="code-note">{excerpt === null ?
@@ -246,7 +246,7 @@ export function Projection({ finding, workspace, publishedAt, api, owner, histor
   finding: Finding; workspace: string; publishedAt?: string; api: LiveApi; owner?: string
   history?: Receipt[] | null; preview?: Track["preview"]
 }) {
-  const update = preview ?? history?.at(-1)?.update
+  const update = preview ?? history?.at(-1)
   return <>
     <Summary title={finding.title} impact={finding.impact} status={publishedAt ? "Promoted" : "Verified"}
       caption={publishedAt ? <span role="status">Shared in {workspace} · {moment(publishedAt)}</span> :
@@ -267,12 +267,12 @@ export function Projection({ finding, workspace, publishedAt, api, owner, histor
       <h3><ShieldCheck size={16} aria-hidden="true" />Independently verified</h3>
       <p>{finding.verifier} · {moment(finding.verifiedAt)}</p>
     </section>
-    {history && <ol className="review-trail" aria-label="Workspace history">{history.map(({ update, author, at }) =>
+    {history && history.length > 0 && <ol className="review-trail" aria-label="Workspace history">{history.map(update =>
       <li key={update.version}><strong>{update.state.replace(/([a-z])([A-Z])/g, "$1 $2")}</strong>
-        <small>{author || (owner === finding.owner ? "You" : "Workspace member")} · {moment(at)}</small>
+        <small>{update.author || (owner === finding.owner ? "You" : "Workspace member")} · {moment(update.at)}</small>
         <p>{update.model} · {update.level} · <code>{update.head.slice(0, 8)}</code></p>
       </li>)}</ol>}
-    <details><summary>All fields sent to Epic</summary><pre>{JSON.stringify(preview ?? history ?? finding, null, 2)}</pre></details>
+    <details><summary>All fields sent to Epic</summary><pre>{JSON.stringify(preview ?? (history ? { finding, history } : finding), null, 2)}</pre></details>
     {!publishedAt && <section><h3>Stays private</h3>
       <p>Your question, context, other observations, full evidence and source code.</p>
     </section>}

@@ -1,7 +1,7 @@
 import completed from "../../../../../tests/Payloads/reviews_live_apply/completed.json"
 import empty from "../../../../../tests/Payloads/reviews_live_read/empty.json"
 import selective from "../../../../../tests/Payloads/reviews_live_read/selective.json"
-import { liveParsers, type Receipt } from "../../../src/features/reviews/live-tools"
+import { liveParsers, type Track } from "../../../src/features/reviews/live-tools"
 import type { Tool } from "./fake-host"
 
 export function liveReviewTools(follow = false, failed = false, separate = false): Record<string, Tool> {
@@ -10,21 +10,37 @@ export function liveReviewTools(follow = false, failed = false, separate = false
   const scan = completed.scans[0]
   const fresh = liveParsers.reviews_live_read(structuredClone(selective), "")
   const current = fresh.scans![0]
-  const receipts: Receipt[] = []
+  const receipts: { update: NonNullable<Track["preview"]>; at: string; author: string }[] = []
   let queued = false
   let published = false
   const now = "2026-12-15T14:01:00Z"
   const reply: Tool = args => {
-    const command = args?.request as { action: string; digest?: string; scanId?: string; revision?: string; version?: number; decision?: string; flagId?: string; head?: string; requestId?: string }
+    const command = args?.request as { action: string; cursor?: string; before?: number; findingId?: string; digest?: string; scanId?: string; revision?: string; version?: number; decision?: string; flagId?: string; head?: string; requestId?: string }
     const ok = (structuredContent: Record<string, unknown>) => ({ content: [], structuredContent })
     if (separate) {
       const fixed = "b".repeat(40)
       const track = current.tracks!.find(t => t.flagId === command.flagId)
       if (command.action === "read") return ok(fresh)
       if (command.action === "target") return ok({ ...empty, target: { head: fixed, branch: "fix/cancellation" } })
-      if (command.action === "shared") return ok({ ...empty, shared: !receipts.length ? [] : [
-        { finding: receipts[0].update.finding, publishedAt: now, history: receipts }
-      ] })
+      if (command.action === "shared" || command.action === "detail") {
+        const latest = receipts.at(-1)
+        if (!latest) return ok({ ...empty, shared: [] })
+        const { finding, state } = latest.update
+        if (command.action === "shared") {
+          const { scanId, findingId, title, location } = finding
+          const item = { scanId, findingId, title, location, state, author: "A. Reviewer", publishedAt: now, updatedAt: now }
+          return command.cursor === "more" ? ok({ ...empty, shared: [{ ...item, title: "Older issue", findingId: "older" }] }) :
+            ok({ ...empty, shared: [item], next: "more" })
+        }
+        if (command.scanId !== finding.scanId || command.findingId !== finding.findingId) throw new Error("Missing detail identity")
+        const history = receipts.map(({ update, at, author }) => {
+          const { finding: _original, ...fields } = update
+          return { ...fields, at, author }
+        })
+        return ok({ ...empty, detail: { finding, publishedAt: now,
+          history: command.before === 2 ? history.slice(0, 1) : history.slice(-1),
+          before: command.before || history.length < 2 ? null : 2 } })
+      }
       if (command.action !== "excerpt") {
         if (!track || !command.requestId || current.step.sequence !== command.version || command.revision !== track.revision ||
           command.scanId !== current.manifest.scanId) throw new Error("Missing flag identity or stale revision")
@@ -68,7 +84,12 @@ export function liveReviewTools(follow = false, failed = false, separate = false
     if (command.action === "preview") return ok({ ...empty, preview: { manifest: scan.manifest, intent: scan.intent, fingerprint: "key" } })
     if (command.action === "queue" && command.digest === scan.manifest.digest) queued = true
     if (command.action === "publish" && command.scanId === scan.manifest.scanId && command.digest === scan.step.projectionHash) published = true
-    if (command.action === "shared") return ok({ ...empty, shared: published ? [{ finding: scan.finding, publishedAt: now }] : [] })
+    if (command.action === "shared") {
+      const { scanId, findingId, title, location } = scan.finding
+      return ok({ ...empty, shared: published ? [{ scanId, findingId, title, location, state: "Promoted", publishedAt: now, updatedAt: now }] : [] })
+    }
+    if (command.action === "detail" && command.findingId === scan.finding.findingId && command.scanId === scan.finding.scanId && published)
+      return ok({ ...empty, detail: { finding: scan.finding, publishedAt: now, history: [] } })
     if (published) return ok({ ...completed, scans: [{ ...scan, publishedAt: now, step: { ...scan.step, phase: "Published" } }] })
     if (failed && command.action === "read") return ok({ ...completed, scans: [{
       ...scan, manifest: { ...scan.manifest, branch: "epic/platform-mcp" },

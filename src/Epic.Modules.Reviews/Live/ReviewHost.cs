@@ -19,8 +19,24 @@ internal sealed class ReviewHost(HostConnection host, HostSettings settings)
     internal Task<ReviewAccount> AccountAsync(CancellationToken token) => SendAsync<ReviewAccount>("/catalog", null, token);
 
     /// <summary>The shared projection is available without a checkout.</summary>
-    internal Task<PublishedReview[]> SharedAsync(ReviewAccount account, CancellationToken token) =>
-        SendAsync<PublishedReview[]>($"/workspaces/{account.WorkspaceId:D}/findings", null, token);
+    internal async Task<WorkspaceFindingPage> SharedAsync(ReviewAccount account, string? cursor, CancellationToken token)
+    {
+        WorkspaceFindingPage page = await SendAsync<WorkspaceFindingPage>($"/workspaces/{account.WorkspaceId:D}/findings", null, token,
+            cursor == null ? [] : [new("cursor", cursor)]);
+        return page.Items is { Length: <= 25 } && (page.Next == null || page.Next != cursor)
+            ? page : throw new ReviewValidationException("Invalid findings page.");
+    }
+
+    /// <summary>Use both identities so no scan can lend another finding its audit trail.</summary>
+    internal async Task<WorkspaceFindingDetail> DetailAsync(ReviewAccount account, Guid scan, Guid finding, int? before, CancellationToken token)
+    {
+        WorkspaceFindingDetail detail = await SendAsync<WorkspaceFindingDetail>($"/workspaces/{account.WorkspaceId:D}/scans/{scan:D}/findings/{finding:D}",
+            null, token, before == null ? [] : [new("before", before.Value.ToString(System.Globalization.CultureInfo.InvariantCulture))]);
+        return detail.Finding is { } original && original.WorkspaceId == account.WorkspaceId && original.ScanId == scan &&
+            original.FindingId == finding && detail.History is { Length: <= 25 } &&
+            (detail.Before == null || (detail.Before > 1 && detail.Before < (before ?? int.MaxValue)))
+            ? detail : throw new ReviewValidationException("The selected finding does not match the workspace receipt.");
+    }
 
     /// <summary>Only replay the exact same request after an ambiguous response.</summary>
     internal async Task<ReviewReceipt> WriteAsync(ReviewAccount account, Guid scan, string suffix, object body, CancellationToken token)
@@ -58,14 +74,15 @@ internal sealed class ReviewHost(HostConnection host, HostSettings settings)
             receipt = await SendAsync<FindingReceipt>(path, signed, token);
         }
 
-        return receipt.Update == signed.Update ? receipt : throw new ReviewValidationException("Approval receipt mismatch.");
+        return ReviewScan.Hash(receipt.Update) == ReviewScan.Hash(signed.Update) ? receipt : throw new ReviewValidationException("Approval receipt mismatch.");
     }
 
-    private async Task<T> SendAsync<T>(string path, object? body, CancellationToken token)
+    private async Task<T> SendAsync<T>(string path, object? body, CancellationToken token,
+        IReadOnlyList<KeyValuePair<string, string>>? query = null)
     {
         const int Limit = 2_000_000;
         string route = "/api/reviews/v1" + path;
-        HostAnswer answer = body is null ? await host.ReadAsync(route, "application/json", Limit, token) :
+        HostAnswer answer = body is null ? await host.ReadAsync(route, query ?? [], "application/json", Limit, token) :
             await host.WriteAsync(HttpMethod.Post, route, JsonSerializer.SerializeToUtf8Bytes(body, JsonSerializerOptions.Web), Limit, token);
         if (answer.Status == 200 && answer.MediaType == "application/json" &&
             JsonSerializer.Deserialize<T>(answer.Body.Span, JsonSerializerOptions.Web) is { } result)

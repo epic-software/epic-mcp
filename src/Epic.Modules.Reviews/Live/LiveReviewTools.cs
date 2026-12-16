@@ -14,7 +14,7 @@ internal sealed partial class LiveReviewTools(LiveReviews live, ICapabilityAutho
 {
     /// <summary>Reads the current owner's private state or an authorized source preview.</summary>
     /// <param name="workspaceId">The local workspace holding the checkout.</param>
-    /// <param name="request">A read, shared, excerpt, target, sources or preview command.</param>
+    /// <param name="request">A read, shared, detail, excerpt, target, sources or preview command.</param>
     /// <param name="cancellationToken">Ends the read.</param>
     [McpServerTool(Name = "reviews_live_read", Title = "Read Live review", ReadOnly = true, Destructive = false,
         Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(LiveResult))]

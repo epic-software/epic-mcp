@@ -58,7 +58,7 @@ const id = (pin: Pin) => `${pin.source}/${pin.key}`
 
 type ScanView = "run" | "intent" | "stop" | "promotion" | number
 type Panel = { view: ScanView; scan: Scan } | { view: "draft"; edit: Draft } |
-  { view: "receipt"; finding: NonNullable<Scan["finding"]>; publishedAt: string; history?: Receipt[] | null } | { view: "about" }
+  { view: "receipt"; finding: NonNullable<Scan["finding"]>; publishedAt: string; history?: Receipt[] | null; before?: number | null } | { view: "about" }
 
 const titles = {
   run: "Run details", intent: "Frozen review intent", stop: "Stop active work?", promotion: "Promote this Finding?",
@@ -174,7 +174,7 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
   const scans = state?.scans ?? []
   const scan = scans.find(s => s.manifest.scanId === selected) ?? scans[0]
   const approve = panel?.view === "promotion" ? panel.scan : undefined
-  const following = !busy && !paused && !edit && !approve && panel?.view !== "receipt"
+  const following = sharedView ? !state && !busy : !busy && !paused && !edit && !approve && panel?.view !== "receipt"
   const workspaceName = workspace?.name ?? "Workspace"
   // Another worker can queue a scan while this panel is open. Keep following the record the user chose.
   const target = panel && "scan" in panel ? scans.find(s => s.manifest.scanId === panel.scan.manifest.scanId) ?? panel.scan : undefined
@@ -265,6 +265,34 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
     if (!sharedView) navigate(sharedHref)
     else close()
   }
+  function checkWorkspace(result: LiveState) {
+    if (result.account.owner !== state?.account.owner || result.account.workspaceId !== state.account.workspaceId) {
+      setState(undefined)
+      close()
+      throw new Error("The connected account changed. Refresh workspace findings.")
+    }
+  }
+  function moreFindings() {
+    if (!state?.next) return
+    void act(async () => {
+      const result = await api("shared", { cursor: state.next })
+      checkWorkspace(result)
+      setState({ ...result, shared: [...shared, ...result.shared ?? []] })
+    })
+  }
+  function loadDetail(scanId: string, findingId: string, before?: number) {
+    void act(async () => {
+      const result = await api("detail", { scanId, findingId, before })
+      checkWorkspace(result)
+      if (!result.detail) throw new Error("This finding is no longer available.")
+      const detail = result.detail
+      setPanel(current => {
+        if (!before) return { view: "receipt", ...detail }
+        if (current?.view !== "receipt" || current.finding.findingId !== findingId) return current
+        return { ...current, before: detail.before, history: [...detail.history, ...current.history ?? []] }
+      })
+    })
+  }
   function showFinding(item: Scan) {
     if (!item.finding) return
     setPanel(item.publishedAt ? { view: "receipt", finding: item.finding, publishedAt: item.publishedAt } :
@@ -288,17 +316,22 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
     {!panel && alert}
     {mine ? <MyFindings scans={scans} repository={repoName} open={(target, index) => setPanel({ view: index, scan: target })} />
       : sharedView ? <section className="space-y-4"><h1>Workspace findings</h1>
-      <p className="meta">Only approved Findings are visible here. Showing the latest 100.</p>
+      <p className="meta">Only approved findings are visible here. Most recent activity first.</p>
       <div className="queue-list">
         {!state && !error && <p role="status" className="empty-queue">Loading workspace findings…</p>}
         {state && !shared.length && <div className="empty-queue"><LockKeyhole className="mx-auto mb-4" />No Findings have been promoted to this workspace.</div>}
-        {shared.map(({ finding, publishedAt, history }) =>
-          <button type="button" key={finding.findingId} className="drow entry" onClick={() => setPanel({ view: "receipt", finding, publishedAt, history })}>
-            <span className="observation"><strong>{finding.title}</strong><small>{finding.location}</small></span>
-            <span className="pill confirmed"><CloudUpload size={14} />{history?.at(-1)?.update.state.replace(/([a-z])([A-Z])/g, "$1 $2") ?? "Promoted"}</span>
-            <span className="checkline">{history?.at(-1)?.author || (state?.account.owner === finding.owner ? "You" : "Workspace member")} · {date(publishedAt)}</span><ChevronRight className="chev" size={16} />
+        {shared.map(item =>
+          <button type="button" disabled={busy} key={`${item.scanId}/${item.findingId}`} className="drow entry"
+            onClick={() => loadDetail(item.scanId, item.findingId)}>
+            <span className="observation"><strong>{item.title}</strong><small>{item.location}</small></span>
+            <span className="pill confirmed"><CloudUpload size={14} />{item.state.replace(/([a-z])([A-Z])/g, "$1 $2")}</span>
+            <span className="checkline">{item.author || "Workspace member"} · {date(item.updatedAt)}</span><ChevronRight className="chev" size={16} />
           </button>)}
       </div>
+      {state && shared.length > 0 && <div className="flex items-center justify-between gap-3">
+        <small role="status">{shared.length} {shared.length === 1 ? "finding" : "findings"} shown</small>
+        {state.next && <Button variant="outline" disabled={busy} onClick={moreFindings}>Load more findings</Button>}
+      </div>}
     </section> : !scan ? <section className="panel space-y-4">
       <p className="eyebrow">{workspace?.name} / Connected reviews</p>
       <h1>Which behavior should hold?</h1>
@@ -340,6 +373,8 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
       </>}
       {panel?.view === "receipt" && <>
         <Projection api={api} owner={state?.account.owner} finding={panel.finding} history={panel.history} workspace={workspaceName} publishedAt={panel.publishedAt} />
+        {panel.before && <Button disabled={busy} variant="outline"
+          onClick={() => loadDetail(panel.finding.scanId, panel.finding.findingId, panel.before ?? undefined)}>Load older history</Button>}
         <Button variant="outline" disabled={busy} onClick={showShared}>Workspace findings <ArrowRight /></Button>
       </>}
       {approve?.finding && <>
