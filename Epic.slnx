@@ -38,6 +38,7 @@
     <Project Path="src/Epic.Designer/Epic.Designer.csproj" />
     <Project Path="src/Epic.Designer.Domain/Epic.Designer.Domain.csproj" />
     <Project Path="src/Epic.Designer.Contracts/Epic.Designer.Contracts.csproj" />
+    <Project Path="src/Epic.Designer.Data.EntityFramework/Epic.Designer.Data.EntityFramework.csproj" />
     <Project Path="src/Epic.Designer.Data.Sql/Epic.Designer.Data.Sql.csproj" />
     <Project Path="src/Epic.Modules.Designer/Epic.Modules.Designer.csproj" />
   </Folder>

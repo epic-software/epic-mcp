@@ -1,4 +1,5 @@
 using Epic.Designer.Contracts;
+using Epic.Designer.Data.EntityFramework.Sessions;
 using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

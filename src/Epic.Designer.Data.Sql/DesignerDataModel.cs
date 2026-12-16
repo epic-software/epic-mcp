@@ -1,5 +1,5 @@
-using Epic.Designer.Data.Sql.Configurations;
-using Epic.Designer.Data.Sql.Rows;
+using Epic.Designer.Data.EntityFramework;
+using Epic.Designer.Data.EntityFramework.Rows;
 using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,26 +13,23 @@ public static class DesignerDataModel
     /// <summary>
     /// Configures Designer's tables, keys and source constraints.
     /// </summary>
+    /// <remarks>
+    /// The tables every storage of Designer has come from <see cref="DesignerStorageModel"/>. This SQLite model adds what
+    /// is written in SQLite's SQL: the <c>NOCASE</c> collation of the names of concepts and fields, and the check that
+    /// keeps the placement of a scenario complete, which trims names with <c>trim</c> and <c>char</c>.
+    /// </remarks>
     public static void Configure(ModelBuilder model)
     {
-        model.ApplyConfiguration(new DomainConfiguration());
-        model.ApplyConfiguration(new ConceptConfiguration());
-        model.ApplyConfiguration(new FieldConfiguration());
-        model.ApplyConfiguration(new RelationshipConfiguration());
-        model.ApplyConfiguration(new ScenarioConfiguration());
-        model.ApplyConfiguration(new ScenarioCreationConfiguration());
-        model.ApplyConfiguration(new FlowConfiguration());
-        model.ApplyConfiguration(new StepConfiguration());
-        model.ApplyConfiguration(new RequirementConfiguration());
-        model.ApplyConfiguration(new StepRequirementConfiguration());
-        model.ApplyConfiguration(new GitSourceConfiguration());
-        model.ApplyConfiguration(new UpdateConfiguration());
-        model.ApplyConfiguration(new BaselineConfiguration());
-        model.ApplyConfiguration(new CodeLocationConfiguration());
-        model.ApplyConfiguration(new WorkItemReferenceConfiguration());
-        model.ApplyConfiguration(new ScenarioWorkItemConfiguration());
-        model.ApplyConfiguration(new RequirementWorkItemConfiguration());
-        SqliteGuidConverter.KeepSuppliedIdentities(model, typeof(DesignerDataModel).Assembly);
+        DesignerStorageModel.Configure(model);
+        model.Entity<ConceptRow>().Property(row => row.Name).UseCollation("NOCASE");
+        model.Entity<FieldRow>().Property(row => row.Name).UseCollation("NOCASE");
+        model.Entity<ScenarioRow>().ToTable("DesignerScenarios", table => table.HasCheckConstraint("CK_DesignerScenarios_Placement",
+            "((Section IS NULL AND SectionGroup IS NULL AND SectionOrder IS NULL AND Position IS NULL AND IsGroupOverview = 0) " +
+            "OR (Section IS NOT NULL AND SectionOrder IS NOT NULL AND SectionOrder >= 0 AND Position IS NOT NULL AND Position >= 0)) " +
+            "AND IsGroupOverview IN (0, 1) AND (IsGroupOverview = 0 OR (" +
+            "Section IS NOT NULL AND trim(Section, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' " +
+            "AND SectionGroup IS NOT NULL AND trim(SectionGroup, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> ''))"));
+        SqliteGuidConverter.KeepSuppliedIdentities(model, typeof(DesignerStorageModel).Assembly);
     }
 
     /// <summary>

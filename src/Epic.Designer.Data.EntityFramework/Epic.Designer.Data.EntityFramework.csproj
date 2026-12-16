@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <InternalsVisibleTo Include="Epic.Designer.Data.Sql" />
+    <ProjectReference Include="../Epic.Designer/Epic.Designer.csproj" />
+    <ProjectReference Include="../Epic.Designer.Domain/Epic.Designer.Domain.csproj" />
+    <ProjectReference Include="../Epic.Designer.Contracts/Epic.Designer.Contracts.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+</Project>

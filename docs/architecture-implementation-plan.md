@@ -88,7 +88,7 @@ Page order changes while the wire shape stays the same. Avoid mixing orderings i
 
 ## 3. Insert new Designer graphs directly
 
-[DesignerScenarioCreation](../src/Epic.Designer/Authoring/DesignerScenarioCreation.cs) generates flow and step IDs, then [DesignerRows.Put](../src/Epic.Designer.Data.Sql/DesignerRows.cs) checks each key before inserting it. These lookups extend the database-wide writer lock.
+[DesignerScenarioCreation](../src/Epic.Designer/Authoring/DesignerScenarioCreation.cs) generates flow and step IDs, then [DesignerRows.Put](../src/Epic.Designer.Data.EntityFramework/RowMappers/DesignerRows.cs) checks each key before inserting it. These lookups extend the database-wide writer lock.
 
 - Separate creation from editing in [IDesignerScenarioCreationWriter](../src/Epic.Designer/Ports/ScenarioCreation.cs). Give creation an insert-only operation for the prepared scenario, flows, steps and links. Keep updates on the process editor's existing writer.
 - Use the existing row mappings and stage new entities with EF `Add` or `AddRange`. Avoid per-row `Find`. Retain the scenario ID check, requirement wording checks, placement rules, uniqueness constraints and replay lookup.
