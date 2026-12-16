@@ -43,7 +43,7 @@ public sealed class DesignerModuleTests
         IList<McpClientPrompt> prompts = await server.Client.ListPromptsAsync();
         await Assert.That(prompts.Select(prompt => prompt.Name).Where(name => name.StartsWith("designer_", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
             .IsEquivalentTo(new[] { "designer_author_scenario", "designer_record_implementation_evidence" }, CollectionOrdering.Matching);
-        await Assert.That(server.Client.ServerInstructions).Contains("designer_scenario_trace");
+        await Assert.That(server.Client.ServerInstructions).Contains("designer_implementation_update_record");
         CallToolResult deniedWorkItem = await server.Client.CallToolAsync("designer_requirement_work_item_link", new Dictionary<string, object?>
         {
             ["workspaceId"] = CatalogSeed.Workspace,
