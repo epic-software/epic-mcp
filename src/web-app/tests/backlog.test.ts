@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { test } from "node:test"
+import { mock, test } from "node:test"
 import { readFileSync } from "node:fs"
 import { backlogGateway, backlogParsers } from "../src/features/backlog/gateway.ts"
 import { planningRows, countStatus, scopeChanges } from "../src/features/backlog/rows.ts"
@@ -122,6 +122,34 @@ requirement("backlog-gateway", "a complete review joins versioned wording pages 
   assert.deepEqual(result.requirements, [requirements[0]])
   assert.deepEqual(result.currentScope, [currentScope[0]])
   assert.equal(result.page, undefined)
+})
+
+requirement("backlog-gateway", "the original deadline interrupts a pending continuation", async () => {
+  const response = fixture()
+  const { data } = response
+  const count = 1 + data.requirements.length + data.plan.baselines.length + data.currentScope.length
+  const page = { snapshot: "review", offset: 0, total: count + 1, fragment: null, next: `review.${count}.0` }
+  const deadline = new AbortController()
+  const timeout = mock.method(AbortSignal, "timeout", (milliseconds: number) => {
+    assert.equal(milliseconds, 100_000)
+    return deadline.signal
+  })
+  let calls = 0
+  try {
+    const gateway = backlogGateway({ async callServerTool(_, options) {
+      if (++calls === 2) {
+        deadline.abort(new DOMException("Review expired", "TimeoutError"))
+        options?.signal?.throwIfAborted()
+        assert.fail("The continuation did not share the deadline")
+      }
+      return { content: [], structuredContent: { ...response, data: { ...data, page } } }
+    } })
+    await assert.rejects(gateway.read(data.workspaceId, undefined, data.backlogId), { name: "TimeoutError" })
+    assert.equal(calls, 2)
+    assert.equal(timeout.mock.callCount(), 1)
+  } finally {
+    timeout.mock.restore()
+  }
 })
 
 requirement("backlog-gateway", "an interrupted or inconsistent page sequence cannot replace the selected plan", async () => {

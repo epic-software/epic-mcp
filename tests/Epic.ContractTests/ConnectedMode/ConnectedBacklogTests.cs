@@ -27,6 +27,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests.ConnectedMode;
@@ -246,6 +247,60 @@ public sealed class ConnectedBacklogTests : IDisposable
             Item: new("last", "Next proposal")), cancellationToken);
         await Assert.That(saved.Revision).IsEqualTo(12L);
         await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// A continuation cannot renew the time used by the first page. Caller cancellation still keeps the caller's token.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-BLG01")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Connector_SecondPageInterrupted_StopsTheWholeRead(bool callerStops, CancellationToken cancellationToken)
+    {
+        var clock = new FakeTimeProvider();
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var summary = new BacklogView(Workspace, "version", Plan.Empty, [], [], [], [], [], Workspace,
+            [new(Workspace, "Main")], new("review", 0, 3, "review.1.0", null));
+        ScriptedHost remote = new ScriptedHost()
+            .Answer((_, _) =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(80));
+                return Task.FromResult(ScriptedHost.Response(200, JsonSerializer.SerializeToUtf8Bytes(summary, ModuleContract.Json), "application/json"));
+            })
+            .Answer((_, token) =>
+            {
+                if (callerStops)
+                {
+                    caller.Cancel();
+                }
+                else
+                {
+                    clock.Advance(TimeSpan.FromSeconds(20));
+                }
+
+                token.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("The second page started a fresh read budget.");
+            });
+        using var transport = new HostTransport(remote, TimeSpan.FromSeconds(10));
+        await using ServiceProvider client = ConnectedClient(transport, clock);
+        IBacklogOperations connector = client.GetRequiredKeyedService<IBacklogOperations>(BacklogStorage.Connected);
+
+        if (callerStops)
+        {
+            OperationCanceledException? error = await Assert.That(() => connector.ReadAsync(Workspace, caller.Token))
+                .ThrowsExactly<OperationCanceledException>();
+            await Assert.That(error!.CancellationToken).IsEqualTo(caller.Token);
+        }
+        else
+        {
+            BacklogStorageException? error = await Assert.That(() => connector.ReadAsync(Workspace, caller.Token))
+                .ThrowsExactly<BacklogStorageException>();
+            await Assert.That(error!.OutcomeUnknown).IsFalse();
+            await Assert.That(error.Message).Contains("took too long");
+        }
+
+        await Assert.That(remote.Requests.Count).IsEqualTo(2);
     }
 
     /// <summary>
@@ -576,9 +631,10 @@ public sealed class ConnectedBacklogTests : IDisposable
         await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: token);
     }
 
-    private ServiceProvider ConnectedClient(HostTransport transport)
+    private ServiceProvider ConnectedClient(HostTransport transport, TimeProvider? clock = null)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(clock ?? TimeProvider.System);
         ConnectedIndex.Register(services, transport, new FixedHostTokens(ConnectedIndex.Token));
         LocalBacklogModule.Create(Local, DesignerModule.AddCatalogue, ConnectedIndex.Settings).ConfigureServices(services);
         return services.BuildServiceProvider();

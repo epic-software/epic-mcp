@@ -21,7 +21,7 @@ public static class BacklogRemoteRegistration
 /// <summary>
 /// Reads and writes one version of the Backlog contract over the configured host connection.
 /// </summary>
-internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
+internal sealed class RemoteBacklog(HostConnection host, TimeProvider? clock = null) : IBacklogOperations
 {
     private const int MaximumBytes = 16 * 1024 * 1024;
     private const string Root = "/api/backlog/v1";
@@ -55,8 +55,8 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
     public async Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null)
     {
         // A slow peer cannot renew the full read budget by returning another continuation.
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        lifetime.CancelAfter(TimeSpan.FromSeconds(100));
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(100), clock ?? TimeProvider.System);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
         try
         {
             return await CompleteAsync(workspaceId, backlogId, lifetime.Token).ConfigureAwait(false);
@@ -91,7 +91,9 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return pages.Complete();
+        BacklogView complete = pages.Complete();
+        cancellationToken.ThrowIfCancellationRequested();
+        return complete;
     }
 
     /// <inheritdoc />
