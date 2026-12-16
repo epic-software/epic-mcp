@@ -178,6 +178,13 @@
 .epic-source-code :is(.hljs-title, .hljs-built_in, .hljs-type, .hljs-variable, .hljs-attr, .hljs-name) { color: var(--syntax-name); }
 .epic-source-code :is(.hljs-comment, .hljs-quote) { color: var(--muted-foreground); }
 
+/* Radix locks page scrolling under an open Select or menu, which hides the scrollbar and can shift the page.
+   Only dialogs and sheets keep that lock. The extra selectors outrank the rule Radix injects. */
+body[data-scroll-locked]:not(:has(> :is([data-slot="dialog-overlay"], [data-slot="sheet-overlay"]))) {
+    margin-right: 0 !important;
+    overflow: visible !important;
+}
+
 @layer components {
   .markdown-content { @apply min-w-0 space-y-4 wrap-break-word leading-7; }
   .markdown-content :is(h1, h2, h3, h4, h5, h6) { @apply mt-8 font-semibold tracking-tight first:mt-0; }
@@ -187,7 +194,7 @@
   .markdown-content ul { @apply list-disc pl-6; }
   .markdown-content ol { @apply list-decimal pl-6; }
   .markdown-content li + li { @apply mt-1; }
-  .markdown-content a { @apply text-primary underline underline-offset-4; }
+  .markdown-content a { @apply text-primary underline underline-offset-4 hover:decoration-2; }
   .markdown-content blockquote { @apply border-l-4 pl-4 text-muted-foreground; }
   .markdown-content pre { @apply overflow-x-auto rounded-lg bg-muted p-4 text-sm; }
   .markdown-content :not(pre) > code { @apply rounded bg-muted px-1.5 py-0.5 text-sm; }

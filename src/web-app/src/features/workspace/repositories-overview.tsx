@@ -76,7 +76,7 @@ export function RepositoriesOverview({ gateway, catalog, checkoutActions }: {
     </div>}
     {data && !data.folder && <p className="text-sm text-muted-foreground">
       Set a workspace folder to link repositories and create worktrees.{" "}
-      <a href={settingsHref} className="font-medium text-primary underline underline-offset-4">Workspace settings</a>
+      <a href={settingsHref} className="font-medium text-primary underline underline-offset-4 hover:decoration-2">Workspace settings</a>
     </p>}
     {data?.untracked.length ? <p className="break-all text-sm text-muted-foreground">
       Clones waiting to be tracked: {data.untracked.join(", ")}.

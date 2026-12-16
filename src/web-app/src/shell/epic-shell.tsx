@@ -183,7 +183,7 @@ const requiredModules: Record<FeatureRequirement, string> = { reviews: "Reviews"
 function RenderView({ view, resolution: resolved, context }: { view: EpicView; resolution?: Resolution; context: PageContext }) {
   const navigate = useContext(PageNavigation)
   if (!resolved) return <Page title="Page not found">
-    <p className="p-6">Page not found. <a className="underline" href={view.home} onClick={followPage(navigate, view.home)}>Go to {view.title} home</a></p>
+    <p className="p-6">Page not found. <a className="underline hover:decoration-2" href={view.home} onClick={followPage(navigate, view.home)}>Go to {view.title} home</a></p>
   </Page>
   const { enabled, requires } = resolved.feature
   if (!enabled && requires) return <Page title={`Enable the ${requiredModules[requires]} module`}>
