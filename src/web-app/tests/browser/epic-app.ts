@@ -20,6 +20,7 @@ import noViewLaunch from "../../../../tests/Payloads/epic_open/no-view.json"
 import type { Scenario, ScenarioNarrative } from "../../src/features/designer/scenario-model"
 import type { FindingDetail } from "../../src/features/reviews/review-contracts"
 import { findingHref } from "../../src/features/reviews/finding-navigation"
+import { pageChangedNotification } from "../../src/shell/launch"
 
 const params = new URLSearchParams(location.search)
 if (params.has("app")) {
@@ -862,6 +863,9 @@ if (params.has("app")) {
     document.body.dataset.openedLink = url
     return {}
   }
+  bridge.fallbackNotificationHandler = async ({ method, params: notified }) => {
+    if (method === pageChangedNotification) document.body.dataset.reportedPage = String(notified?.page)
+  }
   bridge.onreadresource = async ({ uri }) => {
     if (uri !== "epic://workspace/mermaid.js") throw new Error("Unexpected resource: " + uri)
     document.body.dataset.diagramRendererReads = String(Number(document.body.dataset.diagramRendererReads ?? 0) + 1)
@@ -905,6 +909,8 @@ if (params.has("app")) {
       catalogError: params.has("failedCatalog") ? "The Workspace database is unavailable." : null }
     await bridge.sendToolInput({ arguments: {} })
     await bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: launch }))
+    // The host launches the same module again in this frame.
+    window.addEventListener("relaunch", () => void bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: launch })))
   }
   const target = frame.contentWindow!
   await bridge.connect(new PostMessageTransport(target, target))

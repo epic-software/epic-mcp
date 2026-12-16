@@ -30,6 +30,12 @@ bridge.onopenlink = async ({ url }) => {
   tab.location.replace(target.href)
   return {}
 }
+// The app reports its open page (pageChangedNotification in src/web-app/src/shell/launch.ts). This page keeps it
+// in its own address, whose fragment never reaches the server, so a reload loads the frame on that page.
+const appPage = page => typeof page === "string" && page.length <= 2048 && /^#\/\S*$/.test(page)
+bridge.fallbackNotificationHandler = async ({ method, params }) => {
+  if (method === "epic/notifications/page-changed" && appPage(params?.page)) history.replaceState(null, "", params.page)
+}
 const timeout = setTimeout(() => { status.textContent = "The app could not connect. Reload to try again." }, 15000)
 bridge.oninitialized = async () => {
   clearTimeout(timeout)
@@ -43,4 +49,4 @@ bridge.oninitialized = async () => {
 }
 dark.addEventListener("change", () => bridge.sendHostContextChange({ theme: dark.matches ? "dark" : "light" }))
 await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))
-frame.src = viewUrl
+frame.src = viewUrl + (appPage(location.hash) ? location.hash : "")

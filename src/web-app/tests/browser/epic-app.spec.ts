@@ -2077,6 +2077,28 @@ test("a Finding with a PR and no GitHub link shows comments and keeps the source
   await expect(record.getByText(/Accepted Flag/)).toHaveCount(0)
 })
 
+test("the app reports its open page to the host and starts on the page in its address", { tag: "@requirement:epic-shell-browser-reload-page" }, async ({ page }) => {
+  await page.goto(`${reviewsRoute}&page=${encodeURIComponent("#/workspace/review/flags")}`)
+  const app = page.frameLocator("iframe")
+  const reported = page.locator("body")
+  await expect(app.getByRole("tab", { name: /^Flags/ })).toHaveAttribute("aria-selected", "true")
+  await expect(reported).toHaveAttribute("data-reported-page", "#/workspace/review/flags")
+  await app.getByRole("link", { name: "Changes", exact: true }).click()
+  await expect(reported).toHaveAttribute("data-reported-page", /^#\/workspace\/changes/)
+})
+
+test("the first launch opens the page in its address in that page's module, and a later launch opens its own", { tag: "@requirement:epic-shell-browser-reload-page" }, async ({ page }) => {
+  const reported = page.locator("body")
+  await page.goto(`${reviewsRoute}&views=workspace,designer&page=${encodeURIComponent("#/designer")}`)
+  await expect(reported).toHaveAttribute("data-reported-page", "#/designer")
+  await page.evaluate(() => window.dispatchEvent(new Event("relaunch")))
+  await expect(reported).toHaveAttribute("data-reported-page", /^#\/workspace\//)
+
+  // A page of a module that is not enabled opens the launched module, not the first enabled one.
+  await page.goto(`/epic-app.html?view=index&views=workspace,index&page=${encodeURIComponent("#/designer")}`)
+  await expect(reported).toHaveAttribute("data-reported-page", /^#\/index/)
+})
+
 test("a Finding opened from a scrolled list starts at the top and keeps its record navigation in view", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 })
   await page.goto(`${reviewsRoute}&findingDraft&page=${encodeURIComponent("#/workspace/review")}`)

@@ -8,7 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio"
 import { rolldown } from "rolldown"
 import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mts"
 
-test("the published Index opens through the real host and renders its packaged diagram resource", async ({ page }, testInfo) => {
+test("the published Index opens through the real host, renders its packaged diagram resource and reopens its page after a reload", async ({ page }, testInfo) => {
   const configured = process.env.EPIC_PACKAGED_BROWSER_HOST
   if (!configured) throw new Error("Set EPIC_PACKAGED_BROWSER_HOST to a published Epic.Mcp.Host.dll.")
   const host = resolve(configured)
@@ -66,6 +66,13 @@ test("the published Index opens through the real host and renders its packaged d
     })
     expect(painted.stroke).toBe(40)
     expect(painted.margin).toBeGreaterThanOrEqual(-0.02)
+
+    // The host page keeps the open page in its address, so a reload reopens the document.
+    const opened = new URL(page.url()).hash
+    expect(opened).toMatch(/^#\/index\//)
+    await page.reload()
+    await expect(diagram).toContainText("Finish")
+    expect(new URL(page.url()).hash).toBe(opened)
 
     await page.setViewportSize({ width: 420, height: 820 })
     const toggle = app.getByRole("button", { name: "Full size" })

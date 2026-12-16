@@ -3,6 +3,9 @@ import { PayloadMismatch } from "@epic/web-ui/payload"
 import { toolResultMessage, type ToolResult } from "@epic/web-ui/tools"
 import type { WorkspaceContext, WorkspaceIdentity, WorkspaceEntry } from "@epic/web-ui/contracts"
 
+/** Tells the host the open page. The browser launcher keeps it in its own address, so a reload reopens it; other hosts ignore it. */
+export const pageChangedNotification = "epic/notifications/page-changed"
+
 function workspaceIdentity(value: unknown): WorkspaceIdentity | undefined {
   if (!value || typeof value !== "object") return undefined
   const { id, code, name, repositories } = value as Partial<WorkspaceIdentity>

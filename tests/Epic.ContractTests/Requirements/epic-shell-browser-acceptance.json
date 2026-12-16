@@ -52,6 +52,10 @@
       "suite": "browser",
       "description": "A workspace opened through the shared picker is remembered for unlinked launches, including when the person opens it without linking. The remembered workspace opens across Epic views, with repositories loaded when switching to Workspace. Restoring it does not create chat or project links, and the picker marks it as last opened. The person can explicitly link the restored workspace through the chat confirmation without switching workspaces or discarding drafts. Create Index suggests the restored workspace as owner and allows another available owner to be chosen without linking the chat."
     },
+    "epic-shell-browser-reload-page": {
+      "suite": "browser",
+      "description": "The app reports its open page to its host on every page change. On its first launch it opens the page in its frame address, in that page's app when that app is enabled, so a host that keeps the page reopens it after a reload. A page of an app that is not enabled opens the launched app's start page. A later launch in the same frame opens the app it names."
+    },
     "epic-shell-browser-index-sidebar": {
       "suite": "browser",
       "description": "Index uses the same sidebar and breadcrumb toggle as Designer. Closing the sidebar widens the desktop content and stays in effect when opening a dossier. Sources puts its folders and documents in the sidebar. On narrow screens the toggle handles Enter and Space, keeps focus and leaves the workspace picker usable."
