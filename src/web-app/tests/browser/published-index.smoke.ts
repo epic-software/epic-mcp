@@ -74,6 +74,14 @@ test("the published Index opens through the real host, renders its packaged diag
     await expect(diagram).toContainText("Finish")
     expect(new URL(page.url()).hash).toBe(opened)
 
+    // A page typed into the address opens in the same app, without a new launch.
+    await page.evaluate(() => { location.hash = "#/index" })
+    await expect(app.getByRole("button", { name: "Create index" })).toBeVisible()
+    await expect(diagram).toHaveCount(0)
+    expect(new URL(page.url()).hash).toBe("#/index")
+    await page.evaluate(address => { location.hash = address }, opened)
+    await expect(diagram).toContainText("Finish")
+
     await page.setViewportSize({ width: 420, height: 820 })
     const toggle = app.getByRole("button", { name: "Full size" })
     await expect(toggle).toBeVisible()

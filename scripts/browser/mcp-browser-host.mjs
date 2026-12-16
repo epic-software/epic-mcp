@@ -31,7 +31,8 @@ bridge.onopenlink = async ({ url }) => {
   return {}
 }
 // The app reports its open page (pageChangedNotification in src/web-app/src/shell/launch.ts). This page keeps it
-// in its own address, whose fragment never reaches the server, so a reload loads the frame on that page.
+// in its own address, whose fragment never reaches the server, so a reload loads the frame on that page. A page
+// typed into the address moves the frame there; a change of fragment alone does not reload it.
 const appPage = page => typeof page === "string" && page.length <= 2048 && /^#\/\S*$/.test(page)
 bridge.fallbackNotificationHandler = async ({ method, params }) => {
   if (method === "epic/notifications/page-changed" && appPage(params?.page)) history.replaceState(null, "", params.page)
@@ -50,3 +51,4 @@ bridge.oninitialized = async () => {
 dark.addEventListener("change", () => bridge.sendHostContextChange({ theme: dark.matches ? "dark" : "light" }))
 await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))
 frame.src = viewUrl + (appPage(location.hash) ? location.hash : "")
+addEventListener("hashchange", () => { if (appPage(location.hash)) frame.src = viewUrl + location.hash })
