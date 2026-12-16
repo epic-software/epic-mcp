@@ -54,6 +54,7 @@ function draft(repositoryId: string, scan?: Scan): Draft {
 const count = (value: number, label: string) => `${value} ${label}${value === 1 ? "" : "s"}`
 const date = (value: string) => new Date(value).toLocaleString()
 const same = (a: Pin, b: Pin) => a.source === b.source && a.key === b.key
+const findingKey = (item: { scanId: string; findingId: string }) => `${item.scanId}/${item.findingId}`
 const id = (pin: Pin) => `${pin.source}/${pin.key}`
 
 type ScanView = "run" | "intent" | "stop" | "promotion" | number
@@ -277,7 +278,15 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
     void act(async () => {
       const result = await api("shared", { cursor: state.next })
       checkWorkspace(result)
-      setState({ ...result, shared: [...shared, ...result.shared ?? []] })
+      // A later page can repeat a finding that is already shown. The list keeps the row it shows and adds the others.
+      const shown = new Set(shared.map(findingKey))
+      const added = (result.shared ?? []).filter(item => {
+        const key = findingKey(item)
+        if (shown.has(key)) return false
+        shown.add(key)
+        return true
+      })
+      setState({ ...result, shared: [...shared, ...added] })
     })
   }
   function loadDetail(scanId: string, findingId: string, before?: number) {
@@ -321,7 +330,7 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
         {!state && !error && <p role="status" className="empty-queue">Loading workspace findings…</p>}
         {state && !shared.length && <div className="empty-queue"><LockKeyhole className="mx-auto mb-4" />No Findings have been promoted to this workspace.</div>}
         {shared.map(item =>
-          <button type="button" disabled={busy} key={`${item.scanId}/${item.findingId}`} className="drow entry"
+          <button type="button" disabled={busy} key={findingKey(item)} className="drow entry"
             onClick={() => loadDetail(item.scanId, item.findingId)}>
             <span className="observation"><strong>{item.title}</strong><small>{item.location}</small></span>
             <span className="pill confirmed"><CloudUpload size={14} />{item.state.replace(/([a-z])([A-Z])/g, "$1 $2")}</span>

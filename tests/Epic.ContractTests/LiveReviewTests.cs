@@ -2,6 +2,7 @@ using System.Diagnostics;
 using ModelContextProtocol.Protocol;
 using Observation = Epic.Reviews.Live.Observation;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -9,6 +10,7 @@ using Epic.Backlog;
 using Epic.Backlog.Domain;
 using Epic.ContractTests.LocalCopy;
 using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Modules.Reviews;
@@ -24,6 +26,7 @@ using Epic.Database.Migrations;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Epic.ContractTests;
 
@@ -32,6 +35,12 @@ namespace Epic.ContractTests;
 [Timeout(90_000)]
 public sealed class LiveReviewTests
 {
+    // How long a test waits for a step that needs no real time.
+    private static readonly TimeSpan s_bound = TimeSpan.FromSeconds(10);
+
+    // A connection that fails after the request left, so that its answer is lost.
+    private static readonly Reply s_lost = new(default, Unanswered: HostUnavailableReason.NoAnswer);
+
     /// <summary>CLI calls must have separate sessions, attribution and no delegated tools.</summary>
     [Test]
     [EpicRequirement("connected-review-execution")]
@@ -143,7 +152,7 @@ public sealed class LiveReviewTests
         var scanId = Guid.NewGuid();
         var api = new TestApi();
         using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
-        var host = new ReviewHost(new HostConnection(ConnectedIndex.Settings, transport, new PersonOnThisPc()), ConnectedIndex.Settings);
+        ReviewHost host = Connected(transport, TimeProvider.System);
         using var device = new ReviewDevice(ECDsa.Create(ECCurve.NamedCurves.nistP256));
         var model = new Responses(dirty || outcome == "transient" ? folder : null, outcome);
         using var agent = new ReviewAgent(new HttpClient(model), "test", "review-model");
@@ -394,7 +403,7 @@ public sealed class LiveReviewTests
         var repository = new Guid("20000000-0000-0000-0000-000000000002");
         var scanId = new Guid("30000000-0000-0000-0000-000000000003");
         using var transport = new HostTransport(new TestApi(), TimeSpan.FromSeconds(15));
-        var host = new ReviewHost(new HostConnection(ConnectedIndex.Settings, transport, new PersonOnThisPc()), ConnectedIndex.Settings);
+        ReviewHost host = Connected(transport, TimeProvider.System);
         using var device = new ReviewDevice(ECDsa.Create(ECCurve.NamedCurves.nistP256));
         using var agent = new ReviewAgent(new HttpClient(new Responses(null)), "test", "review-model");
         var checkout = new ReviewCheckout(new Assignment(new(local, "Workspace", repository, "Orders", null, temp.Path)));
@@ -465,6 +474,448 @@ public sealed class LiveReviewTests
         ContextPin[] pins = await sources.ResolveAsync("Backlog", Guid.NewGuid(), workspace, cancellationToken, [.. choices.Select(x => x.Key)]);
         await Assert.That(pins.Select(x => x.Text)).IsEquivalentTo(["Orders stay valid", "Complete dispatch", "Guard cancellation", "Dispatch wins"]);
         await Assert.That(pins.Single(x => x.Key.StartsWith("requirement/", StringComparison.Ordinal)).Revision).IsEqualTo("wording");
+    }
+
+    /// <summary>A refused publication tells the reviewer what the host refused. A refusal without a known reason keeps the general advice.</summary>
+    /// <param name="reason">The <c>reason</c> of the 409 answer, or no body.</param>
+    /// <param name="advice">A part of what the person reads, in words that hold for every refusal of that reason.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments("InvalidProjection", "could not match this approval to the scan")]
+    [Arguments("InvalidTransition", "does not accept this state at this point, or the update does not repeat the facts of the check it builds on.")]
+    [Arguments("InsufficientEvidence", "does not accept the evidence for this change: it is incomplete, does not fit the new state")]
+    [Arguments("VersionConflict",
+        "holds another version of this finding or of this flag, expects another version number, or does not have this scan for your account.")]
+    [Arguments("VersionLimit", "the most versions the host keeps")]
+    [Arguments("Unknown", "The scan or its approval changed. Refresh Live review.")]
+    [Arguments(null, "The scan or its approval changed. Refresh Live review.")]
+    public async Task HostRefusal_NamesItsReason(string? reason, string advice, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        var original = new SharedReview(account.WorkspaceId, account.Owner, Guid.NewGuid(), Guid.NewGuid(), new string('A', 64), "main",
+            new string('a', 40), new string('D', 64), "Dispatch is ignored", "Cancellation after dispatch", "Rules.cs:1", "model", "model",
+            DateTimeOffset.UtcNow, new string('E', 64));
+        var signed = new SignedUpdate(new FindingUpdate(original, Guid.NewGuid(), new string('B', 64), 2, "Resolved", new string('b', 40),
+            "main", "model", "Reproduced", DateTimeOffset.UtcNow, new string('C', 64), "refuted"), "signature");
+        var api = new ScriptedAnswers([new(HttpStatusCode.Conflict, reason == null ? null : new { reason })]);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        var clock = new HeldClock();
+
+        // Act
+        ReviewValidationException? refusal = await Assert.That(() => Connected(transport, clock).ShareAsync(account, signed, cancellationToken)
+            .WaitAsync(s_bound, cancellationToken)).Throws<ReviewValidationException>();
+
+        // Assert
+        await Assert.That(refusal!.Message).Contains(advice);
+        await Assert.That(api.Sent.Count).IsEqualTo(1);
+        await Assert.That(clock.Waiting.IsCompleted).IsFalse();
+    }
+
+    /// <summary>A refused queue or progress step is sent once, without a wait, and keeps the general advice.</summary>
+    /// <param name="suffix">The route below the scans of the workspace: none for a queue, <c>progress</c> for a step.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments("")]
+    [Arguments("progress")]
+    public async Task Refusal_OfAQueueOrAStep_IsNotSentAgain(string suffix, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        var scan = Guid.NewGuid();
+        object body = suffix.Length == 0
+            ? new ScanManifest(scan, null, new string('A', 64), "main", new string('a', 40), new string('D', 64), "model", 2, "key")
+            : new ScanStep(1, "Running", 0);
+        var api = new ScriptedAnswers([new(HttpStatusCode.Conflict)]);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        var clock = new HeldClock();
+
+        // Act
+        ReviewValidationException? refusal = await Assert.That(() => Connected(transport, clock).WriteAsync(account, scan, suffix, body,
+            cancellationToken).WaitAsync(s_bound, cancellationToken)).Throws<ReviewValidationException>();
+
+        // Assert
+        await Assert.That(refusal!.Message).IsEqualTo("The scan or its approval changed. Refresh Live review.");
+        await Assert.That(api.Sent.Count).IsEqualTo(1);
+        await Assert.That(clock.Waiting.IsCompleted).IsFalse();
+    }
+
+    /// <summary>
+    /// A write that the host answers with any failure other than 502, 503 or 504 is sent once and without a wait, even
+    /// though the host would answer a repeat with a receipt.
+    /// </summary>
+    /// <param name="status">The status of the first answer.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments(HttpStatusCode.InternalServerError)]
+    [Arguments(HttpStatusCode.BadRequest)]
+    [Arguments(HttpStatusCode.Forbidden)]
+    [Arguments(HttpStatusCode.TooManyRequests)]
+    public async Task OtherFailingAnswer_IsSentOnceWithoutAWait(HttpStatusCode status, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        var scan = Guid.NewGuid();
+        var step = new ScanStep(1, "Running", 0);
+        var api = new ScriptedAnswers([new(status), new(HttpStatusCode.OK, new ReviewReceipt(scan, account.Owner, DateTimeOffset.UtcNow, step))]);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        var clock = new HeldClock();
+
+        // Act
+        await Assert.That(() => PastTheWaitAsync(Connected(transport, clock).WriteAsync(account, scan, "progress", step, cancellationToken), clock)
+            .WaitAsync(s_bound, cancellationToken)).Throws<ReviewValidationException>();
+
+        // Assert
+        await Assert.That(api.Sent.Count).IsEqualTo(1);
+        await Assert.That(clock.Waiting.IsCompleted).IsFalse();
+    }
+
+    /// <summary>
+    /// A write whose answer is a redirect, or is larger than the PC reads, is sent once and without a wait, even though
+    /// the host would answer a repeat with a receipt.
+    /// </summary>
+    /// <param name="status">The status of the first answer.</param>
+    /// <param name="length">The length of the text in the body of the first answer, or 0 for no body.</param>
+    /// <param name="reason">The reason the transport gives for the first answer.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments(HttpStatusCode.Found, 0, HostUnavailableReason.Redirected)]
+    // The body holds a little more than the 2,000,000 bytes that ReviewHost reads at most.
+    [Arguments(HttpStatusCode.OK, 2_000_000, HostUnavailableReason.AnswerTooLarge)]
+    public async Task UnusableAnswer_IsSentOnceWithoutAWait(HttpStatusCode status, int length, HostUnavailableReason reason,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        var scan = Guid.NewGuid();
+        var step = new ScanStep(1, "Running", 0);
+        object? body = length == 0 ? null : new { code = new string('x', length) };
+        var api = new ScriptedAnswers([new(status, body),
+            new(HttpStatusCode.OK, new ReviewReceipt(scan, account.Owner, DateTimeOffset.UtcNow, step))]);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        var clock = new HeldClock();
+
+        // Act
+        HostUnavailableException? failure = await Assert.That(() => PastTheWaitAsync(Connected(transport, clock).WriteAsync(account, scan,
+            "progress", step, cancellationToken), clock).WaitAsync(s_bound, cancellationToken)).Throws<HostUnavailableException>();
+
+        // Assert
+        await Assert.That(failure!.Reason).IsEqualTo(reason);
+        await Assert.That(api.Sent.Count).IsEqualTo(1);
+        await Assert.That(clock.Waiting.IsCompleted).IsFalse();
+    }
+
+    /// <summary>
+    /// A write that a changed sign-in, or a sign-in that cannot be renewed or read now, keeps from leaving is not tried
+    /// again, even though the sign-in would give a token for the repeat.
+    /// </summary>
+    /// <param name="reason">Why the sign-in gives the write no token.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments(HostUnavailableReason.SignInChanged)]
+    [Arguments(HostUnavailableReason.SignInUnavailable)]
+    [Arguments(HostUnavailableReason.KeptSignInUnavailable)]
+    public async Task SignInThatKeepsAWriteBack_IsNotTriedAgain(HostUnavailableReason reason, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        var scan = Guid.NewGuid();
+        var step = new ScanStep(1, "Running", 0);
+        var api = new ScriptedAnswers([new(HttpStatusCode.OK, new ReviewReceipt(scan, account.Owner, DateTimeOffset.UtcNow, step))]);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        var clock = new HeldClock();
+        var tokens = new SignInThatFailsOnce(reason);
+
+        // Act
+        HostUnavailableException? failure = await Assert.That(() => PastTheWaitAsync(Connected(transport, clock, tokens).WriteAsync(account,
+            scan, "progress", step, cancellationToken), clock).WaitAsync(s_bound, cancellationToken)).Throws<HostUnavailableException>();
+
+        // Assert
+        await Assert.That(failure!.Reason).IsEqualTo(reason);
+        await Assert.That((tokens.Asked, api.Sent.Count)).IsEqualTo((1, 0));
+        await Assert.That(clock.Waiting.IsCompleted).IsFalse();
+    }
+
+    /// <summary>
+    /// A write whose answer is lost inside the sign-in scope of an operation, as Live review sends every write, is not
+    /// sent once more as a sign-in that replaced the one it was sent as, and is not tried a third time.
+    /// </summary>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    public async Task LostAnswer_IsNotSentOnceMoreAsAnotherSignIn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        var scan = Guid.NewGuid();
+        var step = new ScanStep(1, "Running", 0);
+        var api = new ScriptedAnswers([s_lost, new(HttpStatusCode.OK, new ReviewReceipt(scan, account.Owner, DateTimeOffset.UtcNow, step))]);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        var clock = new HeldClock();
+        int asked = 0;
+        var person = new PersonOnThisPc { SignIn = () => ++asked == 1 ? "first" : "second" };
+        using var operation = SignInScope.Begin();
+
+        // Act
+        HostUnavailableException? failure = await Assert.That(() => Connected(transport, clock, person).WriteAsync(account, scan, "progress",
+            step, cancellationToken).WaitAsync(s_bound, cancellationToken)).Throws<HostUnavailableException>();
+
+        // Assert
+        await Assert.That(failure!.Reason).IsEqualTo(HostUnavailableReason.SignInChanged);
+        await Assert.That((asked, api.Sent.Count)).IsEqualTo((2, 1));
+        await Assert.That(clock.Waiting.IsCompleted).IsFalse();
+    }
+
+    /// <summary>
+    /// A write that meets a passing failure of the host is sent once more with the same bytes, not before the
+    /// Retry-After of the answer has passed, 1 second without one and 5 at most, and the host's receipt of the repeat
+    /// counts.
+    /// </summary>
+    /// <param name="status">The status of the first answer.</param>
+    /// <param name="retryAfter">The Retry-After of the first answer in seconds, or none.</param>
+    /// <param name="seconds">The wait before the repeat.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments(HttpStatusCode.GatewayTimeout, null, 1)]
+    [Arguments(HttpStatusCode.ServiceUnavailable, 3, 3)]
+    [Arguments(HttpStatusCode.BadGateway, 30, 5)]
+    public async Task PassingFailure_SendsTheSameWriteOnceMoreAfterRetryAfter(HttpStatusCode status, int? retryAfter, int seconds,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        var scan = Guid.NewGuid();
+        var step = new ScanStep(1, "Running", 0);
+        object? notCommitted = status == HttpStatusCode.ServiceUnavailable ? new { code = "reviews.writeNotCommitted" } : null;
+        var api = new ScriptedAnswers([new(status, notCommitted, retryAfter),
+            new(HttpStatusCode.OK, new ReviewReceipt(scan, account.Owner, DateTimeOffset.UtcNow, step))]);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        var clock = new HeldClock();
+        Task<ReviewReceipt> write = Connected(transport, clock).WriteAsync(account, scan, "progress", step, cancellationToken);
+
+        // Act
+        TimeSpan wait = await clock.Waiting.WaitAsync(s_bound, cancellationToken);
+        int sentWhileWaiting = api.Sent.Count;
+        clock.Advance(wait - TimeSpan.FromTicks(1));
+        int sentJustBeforeTheEnd = api.Sent.Count;
+        clock.Advance(TimeSpan.FromTicks(1));
+        ReviewReceipt receipt = await write.WaitAsync(s_bound, cancellationToken);
+
+        // Assert
+        await Assert.That(wait).IsEqualTo(TimeSpan.FromSeconds(seconds));
+        await Assert.That((sentWhileWaiting, sentJustBeforeTheEnd)).IsEqualTo((1, 1));
+        await Assert.That(receipt.Step).IsEqualTo(step);
+        await Assert.That(api.Sent.Count).IsEqualTo(2);
+        await Assert.That(api.Sent[1]).IsEqualTo(api.Sent[0]);
+    }
+
+    /// <summary>
+    /// A write whose answer is lost is sent once more at once with the same bytes, and the host's receipt of the repeat
+    /// counts: when no connection was made, when the connection failed after the request left, and when the answer did
+    /// not come in the time a request gets.
+    /// </summary>
+    /// <param name="reason">How the first request ends without an answer.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments(HostUnavailableReason.NoConnection)]
+    [Arguments(HostUnavailableReason.NoAnswer)]
+    [Arguments(HostUnavailableReason.TimedOut)]
+    public async Task LostAnswer_SendsTheSameWriteOnceMoreAtOnce(HostUnavailableReason reason, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        var scan = Guid.NewGuid();
+        var step = new ScanStep(1, "Running", 0);
+        var api = new ScriptedAnswers([new(default, Unanswered: reason),
+            new(HttpStatusCode.OK, new ReviewReceipt(scan, account.Owner, DateTimeOffset.UtcNow, step))]);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        var clock = new HeldClock();
+
+        // Act
+        ReviewReceipt receipt = await Connected(transport, clock).WriteAsync(account, scan, "progress", step, cancellationToken)
+            .WaitAsync(s_bound, cancellationToken);
+
+        // Assert
+        await Assert.That(receipt.Step).IsEqualTo(step);
+        await Assert.That(api.Sent.Count).IsEqualTo(2);
+        await Assert.That(api.Sent[1]).IsEqualTo(api.Sent[0]);
+        await Assert.That(clock.Waiting.IsCompleted).IsFalse();
+    }
+
+    /// <summary>A write whose answer is lost and whose repeat meets a 503 is not sent a third time, and names no cause.</summary>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    public async Task LostAnswer_ThenUnavailable_StopsAtTwoSends(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        var api = new ScriptedAnswers([s_lost, new(HttpStatusCode.ServiceUnavailable)]);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        var clock = new HeldClock();
+
+        // Act
+        ReviewValidationException? failure = await Assert.That(() => Connected(transport, clock).WriteAsync(account, Guid.NewGuid(), "progress",
+            new ScanStep(1, "Running", 0), cancellationToken).WaitAsync(s_bound, cancellationToken)).Throws<ReviewValidationException>();
+
+        // Assert
+        await Assert.That(failure!.Message).IsEqualTo("The connected host is unavailable now (503). Try again in a moment.");
+        await Assert.That(api.Sent.Count).IsEqualTo(2);
+        await Assert.That(clock.Waiting.IsCompleted).IsFalse();
+    }
+
+    /// <summary>
+    /// A write that fails again after its repeat is not sent a third time. Only a 503 that says the write did not commit
+    /// names the storage of the host.
+    /// </summary>
+    /// <param name="code">The <c>code</c> of both 503 answers, or no body.</param>
+    /// <param name="message">What the person reads.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments("reviews.writeNotCommitted", "The host cannot use its storage now. Retry the same action in a moment.")]
+    [Arguments("backlog.writeNotCommitted", "The connected host is unavailable now (503). Try again in a moment.")]
+    [Arguments(null, "The connected host is unavailable now (503). Try again in a moment.")]
+    public async Task LastingUnavailability_NamesTheStorageOnlyForAWriteNotCommitted(string? code, string message,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        object? body = code == null ? null : new { code };
+        var api = new ScriptedAnswers([new(HttpStatusCode.ServiceUnavailable, body), new(HttpStatusCode.ServiceUnavailable, body)]);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        var clock = new HeldClock();
+
+        // Act
+        ReviewValidationException? failure = await Assert.That(() => PastTheWaitAsync(Connected(transport, clock).WriteAsync(account,
+            Guid.NewGuid(), "progress", new ScanStep(1, "Running", 0), cancellationToken), clock).WaitAsync(s_bound, cancellationToken))
+            .Throws<ReviewValidationException>();
+
+        // Assert
+        await Assert.That(failure!.Message).IsEqualTo(message);
+        await Assert.That(api.Sent.Count).IsEqualTo(2);
+    }
+
+    private static ReviewHost Connected(HostTransport transport, TimeProvider clock, IHostAccessTokens? tokens = null) =>
+        new(new HostConnection(ConnectedIndex.Settings, transport, tokens ?? new PersonOnThisPc()), ConnectedIndex.Settings, clock);
+
+    // Lets the one wait before a repeat pass as soon as it starts, and gives what the write gives.
+    private static async Task<T> PastTheWaitAsync<T>(Task<T> write, HeldClock clock)
+    {
+        if (await Task.WhenAny(write, clock.Waiting) != write)
+        {
+            clock.Advance(await clock.Waiting);
+        }
+
+        return await write;
+    }
+
+    /// <summary>One answer of <see cref="ScriptedAnswers"/>.</summary>
+    /// <param name="Status">The status of the answer.</param>
+    /// <param name="Body">The JSON body of the answer, or none.</param>
+    /// <param name="RetryAfter">The <c>Retry-After</c> of the answer in seconds, or none.</param>
+    /// <param name="Unanswered">
+    /// How the request ends without an answer, as the reason that the transport gives for it, or <see langword="null"/>
+    /// when it is answered.
+    /// </param>
+    private sealed record Reply(HttpStatusCode Status, object? Body = null, int? RetryAfter = null, HostUnavailableReason? Unanswered = null);
+
+    /// <summary>Answers each request with the next scripted answer and keeps the body of every request.</summary>
+    private sealed class ScriptedAnswers(Reply[] script) : HttpMessageHandler
+    {
+        private readonly List<string> _sent = [];
+
+        /// <summary>The request bodies in the order they arrived.</summary>
+        internal IReadOnlyList<string> Sent => _sent;
+
+        /// <inheritdoc />
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _sent.Add(request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken));
+            Reply reply = script[_sent.Count - 1];
+            if (reply.Unanswered is { } reason)
+            {
+                throw Unanswered(reason);
+            }
+
+            var answer = new HttpResponseMessage(reply.Status);
+            if (reply.Body != null)
+            {
+                answer.Content = JsonContent.Create(reply.Body);
+            }
+
+            if (reply.RetryAfter is { } seconds)
+            {
+                answer.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds));
+            }
+
+            return answer;
+        }
+
+        // What the handler throws when a request gets no answer, in the form that the transport reads the reason from.
+        private static Exception Unanswered(HostUnavailableReason reason) => reason switch
+        {
+            // No connection is made, so the request never leaves.
+            HostUnavailableReason.NoConnection => new HttpRequestException(HttpRequestError.ConnectionError, "No connection could be made."),
+            // The connection closes after the request left, so its answer is lost.
+            HostUnavailableReason.NoAnswer => new HttpRequestException("The connection closed before the answer arrived."),
+            // The request ends without the caller asking, as it does when the time that a request gets has run out. No
+            // real time passes.
+            HostUnavailableReason.TimedOut => new TaskCanceledException("The time that the request gets has run out."),
+            _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "A request ends without an answer only in these ways.")
+        };
+    }
+
+    /// <summary>
+    /// Keeps time still until a test moves it on, and tells when the first wait starts, so a test follows a wait
+    /// without sleeping.
+    /// </summary>
+    private sealed class HeldClock : TimeProvider
+    {
+        private readonly FakeTimeProvider _time = new();
+        private readonly TaskCompletionSource<TimeSpan> _waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The length of the first wait, once it has started.</summary>
+        internal Task<TimeSpan> Waiting => _waiting.Task;
+
+        /// <summary>Moves the time on and ends every wait that is due by then.</summary>
+        /// <param name="by">How far the time moves.</param>
+        internal void Advance(TimeSpan by) => _time.Advance(by);
+
+        /// <inheritdoc />
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer timer = _time.CreateTimer(callback, state, dueTime, period);
+            _waiting.TrySetResult(dueTime);
+            return timer;
+        }
+    }
+
+    /// <summary>
+    /// A sign-in that gives no token the first time a request asks for one, for the reason that a test names, and gives
+    /// the token of one sign-in every time after that. It counts how often a request asked.
+    /// </summary>
+    /// <param name="reason">Why the first request gets no token.</param>
+    private sealed class SignInThatFailsOnce(HostUnavailableReason reason) : IHostAccessTokens
+    {
+        /// <summary>How often a request asked for a token.</summary>
+        internal int Asked { get; private set; }
+
+        /// <inheritdoc />
+        public ValueTask<HostAccess?> CurrentAsync(CancellationToken cancellationToken) => ++Asked == 1
+            ? throw new HostUnavailableException(reason)
+            : ValueTask.FromResult<HostAccess?>(new HostAccess(ConnectedIndex.Token, "first"));
+
+        /// <inheritdoc />
+        public ValueTask<HostAccess?> RenewAsync(HostAccess refused, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The host refuses no token of this sign-in.");
     }
 
     private sealed class Expectations(Guid workspace) : IBacklogOperations

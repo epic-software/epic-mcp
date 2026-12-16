@@ -29,7 +29,8 @@ export function liveReviewTools(follow = false, failed = false, separate = false
         if (command.action === "shared") {
           const { scanId, findingId, title, location } = finding
           const item = { scanId, findingId, title, location, state, author: "A. Reviewer", publishedAt: now, updatedAt: now }
-          return command.cursor === "more" ? ok({ ...empty, shared: [{ ...item, title: "Older issue", findingId: "older" }] }) :
+          // The second page repeats the finding of the first next to a new one. The list shows the repeated finding once.
+          return command.cursor === "more" ? ok({ ...empty, shared: [item, { ...item, title: "Older issue", findingId: "older" }] }) :
             ok({ ...empty, shared: [item], next: "more" })
         }
         if (command.scanId !== finding.scanId || command.findingId !== finding.findingId) throw new Error("Missing detail identity")
