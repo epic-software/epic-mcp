@@ -39,7 +39,7 @@ public interface IDesignerWorkItems
     /// <summary>
     /// Offers the connections with a work-item adapter.
     /// </summary>
-    WorkItemProviderConnection[] ListProviders(Guid workspaceId, CancellationToken cancellationToken);
+    Task<WorkItemProviderConnection[]> ListProvidersAsync(Guid workspaceId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads direct scenario links with currently accessible provider metadata.
@@ -61,10 +61,10 @@ public interface IDesignerWorkItems
     /// <summary>
     /// Removes only this scenario's association.
     /// </summary>
-    void UnlinkScenario(Guid workspaceId, string domainId, string scenarioId, Guid referenceId, CancellationToken cancellationToken);
+    Task UnlinkScenarioAsync(Guid workspaceId, string domainId, string scenarioId, Guid referenceId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Removes only this requirement's association.
     /// </summary>
-    void UnlinkRequirement(Guid workspaceId, string requirementId, Guid referenceId, CancellationToken cancellationToken);
+    Task UnlinkRequirementAsync(Guid workspaceId, string requirementId, Guid referenceId, CancellationToken cancellationToken);
 }

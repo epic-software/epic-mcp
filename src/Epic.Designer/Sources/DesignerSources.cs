@@ -12,14 +12,14 @@ public sealed class DesignerSources(IDesignerStore<IDesignerSourceReader, IDesig
     HostedSourceAccess access, TimeProvider clock) : IDesignerSources
 {
     /// <inheritdoc />
-    public DesignerProvider[] ListProviders(Guid workspaceId, CancellationToken cancellationToken)
+    public Task<DesignerProvider[]> ListProvidersAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return providers.List(workspaceId, cancellationToken).Select(MapProvider).ToArray();
+        return Task.FromResult(providers.List(workspaceId, cancellationToken).Select(MapProvider).ToArray());
     }
 
     /// <inheritdoc />
-    public DesignerProvider RegisterProvider(RegisterDesignerProvider request, CancellationToken cancellationToken)
+    public Task<DesignerProvider> RegisterProviderAsync(RegisterDesignerProvider request, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
         string provider = DesignerRules.Text(request.Provider, "Provider").ToLowerInvariant() switch
@@ -29,8 +29,8 @@ public sealed class DesignerSources(IDesignerStore<IDesignerSourceReader, IDesig
             _ => throw new DesignerValidationException("Choose GitHub or Azure DevOps.")
         };
         Uri url = git.NormalizeServiceUrl(provider, request.ServiceUrl);
-        return MapProvider(providers.Register(request.WorkspaceId, provider, url, cancellationToken)
-            ?? throw new DesignerNotFoundException("The workspace is unavailable."));
+        return Task.FromResult(MapProvider(providers.Register(request.WorkspaceId, provider, url, cancellationToken)
+            ?? throw new DesignerNotFoundException("The workspace is unavailable.")));
     }
 
     /// <inheritdoc />
@@ -40,26 +40,27 @@ public sealed class DesignerSources(IDesignerStore<IDesignerSourceReader, IDesig
         WorkspaceProviderConnection connection = access.Connection(request.WorkspaceId, request.ProviderConnectionId, cancellationToken);
         ResolvedHostedRepository resolved = await git.ResolveAsync(connection, DesignerRules.Text(request.RepositoryLocator, "Repository locator"),
             cancellationToken).ConfigureAwait(false);
-        return store.Write(writer =>
+        return await store.WriteAsync(request.WorkspaceId, async writer =>
         {
-            GitRepositorySource? existing = writer.FindSource(request.WorkspaceId, connection.Id, resolved.Identity.Provider,
-                resolved.Identity.NativeRepositoryId);
+            GitRepositorySource? existing = await writer.FindSourceAsync(request.WorkspaceId, connection.Id, resolved.Identity.Provider,
+                resolved.Identity.NativeRepositoryId, cancellationToken).ConfigureAwait(false);
             var source = new GitRepositorySource(existing?.Id ?? Guid.NewGuid(), request.WorkspaceId, connection.Id,
                 resolved.Identity.Provider, resolved.Identity.Organization, resolved.Identity.NativeRepositoryId, resolved.Locator, resolved.Name);
             if (source != existing)
             {
-                writer.Save(source);
+                await writer.SaveAsync(source, cancellationToken).ConfigureAwait(false);
             }
 
             return DesignerViews.Map(source);
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task<GitSourceCatalog> ListSourcesAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        GitRepositorySource[] candidates = store.Read(reader => reader.Sources(workspaceId), cancellationToken);
+        GitRepositorySource[] candidates = await store.ReadAsync(workspaceId,
+            reader => reader.SourcesAsync(workspaceId, null, cancellationToken), cancellationToken).ConfigureAwait(false);
         HostedSourceAccess.VisibleSources visible = await access.VisibleAsync(candidates, cancellationToken).ConfigureAwait(false);
         return new(candidates.Where(source => visible.Sources.ContainsKey(source.Id)).Select(source => DesignerViews.Map(visible.Sources[source.Id])).ToArray(),
             visible.EvidenceUnavailable);
@@ -75,14 +76,16 @@ public sealed class DesignerSources(IDesignerStore<IDesignerSourceReader, IDesig
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         refName = GitSourceInput.Ref(refName);
-        GitRepositorySource source = store.Read(reader => DesignerRules.GetSource(reader, workspaceId, sourceId), cancellationToken);
+        GitRepositorySource source = await store.ReadAsync(workspaceId,
+            reader => DesignerRules.GetSourceAsync(reader, workspaceId, sourceId, cancellationToken), cancellationToken).ConfigureAwait(false);
         progress?.Report(new(0, 2, "Checking access to the hosted repository."));
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) =
             await access.ResolveAsync(source, cancellationToken).ConfigureAwait(false);
         progress?.Report(new(1, 2, "Reading the branch head."));
         string commit = GitSourceInput.Commit(await git.ReadHeadAsync(connection, repository, refName, cancellationToken).ConfigureAwait(false));
         progress?.Report(new(2, 2, "Read the branch head."));
-        GitSourceBaseline? previous = store.Read(reader => reader.LatestScan(workspaceId, sourceId, refName), cancellationToken);
+        GitSourceBaseline? previous = await store.ReadAsync(workspaceId,
+            reader => reader.LatestScanAsync(workspaceId, sourceId, refName, cancellationToken), cancellationToken).ConfigureAwait(false);
         return new(DesignerViews.Map(HostedSourceAccess.Current(source, repository)), previous is null ? null : DesignerViews.Map(previous), new(refName, commit, clock.GetUtcNow()));
     }
 
@@ -90,7 +93,8 @@ public sealed class DesignerSources(IDesignerStore<IDesignerSourceReader, IDesig
     public async Task BindCheckoutAsync(Guid workspaceId, Guid repositoryId, Guid sourceId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        GitRepositorySource source = store.Read(reader => DesignerRules.GetSource(reader, workspaceId, sourceId), cancellationToken);
+        GitRepositorySource source = await store.ReadAsync(workspaceId,
+            reader => DesignerRules.GetSourceAsync(reader, workspaceId, sourceId, cancellationToken), cancellationToken).ConfigureAwait(false);
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) =
             await access.ResolveAsync(source, cancellationToken).ConfigureAwait(false);
         try

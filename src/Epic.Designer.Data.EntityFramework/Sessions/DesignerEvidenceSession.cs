@@ -16,24 +16,25 @@ public sealed class DesignerEvidenceSession(DbContext db) : IDesignerEvidenceWri
     private readonly DesignerSourcesSession _sources = new(db);
 
     /// <inheritdoc />
-    public ImplementationUpdate? Update(Guid workspaceId, Guid id)
+    public async Task<ImplementationUpdate?> UpdateAsync(Guid workspaceId, Guid id, CancellationToken cancellationToken)
     {
-        SavedUpdate? found = WithBaseline(db.Set<UpdateRow>().Where(row => row.WorkspaceId == workspaceId && row.RequestId == id)).SingleOrDefault();
+        SavedUpdate? found = await WithBaseline(db.Set<UpdateRow>().Where(row => row.WorkspaceId == workspaceId && row.RequestId == id))
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (found is null)
         {
             return null;
         }
 
-        CodeLocationRow[] locations = db.Set<CodeLocationRow>().Where(row => row.ImplementationUpdateId == found.Update.Id)
-            .OrderBy(row => row.Position).ToArray();
+        CodeLocationRow[] locations = await db.Set<CodeLocationRow>().Where(row => row.ImplementationUpdateId == found.Update.Id)
+            .OrderBy(row => row.Position).ToArrayAsync(cancellationToken).ConfigureAwait(false);
         return new(ToRecord(found), locations.Select(row =>
             new CodeLocation(row.GitRepositorySourceId, row.RelativePath, row.StartLine, row.EndLine, row.Excerpt,
                 row.LastChangedCommit, row.Explanation, row.ArchiveEntryPath)).ToImmutableArray());
     }
 
     /// <inheritdoc />
-    public AssessmentRecord[] History(Guid workspaceId, Guid stepId, string requirementId, Guid sourceId, string refName,
-        int? beforeSequence, int count)
+    public async Task<AssessmentRecord[]> HistoryAsync(Guid workspaceId, Guid stepId, string requirementId, Guid sourceId, string refName,
+        int? beforeSequence, int count, CancellationToken cancellationToken)
     {
         IQueryable<UpdateRow> updates = db.Set<UpdateRow>().Where(row => row.WorkspaceId == workspaceId && row.StepId == stepId &&
             row.RequirementId == requirementId && row.GitRepositorySourceId == sourceId && row.RefName == refName);
@@ -42,11 +43,20 @@ public sealed class DesignerEvidenceSession(DbContext db) : IDesignerEvidenceWri
             updates = updates.Where(row => row.Sequence < before);
         }
 
-        return WithBaseline(updates.OrderByDescending(row => row.Sequence).Take(count)).ToArray().Select(ToRecord).ToArray();
+        SavedUpdate[] page = await WithBaseline(updates.OrderByDescending(row => row.Sequence).Take(count)).ToArrayAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return page.Select(ToRecord).ToArray();
     }
 
-    /// <inheritdoc />
-    public AssessmentRecord[] LatestUpdates(Guid workspaceId, Guid[] steps, string? requirementId = null)
+    /// <summary>
+    /// Reads the latest assessment for each active step requirement, source and ref.
+    /// </summary>
+    /// <param name="workspaceId">The workspace of the steps.</param>
+    /// <param name="steps">The steps whose assessments are read.</param>
+    /// <param name="requirementId">The one requirement to read them for, or null for every requirement of the steps.</param>
+    /// <param name="cancellationToken">Ends the read.</param>
+    /// <returns>The latest assessments, in no particular order.</returns>
+    public async Task<AssessmentRecord[]> LatestUpdatesAsync(Guid workspaceId, Guid[] steps, string? requirementId, CancellationToken cancellationToken)
     {
         DbSet<UpdateRow> updates = db.Set<UpdateRow>();
         DbSet<StepRequirementRow> links = db.Set<StepRequirementRow>();
@@ -57,7 +67,8 @@ public sealed class DesignerEvidenceSession(DbContext db) : IDesignerEvidenceWri
             !updates.Any(next => next.WorkspaceId == row.WorkspaceId && next.StepId == row.StepId &&
                 next.RequirementId == row.RequirementId && next.GitRepositorySourceId == row.GitRepositorySourceId &&
                 next.RefName == row.RefName && next.Sequence > row.Sequence));
-        return WithBaseline(latest).ToArray().Select(ToRecord).ToArray();
+        SavedUpdate[] rows = await WithBaseline(latest).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        return rows.Select(ToRecord).ToArray();
     }
 
     /// <inheritdoc />
@@ -111,20 +122,20 @@ public sealed class DesignerEvidenceSession(DbContext db) : IDesignerEvidenceWri
     }
 
     /// <inheritdoc />
-    public ProcessStep? FindStep(Guid workspaceId, Guid stepId) =>
-        _processes.FindStep(workspaceId, stepId);
+    public Task<ProcessStep?> FindStepAsync(Guid workspaceId, Guid stepId, CancellationToken cancellationToken) =>
+        _processes.FindStepAsync(workspaceId, stepId, cancellationToken);
 
     /// <inheritdoc />
-    public Requirement? Requirement(Guid workspaceId, string id) =>
-        _requirements.Requirement(workspaceId, id);
+    public Task<Requirement?> RequirementAsync(Guid workspaceId, string id, CancellationToken cancellationToken) =>
+        _requirements.RequirementAsync(workspaceId, id, cancellationToken);
 
     /// <inheritdoc />
-    public StepRequirement? Link(Guid workspaceId, Guid stepId, string requirementId) =>
-        _requirements.Link(workspaceId, stepId, requirementId);
+    public Task<StepRequirement?> LinkAsync(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken) =>
+        _requirements.LinkAsync(workspaceId, stepId, requirementId, cancellationToken);
 
     /// <inheritdoc />
-    public GitRepositorySource? Source(Guid workspaceId, Guid id) =>
-        _sources.Source(workspaceId, id);
+    public Task<GitRepositorySource?> SourceAsync(Guid workspaceId, Guid id, CancellationToken cancellationToken) =>
+        _sources.SourceAsync(workspaceId, id, cancellationToken);
 
     private IQueryable<SavedUpdate> WithBaseline(IQueryable<UpdateRow> updates) =>
         from update in updates

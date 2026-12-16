@@ -12,7 +12,7 @@ namespace Epic.Designer.Data.EntityFramework.Sessions;
 public sealed class DesignerSourcesSession(DbContext db) : IDesignerSourceWriter
 {
     /// <inheritdoc />
-    public GitRepositorySource[] Sources(Guid workspaceId, Guid[]? ids = null)
+    public async Task<GitRepositorySource[]> SourcesAsync(Guid workspaceId, Guid[]? ids, CancellationToken cancellationToken)
     {
         IQueryable<GitSourceRow> rows = db.Set<GitSourceRow>().Where(row => row.WorkspaceId == workspaceId);
         if (ids is not null)
@@ -20,20 +20,25 @@ public sealed class DesignerSourcesSession(DbContext db) : IDesignerSourceWriter
             rows = rows.Where(row => ids.Contains(row.Id));
         }
 
-        return rows.OrderBy(row => row.Provider).ThenBy(row => row.RepositoryName).ToArray().Select(DesignerRows.ToSource).ToArray();
+        GitSourceRow[] ordered = await rows.OrderBy(row => row.Provider).ThenBy(row => row.RepositoryName).ToArrayAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return ordered.Select(DesignerRows.ToSource).ToArray();
     }
 
     /// <inheritdoc />
-    public GitRepositorySource? FindSource(Guid workspaceId, Guid connectionId, string provider, string nativeRepositoryId) =>
-        db.Set<GitSourceRow>().SingleOrDefault(row => row.WorkspaceId == workspaceId && row.ProviderConnectionId == connectionId
-            && row.Provider == provider && row.NativeRepositoryId == nativeRepositoryId) is { } row ? DesignerRows.ToSource(row) : null;
+    public async Task<GitRepositorySource?> FindSourceAsync(Guid workspaceId, Guid connectionId, string provider, string nativeRepositoryId,
+        CancellationToken cancellationToken) =>
+        await db.Set<GitSourceRow>().SingleOrDefaultAsync(row => row.WorkspaceId == workspaceId && row.ProviderConnectionId == connectionId
+            && row.Provider == provider && row.NativeRepositoryId == nativeRepositoryId, cancellationToken).ConfigureAwait(false) is { } row
+            ? DesignerRows.ToSource(row) : null;
 
     /// <inheritdoc />
-    public GitRepositorySource? Source(Guid workspaceId, Guid id) =>
-        db.Set<GitSourceRow>().SingleOrDefault(row => row.WorkspaceId == workspaceId && row.Id == id) is { } row ? DesignerRows.ToSource(row) : null;
+    public async Task<GitRepositorySource?> SourceAsync(Guid workspaceId, Guid id, CancellationToken cancellationToken) =>
+        await db.Set<GitSourceRow>().SingleOrDefaultAsync(row => row.WorkspaceId == workspaceId && row.Id == id, cancellationToken)
+            .ConfigureAwait(false) is { } row ? DesignerRows.ToSource(row) : null;
 
     /// <inheritdoc />
-    public void Save(GitRepositorySource value) => DesignerRows.Put(db, new GitSourceRow
+    public Task SaveAsync(GitRepositorySource value, CancellationToken cancellationToken) => DesignerRows.PutAsync(db, new GitSourceRow
     {
         Id = value.Id,
         WorkspaceId = value.WorkspaceId,
@@ -43,14 +48,14 @@ public sealed class DesignerSourcesSession(DbContext db) : IDesignerSourceWriter
         NativeRepositoryId = value.NativeRepositoryId,
         RepositoryLocator = value.RepositoryLocator,
         RepositoryName = value.RepositoryName
-    }, value.Id);
+    }, [value.Id], cancellationToken);
 
     /// <inheritdoc />
-    public GitSourceBaseline? LatestScan(Guid workspaceId, Guid sourceId, string refName) =>
+    public Task<GitSourceBaseline?> LatestScanAsync(Guid workspaceId, Guid sourceId, string refName, CancellationToken cancellationToken) =>
         (from update in db.Set<UpdateRow>()
          join baseline in db.Set<BaselineRow>() on update.Id equals baseline.ImplementationUpdateId
          where update.WorkspaceId == workspaceId && update.GitRepositorySourceId == sourceId && update.RefName == refName
          orderby baseline.ScannedAtUtc descending, update.RequestId descending
          select new GitSourceBaseline(baseline.GitRepositorySourceId, update.RefName, baseline.ScannedHeadCommit, baseline.ScannedAtUtc))
-        .FirstOrDefault();
+        .FirstOrDefaultAsync(cancellationToken);
 }

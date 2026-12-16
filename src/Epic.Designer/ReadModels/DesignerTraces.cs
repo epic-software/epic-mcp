@@ -15,7 +15,8 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
         CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        TraceSnapshot snapshot = store.Read(reader => ReadTrace(reader, workspaceId, domainId, scenarioId), cancellationToken);
+        TraceSnapshot snapshot = await store.ReadAsync(workspaceId,
+            reader => ReadTraceAsync(reader, workspaceId, domainId, scenarioId, cancellationToken), cancellationToken).ConfigureAwait(false);
         HostedSourceAccess.VisibleSources access = await sourceAccess.VisibleAsync(snapshot.Sources, cancellationToken).ConfigureAwait(false);
         IReadOnlyDictionary<Guid, WorkItemLinkDetail> visibleWorkItems = await workItemMetadata.ResolveAsync(workspaceId,
             snapshot.WorkItems.Select(pair => pair.Reference), cancellationToken).ConfigureAwait(false);
@@ -42,14 +43,16 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         string id = DesignerRules.Validate(() => Requirement.NormalizeId(requirementId));
         (Requirement requirement, ProcessStep[] steps, AssessmentRecord[] updates, GitRepositorySource[] sources,
-            (string RequirementId, WorkItemReference Reference)[] workItems) = store.Read(reader =>
+            (string RequirementId, WorkItemReference Reference)[] workItems) = await store.ReadAsync(workspaceId, async reader =>
         {
-            Requirement item = DesignerRules.GetRequirement(reader, workspaceId, id);
-            ProcessStep[] uses = reader.StepsForRequirement(workspaceId, id);
-            AssessmentRecord[] assessments = reader.LatestUpdates(workspaceId, uses.Select(step => step.Id).ToArray(), id);
-            return (item, uses, assessments, SourcesForUpdates(reader, workspaceId, assessments),
-                reader.RequirementWorkItems(workspaceId, [id]));
-        }, cancellationToken);
+            Requirement item = await DesignerRules.GetRequirementAsync(reader, workspaceId, id, cancellationToken).ConfigureAwait(false);
+            ProcessStep[] uses = await reader.StepsForRequirementAsync(workspaceId, id, cancellationToken).ConfigureAwait(false);
+            AssessmentRecord[] assessments = await reader.LatestUpdatesAsync(workspaceId, uses.Select(step => step.Id).ToArray(), id,
+                cancellationToken).ConfigureAwait(false);
+            GitRepositorySource[] reviewed = await SourcesForUpdatesAsync(reader, workspaceId, assessments, cancellationToken).ConfigureAwait(false);
+            return (item, uses, assessments, reviewed,
+                await reader.RequirementWorkItemsAsync(workspaceId, [id], cancellationToken).ConfigureAwait(false));
+        }, cancellationToken).ConfigureAwait(false);
 
         HostedSourceAccess.VisibleSources access = await sourceAccess.VisibleAsync(sources, cancellationToken).ConfigureAwait(false);
         IReadOnlyDictionary<Guid, WorkItemLinkDetail> visibleWorkItems = await workItemMetadata.ResolveAsync(workspaceId,
@@ -62,21 +65,23 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
             workItems.Select(pair => visibleWorkItems[pair.Reference.Id]).ToArray());
     }
 
-    private static GitRepositorySource[] SourcesForUpdates(IDesignerTraceReader reader, Guid workspaceId, AssessmentRecord[] updates)
+    private static Task<GitRepositorySource[]> SourcesForUpdatesAsync(IDesignerTraceReader reader, Guid workspaceId, AssessmentRecord[] updates,
+        CancellationToken cancellationToken)
     {
         Guid[] sourceIds = updates.Select(update => update.Baseline.GitRepositorySourceId).Distinct().ToArray();
-        return reader.Sources(workspaceId, sourceIds);
+        return reader.SourcesAsync(workspaceId, sourceIds, cancellationToken);
     }
 
-    private static TraceSnapshot ReadTrace(IDesignerTraceReader reader, Guid workspaceId, string domainId, string scenarioId)
+    private static async Task<TraceSnapshot> ReadTraceAsync(IDesignerTraceReader reader, Guid workspaceId, string domainId, string scenarioId,
+        CancellationToken cancellationToken)
     {
-        Scenario scenario = DesignerRules.GetScenario(reader, workspaceId, domainId, scenarioId);
+        Scenario scenario = await DesignerRules.GetScenarioAsync(reader, workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false);
         if (scenario.ProcessFlowId is not { } root)
         {
             return new(scenario, [], [], [], [], [], [], []);
         }
 
-        ProcessFlow[] next = [reader.FindFlow(workspaceId, domainId, root)
+        ProcessFlow[] next = [await reader.FindFlowAsync(workspaceId, domainId, root, cancellationToken).ConfigureAwait(false)
             ?? throw new DesignerConflictException("The scenario root is unavailable.")];
         var flows = new Dictionary<Guid, ProcessFlow>();
         while (next.Length != 0)
@@ -89,16 +94,20 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
                 }
             }
 
-            next = reader.ChildFlows(workspaceId, domainId, next.Select(flow => flow.Id).ToArray());
+            next = await reader.ChildFlowsAsync(workspaceId, domainId, next.Select(flow => flow.Id).ToArray(), cancellationToken).ConfigureAwait(false);
         }
 
-        ProcessStep[] steps = reader.Steps(workspaceId, domainId, flows.Keys.ToArray(), includeRetired: false);
+        ProcessStep[] steps = await reader.StepsAsync(workspaceId, domainId, flows.Keys.ToArray(), includeRetired: false, cancellationToken)
+            .ConfigureAwait(false);
         Guid[] ids = steps.Select(step => step.Id).ToArray();
-        StepRequirement[] links = reader.Links(workspaceId, ids).Where(link => link.UnlinkedAtUtc is null).ToArray();
-        AssessmentRecord[] updates = reader.LatestUpdates(workspaceId, ids);
+        StepRequirement[] links = (await reader.LinksAsync(workspaceId, ids, cancellationToken).ConfigureAwait(false))
+            .Where(link => link.UnlinkedAtUtc is null).ToArray();
+        AssessmentRecord[] updates = await reader.LatestUpdatesAsync(workspaceId, ids, null, cancellationToken).ConfigureAwait(false);
         string[] requirementIds = links.Select(link => link.RequirementId).Distinct().ToArray();
-        return new(scenario, flows.Values.ToArray(), steps, links, reader.Requirements(workspaceId, requirementIds).ToDictionary(item => item.Id),
-            updates, SourcesForUpdates(reader, workspaceId, updates), reader.RequirementWorkItems(workspaceId, requirementIds));
+        Requirement[] requirements = await reader.RequirementsAsync(workspaceId, requirementIds, cancellationToken).ConfigureAwait(false);
+        GitRepositorySource[] sources = await SourcesForUpdatesAsync(reader, workspaceId, updates, cancellationToken).ConfigureAwait(false);
+        return new(scenario, flows.Values.ToArray(), steps, links, requirements.ToDictionary(item => item.Id), updates, sources,
+            await reader.RequirementWorkItemsAsync(workspaceId, requirementIds, cancellationToken).ConfigureAwait(false));
     }
 
     private sealed record TraceSnapshot(Scenario Scenario, ProcessFlow[] Flows, ProcessStep[] Steps, StepRequirement[] Links,

@@ -45,8 +45,8 @@ internal static class DesignerRows
     /// <summary>
     /// Resolves a retained step by its workspace key.
     /// </summary>
-    internal static ProcessStep? FindStep(DbContext db, Guid workspaceId, Guid stepId) =>
-        db.Set<StepRow>().Find(workspaceId, stepId) is { } row ? ToStep(row) : null;
+    internal static async Task<ProcessStep?> FindStepAsync(DbContext db, Guid workspaceId, Guid stepId, CancellationToken cancellationToken) =>
+        await db.Set<StepRow>().FindAsync([workspaceId, stepId], cancellationToken).ConfigureAwait(false) is { } row ? ToStep(row) : null;
 
     /// <summary>
     /// Maps a step requirement row to a step requirement link, including when it was unlinked.
@@ -67,9 +67,9 @@ internal static class DesignerRows
     /// <summary>
     /// Updates one tracked row or adds it when the key is new.
     /// </summary>
-    internal static void Put<T>(DbContext db, T row, params object[] key) where T : class
+    internal static async Task PutAsync<T>(DbContext db, T row, object[] key, CancellationToken cancellationToken) where T : class
     {
-        if (db.Set<T>().Find(key) is T current)
+        if (await db.Set<T>().FindAsync(key, cancellationToken).ConfigureAwait(false) is T current)
         {
             db.Entry(current).CurrentValues.SetValues(row);
             return;

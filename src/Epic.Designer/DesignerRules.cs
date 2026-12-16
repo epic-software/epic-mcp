@@ -47,9 +47,10 @@ internal static class DesignerRules
     /// <summary>
     /// Throws DesignerNotFoundException when the workspace has no domain with the ID.
     /// </summary>
-    internal static void RequireDomain(IDesignerScenarioCatalogueReader reader, Guid workspaceId, string domainId)
+    internal static async Task RequireDomainAsync(IDesignerScenarioCatalogueReader reader, Guid workspaceId, string domainId,
+        CancellationToken cancellationToken)
     {
-        if (!reader.DomainExists(workspaceId, domainId))
+        if (!await reader.DomainExistsAsync(workspaceId, domainId, cancellationToken).ConfigureAwait(false))
         {
             throw new DesignerNotFoundException("The domain is unavailable.");
         }
@@ -87,10 +88,32 @@ internal static class DesignerRules
     }
 
     /// <summary>
+    /// Awaits a domain action that reads or stages through a port, translating FlowConflictException and
+    /// DefinitionConflictException to DesignerConflictException and DefinitionRuleException to DesignerValidationException.
+    /// </summary>
+    internal static async Task<T> ValidateAsync<T>(Func<Task<T>> action)
+    {
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is FlowConflictException or DefinitionConflictException)
+        {
+            throw new DesignerConflictException(error.Message);
+        }
+        catch (DefinitionRuleException error)
+        {
+            throw new DesignerValidationException(error.Message);
+        }
+    }
+
+    /// <summary>
     /// Returns the scenario, or throws DesignerNotFoundException when the domain lacks it.
     /// </summary>
-    internal static Scenario GetScenario(IDesignerHierarchyReader reader, Guid workspaceId, string domainId, string scenarioId) =>
-        reader.Scenario(workspaceId, domainId, scenarioId) ?? throw new DesignerNotFoundException("The scenario is unavailable.");
+    internal static async Task<Scenario> GetScenarioAsync(IDesignerHierarchyReader reader, Guid workspaceId, string domainId, string scenarioId,
+        CancellationToken cancellationToken) =>
+        await reader.ScenarioAsync(workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false)
+        ?? throw new DesignerNotFoundException("The scenario is unavailable.");
 
     /// <summary>
     /// Throws DesignerConflictException when the caller's expected SHA-256 wording version
@@ -107,14 +130,18 @@ internal static class DesignerRules
     /// <summary>
     /// Returns the process step, or throws DesignerNotFoundException when the workspace lacks it.
     /// </summary>
-    internal static ProcessStep GetStep(IDesignerStepLookup reader, Guid workspaceId, Guid stepId) =>
-        reader.FindStep(workspaceId, stepId) ?? throw new DesignerNotFoundException("The process step is unavailable.");
+    internal static async Task<ProcessStep> GetStepAsync(IDesignerStepLookup reader, Guid workspaceId, Guid stepId,
+        CancellationToken cancellationToken) =>
+        await reader.FindStepAsync(workspaceId, stepId, cancellationToken).ConfigureAwait(false)
+        ?? throw new DesignerNotFoundException("The process step is unavailable.");
 
     /// <summary>
     /// Returns the requirement, or throws DesignerNotFoundException when the workspace lacks it.
     /// </summary>
-    internal static Requirement GetRequirement(IDesignerRequirementLookup reader, Guid workspaceId, string requirementId) =>
-        reader.Requirement(workspaceId, requirementId) ?? throw new DesignerNotFoundException("The requirement is unavailable.");
+    internal static async Task<Requirement> GetRequirementAsync(IDesignerRequirementLookup reader, Guid workspaceId, string requirementId,
+        CancellationToken cancellationToken) =>
+        await reader.RequirementAsync(workspaceId, requirementId, cancellationToken).ConfigureAwait(false)
+        ?? throw new DesignerNotFoundException("The requirement is unavailable.");
 
     /// <summary>
     /// Throws DesignerConflictException when the process step is retired.
@@ -130,6 +157,8 @@ internal static class DesignerRules
     /// <summary>
     /// Returns the Git source, or throws DesignerNotFoundException when the workspace lacks it.
     /// </summary>
-    internal static GitRepositorySource GetSource(IDesignerSourceLookup reader, Guid workspaceId, Guid id) => reader.Source(workspaceId, id)
+    internal static async Task<GitRepositorySource> GetSourceAsync(IDesignerSourceLookup reader, Guid workspaceId, Guid id,
+        CancellationToken cancellationToken) =>
+        await reader.SourceAsync(workspaceId, id, cancellationToken).ConfigureAwait(false)
         ?? throw new DesignerNotFoundException("The Git repository source is unavailable.");
 }

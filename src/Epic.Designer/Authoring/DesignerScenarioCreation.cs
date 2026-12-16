@@ -11,36 +11,36 @@ public sealed class DesignerScenarioCreation(IDesignerStore<IDesignerScenarioCre
     IWorkspaceCatalogQueryService catalog) : IDesignerScenarioCreation
 {
     /// <inheritdoc />
-    public ScenarioCreationPreview Preview(ScenarioCreationPlan plan, CancellationToken cancellationToken)
+    public async Task<ScenarioCreationPreview> PreviewAsync(ScenarioCreationPlan plan, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan);
         DesignerRules.RequireWorkspace(catalog, plan.WorkspaceId, cancellationToken);
-        return DesignerRules.Validate(() => store.Read(reader =>
+        return await DesignerRules.ValidateAsync(() => store.ReadAsync(plan.WorkspaceId, async reader =>
         {
-            DesignerRules.RequireDomain(reader, plan.WorkspaceId, plan.DomainId);
-            return Prepare(reader, plan, cancellationToken).Preview();
-        }, cancellationToken));
+            await DesignerRules.RequireDomainAsync(reader, plan.WorkspaceId, plan.DomainId, cancellationToken).ConfigureAwait(false);
+            return (await PrepareAsync(reader, plan, cancellationToken).ConfigureAwait(false)).Preview();
+        }, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ScenarioCreationReceipt Create(ScenarioCreationPlan plan, Guid idempotencyKey, CancellationToken cancellationToken)
+    public async Task<ScenarioCreationReceipt> CreateAsync(ScenarioCreationPlan plan, Guid idempotencyKey, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(plan);
         DesignerRules.RequireId(idempotencyKey, "Creation idempotency key");
         DesignerRules.RequireWorkspace(catalog, plan.WorkspaceId, cancellationToken);
         string fingerprint = ScenarioCreationFingerprint.Of(plan);
 
-        return DesignerRules.Validate(() => store.Write(writer =>
+        return await DesignerRules.ValidateAsync(() => store.WriteAsync(plan.WorkspaceId, async writer =>
         {
-            DesignerRules.RequireDomain(writer, plan.WorkspaceId, plan.DomainId);
-            if (writer.FindCreation(plan.WorkspaceId, plan.DomainId, idempotencyKey) is { } retained)
+            await DesignerRules.RequireDomainAsync(writer, plan.WorkspaceId, plan.DomainId, cancellationToken).ConfigureAwait(false);
+            if (await writer.FindCreationAsync(plan.WorkspaceId, plan.DomainId, idempotencyKey, cancellationToken).ConfigureAwait(false) is { } retained)
             {
                 return retained.Fingerprint == fingerprint
                     ? retained.Receipt
                     : throw new DesignerConflictException("This creation key already belongs to a different request.");
             }
 
-            PreparedCreation prepared = Prepare(writer, plan, cancellationToken);
+            PreparedCreation prepared = await PrepareAsync(writer, plan, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             writer.Insert(prepared.Scenario, prepared.Flows.Select(static flow => flow.Value),
                 prepared.Flows.SelectMany(static flow => flow.Steps).Select(static step => step.Value),
@@ -49,20 +49,21 @@ public sealed class DesignerScenarioCreation(IDesignerStore<IDesignerScenarioCre
             ScenarioCreationReceipt receipt = prepared.Receipt();
             writer.RecordCreation(plan.WorkspaceId, plan.DomainId, idempotencyKey, new(fingerprint, receipt));
             return receipt;
-        }, cancellationToken));
+        }, cancellationToken)).ConfigureAwait(false);
     }
 
-    private static PreparedCreation Prepare(IDesignerScenarioCreationReader reader, ScenarioCreationPlan plan, CancellationToken cancellationToken)
+    private static async Task<PreparedCreation> PrepareAsync(IDesignerScenarioCreationReader reader, ScenarioCreationPlan plan,
+        CancellationToken cancellationToken)
     {
         string id = DesignerRules.Text(plan.Id, "Scenario ID");
-        if (reader.Scenario(plan.WorkspaceId, plan.DomainId, id) is not null)
+        if (await reader.ScenarioAsync(plan.WorkspaceId, plan.DomainId, id, cancellationToken).ConfigureAwait(false) is not null)
         {
             throw new DesignerConflictException($"Scenario '{id}' already exists. Read the scenario catalogue before editing it.");
         }
 
         (Domain.ScenarioNarrative narrative, Domain.ScenarioPlacement? placement) = DesignerProcesses.AdmitNarrative(plan.Narrative);
         var scenario = Scenario.Author(null, plan.WorkspaceId, plan.DomainId, id, plan.Title, narrative, placement, null);
-        DesignerProcesses.AdmitPlacement(reader, scenario, null);
+        await DesignerProcesses.AdmitPlacementAsync(reader, scenario, null, cancellationToken).ConfigureAwait(false);
 
         var steps = new Dictionary<string, PreparedStep>(StringComparer.Ordinal);
         List<PreparedFlow> flows = [];
@@ -98,7 +99,7 @@ public sealed class DesignerScenarioCreation(IDesignerStore<IDesignerScenarioCre
 
             if (!requirements.TryGetValue(requirementId, out RequirementDetail? requirement))
             {
-                Requirement retained = reader.Requirement(plan.WorkspaceId, requirementId)
+                Requirement retained = await reader.RequirementAsync(plan.WorkspaceId, requirementId, cancellationToken).ConfigureAwait(false)
                     ?? throw new DesignerNotFoundException($"Requirement '{requirementId}' is unavailable. Read the shared requirement catalogue.");
                 requirement = DesignerViews.Map(retained);
                 requirements.Add(requirementId, requirement);

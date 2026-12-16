@@ -18,15 +18,16 @@ public interface IDesignerScenarioCreationWriter : IDesignerScenarioCreationRead
     /// <summary>
     /// Reads the original result for the creation key in the selected workspace and domain.
     /// </summary>
-    ScenarioCreationReplay? FindCreation(Guid workspaceId, string domainId, Guid idempotencyKey);
+    Task<ScenarioCreationReplay?> FindCreationAsync(Guid workspaceId, string domainId, Guid idempotencyKey, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Inserts the validated graph. A duplicate identity must fail the whole creation.
+    /// Inserts the validated graph. A duplicate identity must fail the whole creation. It stages new records only
+    /// and reads nothing.
     /// </summary>
     void Insert(Scenario scenario, IEnumerable<ProcessFlow> flows, IEnumerable<ProcessStep> steps, IEnumerable<StepRequirement> links);
 
     /// <summary>
-    /// Retains the fingerprint and result that an exact retry can recover.
+    /// Retains the fingerprint and result that an exact retry can recover. It stages a new record only and reads nothing.
     /// </summary>
     void RecordCreation(Guid workspaceId, string domainId, Guid idempotencyKey, ScenarioCreationReplay replay);
 }

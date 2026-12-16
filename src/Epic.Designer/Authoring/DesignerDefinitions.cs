@@ -12,41 +12,45 @@ public sealed class DesignerDefinitions(IDesignerStore<IDesignerDefinitionReader
     IWorkspaceCatalogQueryService catalog) : IDesignerDefinitions
 {
     /// <inheritdoc />
-    public DomainDetail[] ListDomains(Guid workspaceId, CancellationToken cancellationToken)
+    public async Task<DomainDetail[]> ListDomainsAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return store.Read(reader => reader.Domains(workspaceId).Select(Map).ToArray(), cancellationToken);
+        return await store.ReadAsync(workspaceId, async reader =>
+            (await reader.DomainsAsync(workspaceId, cancellationToken).ConfigureAwait(false)).Select(Map).ToArray(),
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public DomainModel ReadDomain(Guid workspaceId, string domainId, CancellationToken cancellationToken)
+    public async Task<DomainModel> ReadDomainAsync(Guid workspaceId, string domainId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return store.Read(reader => Map(RequireModel(reader, workspaceId, domainId)), cancellationToken);
+        return await store.ReadAsync(workspaceId, async reader =>
+            Map(await RequireModelAsync(reader, workspaceId, domainId, cancellationToken).ConfigureAwait(false)),
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public DomainDetail SaveDomain(Guid workspaceId, string? domainId, DomainInput input, CancellationToken cancellationToken)
+    public async Task<DomainDetail> SaveDomainAsync(Guid workspaceId, string? domainId, DomainInput input, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return DesignerRules.Validate(() => store.Write(writer =>
+        return await DesignerRules.ValidateAsync(() => store.WriteAsync(workspaceId, async writer =>
         {
             Model model = domainId is null
                 ? Model.Create(workspaceId, input.Name, input.Purpose, input.Scope, input.Exclusions, input.Notes, input.ReviewStatus)
-                : RequireModel(writer, workspaceId, domainId);
+                : await RequireModelAsync(writer, workspaceId, domainId, cancellationToken).ConfigureAwait(false);
             if (domainId is not null)
             {
                 model.Update(input.Name, input.Purpose, input.Scope, input.Exclusions, input.Notes, input.ReviewStatus, input.ExpectedVersion);
             }
 
-            writer.Save(model);
+            await writer.SaveAsync(model, cancellationToken).ConfigureAwait(false);
             return Map(model.Definition);
-        }, cancellationToken));
+        }, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ConceptDetail SaveConcept(Guid workspaceId, string domainId, string? conceptId, ConceptInput input, CancellationToken cancellationToken) =>
-        EditModel(workspaceId, domainId, model =>
+    public Task<ConceptDetail> SaveConceptAsync(Guid workspaceId, string domainId, string? conceptId, ConceptInput input, CancellationToken cancellationToken) =>
+        EditModelAsync(workspaceId, domainId, model =>
         {
             if (conceptId is not null && model.Concepts.All(item => item.Id != conceptId))
             {
@@ -58,13 +62,13 @@ public sealed class DesignerDefinitions(IDesignerStore<IDesignerDefinitionReader
         }, cancellationToken);
 
     /// <inheritdoc />
-    public ConceptDetail CreateMember(Guid workspaceId, string domainId, string sourceId, string role, ConceptInput input, CancellationToken cancellationToken) =>
-        EditModel(workspaceId, domainId, model => Map(model.CreateMember(sourceId, input.Name, input.Definition, input.Kind, input.Notes,
+    public Task<ConceptDetail> CreateMemberAsync(Guid workspaceId, string domainId, string sourceId, string role, ConceptInput input, CancellationToken cancellationToken) =>
+        EditModelAsync(workspaceId, domainId, model => Map(model.CreateMember(sourceId, input.Name, input.Definition, input.Kind, input.Notes,
             input.ReviewStatus, role).ConceptDefinition), cancellationToken);
 
     /// <inheritdoc />
-    public FieldDetail SaveField(Guid workspaceId, string domainId, string conceptId, string? fieldId, FieldInput input, CancellationToken cancellationToken) =>
-        EditModel(workspaceId, domainId, model =>
+    public Task<FieldDetail> SaveFieldAsync(Guid workspaceId, string domainId, string conceptId, string? fieldId, FieldInput input, CancellationToken cancellationToken) =>
+        EditModelAsync(workspaceId, domainId, model =>
         {
             if (fieldId is not null && !model.Fields.Any(item => item.Id == fieldId && item.ConceptId == conceptId))
             {
@@ -76,34 +80,35 @@ public sealed class DesignerDefinitions(IDesignerStore<IDesignerDefinitionReader
         }, cancellationToken);
 
     /// <inheritdoc />
-    public void RemoveField(Guid workspaceId, string domainId, string conceptId, string fieldId, long expectedVersion,
+    public Task RemoveFieldAsync(Guid workspaceId, string domainId, string conceptId, string fieldId, long expectedVersion,
         CancellationToken cancellationToken) =>
-        EditModel(workspaceId, domainId, model => { model.RemoveField(conceptId, fieldId, expectedVersion); return true; }, cancellationToken);
+        EditModelAsync(workspaceId, domainId, model => { model.RemoveField(conceptId, fieldId, expectedVersion); return true; }, cancellationToken);
 
     /// <inheritdoc />
-    public RelationshipDetail SaveRelationship(Guid workspaceId, string domainId, string sourceId, string role, string targetId, string kind,
+    public Task<RelationshipDetail> SaveRelationshipAsync(Guid workspaceId, string domainId, string sourceId, string role, string targetId, string kind,
         long? expectedVersion, CancellationToken cancellationToken) =>
-        EditModel(workspaceId, domainId, model => Map(model.SaveRelationship(sourceId, role, targetId, kind, expectedVersion)), cancellationToken);
+        EditModelAsync(workspaceId, domainId, model => Map(model.SaveRelationship(sourceId, role, targetId, kind, expectedVersion)), cancellationToken);
 
     /// <inheritdoc />
-    public void RemoveRelationship(Guid workspaceId, string domainId, string sourceId, string role, long expectedVersion,
+    public Task RemoveRelationshipAsync(Guid workspaceId, string domainId, string sourceId, string role, long expectedVersion,
         CancellationToken cancellationToken) =>
-        EditModel(workspaceId, domainId, model => { model.RemoveRelationship(sourceId, role, expectedVersion); return true; }, cancellationToken);
+        EditModelAsync(workspaceId, domainId, model => { model.RemoveRelationship(sourceId, role, expectedVersion); return true; }, cancellationToken);
 
-    private T EditModel<T>(Guid workspaceId, string id, Func<Model, T> edit, CancellationToken cancellationToken)
+    private async Task<T> EditModelAsync<T>(Guid workspaceId, string id, Func<Model, T> edit, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return DesignerRules.Validate(() => store.Write(writer =>
+        return await DesignerRules.ValidateAsync(() => store.WriteAsync(workspaceId, async writer =>
         {
-            Model model = RequireModel(writer, workspaceId, id);
+            Model model = await RequireModelAsync(writer, workspaceId, id, cancellationToken).ConfigureAwait(false);
             T result = edit(model);
-            writer.Save(model);
+            await writer.SaveAsync(model, cancellationToken).ConfigureAwait(false);
             return result;
-        }, cancellationToken));
+        }, cancellationToken)).ConfigureAwait(false);
     }
 
-    private static Model RequireModel(IDesignerDefinitionReader reader, Guid workspaceId, string id) =>
-        reader.Domain(workspaceId, DesignerRules.Text(id, "Domain ID"))
+    private static async Task<Model> RequireModelAsync(IDesignerDefinitionReader reader, Guid workspaceId, string id,
+        CancellationToken cancellationToken) =>
+        await reader.DomainAsync(workspaceId, DesignerRules.Text(id, "Domain ID"), cancellationToken).ConfigureAwait(false)
         ?? throw new DesignerNotFoundException("The domain is unavailable.");
 
     private static DomainModel Map(Model value) => new(Map(value.Definition), value.Concepts.Select(Map).ToArray(),

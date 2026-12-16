@@ -22,14 +22,14 @@ internal sealed class ReviewSources(IServiceProvider services)
             case "Designer":
                 IDesignerDefinitions definitions = services.GetRequiredService<IDesignerDefinitions>();
                 IDesignerProcesses processes = services.GetRequiredService<IDesignerProcesses>();
-                foreach (DomainDetail domain in definitions.ListDomains(local, token))
+                foreach (DomainDetail domain in await definitions.ListDomainsAsync(local, token).ConfigureAwait(false))
                 {
                     if (!Within(domain.Id + "/"))
                     {
                         continue;
                     }
 
-                    foreach (ScenarioDetail scenario in processes.ListScenarios(local, domain.Id, token).Where(x => Included($"{domain.Id}/{x.Id}")))
+                    foreach (ScenarioDetail scenario in (await processes.ListScenariosAsync(local, domain.Id, token).ConfigureAwait(false)).Where(x => Included($"{domain.Id}/{x.Id}")))
                     {
                         ScenarioNarrative n = scenario.Narrative;
                         pins.Add(new(source, $"{domain.Id}/{scenario.Id}", $"{scenario.Version}", scenario.Title,

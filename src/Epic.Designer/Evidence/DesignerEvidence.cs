@@ -34,7 +34,8 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
         request = Admit(request, assessment);
         actor = DesignerRules.Text(actor, "Review author");
         string fingerprint = ImplementationUpdateFingerprint.Of(request, actor);
-        UpdateAdmission admitted = store.Read(reader => AdmitUpdate(reader, request), cancellationToken);
+        UpdateAdmission admitted = await store.ReadAsync(request.WorkspaceId,
+            reader => AdmitUpdateAsync(reader, request, cancellationToken), cancellationToken).ConfigureAwait(false);
         progress?.Report(new(0, CaptureStages, "Checking access to the hosted repository."));
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) =
             await sources.ResolveAsync(admitted.Source, cancellationToken).ConfigureAwait(false);
@@ -55,7 +56,8 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
         catch (DesignerConflictException)
         {
             // An overlapping request can commit between admission and the failed capture.
-            ImplementationUpdate? retained = store.Read(reader => reader.Update(request.WorkspaceId, request.UpdateId), cancellationToken);
+            ImplementationUpdate? retained = await store.ReadAsync(request.WorkspaceId,
+                reader => reader.UpdateAsync(request.WorkspaceId, request.UpdateId, cancellationToken), cancellationToken).ConfigureAwait(false);
             if (retained is null || retained.Record.Fingerprint != fingerprint)
             {
                 throw;
@@ -65,9 +67,9 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
         }
 
         progress?.Report(new(CaptureStages, CaptureStages, "Recording the assessment."));
-        (UpdateAdmission saved, ImplementationUpdate outcome) = DesignerRules.Validate(() => store.Write(writer =>
+        (UpdateAdmission saved, ImplementationUpdate outcome) = await DesignerRules.ValidateAsync(() => store.WriteAsync(request.WorkspaceId, async writer =>
         {
-            UpdateAdmission current = AdmitUpdate(writer, request);
+            UpdateAdmission current = await AdmitUpdateAsync(writer, request, cancellationToken).ConfigureAwait(false);
             if (current.Replay is { } retained)
             {
                 return (current, retained);
@@ -80,7 +82,7 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
             update.Validate();
             writer.Append(update);
             return (current, update);
-        }, cancellationToken));
+        }, cancellationToken)).ConfigureAwait(false);
 
         if (saved.Replay is not null)
         {
@@ -114,7 +116,8 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
             throw new DesignerValidationException("Select at least one file range to inspect.");
         }
 
-        GitRepositorySource source = store.Read(reader => DesignerRules.GetSource(reader, request.WorkspaceId, request.GitRepositorySourceId), cancellationToken);
+        GitRepositorySource source = await store.ReadAsync(request.WorkspaceId, reader =>
+            DesignerRules.GetSourceAsync(reader, request.WorkspaceId, request.GitRepositorySourceId, cancellationToken), cancellationToken).ConfigureAwait(false);
         progress?.Report(new(0, CaptureStages, "Checking access to the hosted repository."));
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) =
             await sources.ResolveAsync(source, cancellationToken).ConfigureAwait(false);
@@ -158,8 +161,9 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         try
         {
-            UpdateAdmission retained = store.Read(reader =>
-                ReadRetained(reader, workspaceId, reader.Update(workspaceId, updateId) ?? throw UpdateUnavailable()), cancellationToken);
+            UpdateAdmission retained = await store.ReadAsync(workspaceId, async reader =>
+                await ReadRetainedAsync(reader, workspaceId, await reader.UpdateAsync(workspaceId, updateId, cancellationToken).ConfigureAwait(false)
+                    ?? throw UpdateUnavailable(), cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
             ResolvedHostedRepository resolved = (await sources.ResolveAsync(retained.Source, cancellationToken).ConfigureAwait(false)).Repository;
             return MapDetail(retained.Replay!, HostedSourceAccess.Current(retained.Source, resolved), retained.Requirement, retained.Step);
         }
@@ -181,17 +185,19 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
             throw new DesignerValidationException("A history cursor must be a positive sequence.");
         }
 
-        (GitRepositorySource source, ProcessStep step, Requirement requirement, AssessmentRecord[] updates) = store.Read(reader =>
+        (GitRepositorySource source, ProcessStep step, Requirement requirement, AssessmentRecord[] updates) = await store.ReadAsync(workspaceId, async reader =>
         {
-            if (reader.Link(workspaceId, stepId, id) is null)
+            if (await reader.LinkAsync(workspaceId, stepId, id, cancellationToken).ConfigureAwait(false) is null)
             {
                 throw new DesignerNotFoundException("The step requirement is unavailable.");
             }
 
-            return (DesignerRules.GetSource(reader, workspaceId, sourceId), DesignerRules.GetStep(reader, workspaceId, stepId),
-                DesignerRules.GetRequirement(reader, workspaceId, id), reader.History(workspaceId, stepId, id, sourceId, refName,
-                    beforeSequence, HistoryPageSize + 1));
-        }, cancellationToken);
+            GitRepositorySource retainedSource = await DesignerRules.GetSourceAsync(reader, workspaceId, sourceId, cancellationToken).ConfigureAwait(false);
+            ProcessStep retainedStep = await DesignerRules.GetStepAsync(reader, workspaceId, stepId, cancellationToken).ConfigureAwait(false);
+            Requirement retainedRequirement = await DesignerRules.GetRequirementAsync(reader, workspaceId, id, cancellationToken).ConfigureAwait(false);
+            return (retainedSource, retainedStep, retainedRequirement, await reader.HistoryAsync(workspaceId, stepId, id, sourceId, refName,
+                beforeSequence, HistoryPageSize + 1, cancellationToken).ConfigureAwait(false));
+        }, cancellationToken).ConfigureAwait(false);
         ResolvedHostedRepository resolved = (await sources.ResolveAsync(source, cancellationToken).ConfigureAwait(false)).Repository;
         ImplementationUpdateSummary[] page = updates.Take(HistoryPageSize)
             .Select(update => DesignerViews.Summarize(update, HostedSourceAccess.Current(source, resolved), requirement, step)).ToArray();
@@ -200,31 +206,41 @@ public sealed class DesignerEvidence(IDesignerStore<IDesignerEvidenceReader, IDe
 
     private static DesignerNotFoundException UpdateUnavailable() => new("The implementation update is unavailable.");
 
-    private static UpdateAdmission ReadRetained(IDesignerEvidenceReader reader, Guid workspaceId, ImplementationUpdate existing) =>
-        new(DesignerRules.GetSource(reader, workspaceId, existing.Record.Baseline.GitRepositorySourceId),
-            DesignerRules.GetStep(reader, workspaceId, existing.Record.StepId),
-            DesignerRules.GetRequirement(reader, workspaceId, existing.Record.RequirementId), existing.Record.Sequence, existing);
-
-    private static UpdateAdmission AdmitUpdate(IDesignerEvidenceReader reader, RecordImplementationUpdate request)
+    private static async Task<UpdateAdmission> ReadRetainedAsync(IDesignerEvidenceReader reader, Guid workspaceId, ImplementationUpdate existing,
+        CancellationToken cancellationToken)
     {
-        if (reader.Update(request.WorkspaceId, request.UpdateId) is { } existing)
+        GitRepositorySource source = await DesignerRules.GetSourceAsync(reader, workspaceId, existing.Record.Baseline.GitRepositorySourceId,
+            cancellationToken).ConfigureAwait(false);
+        ProcessStep step = await DesignerRules.GetStepAsync(reader, workspaceId, existing.Record.StepId, cancellationToken).ConfigureAwait(false);
+        Requirement requirement = await DesignerRules.GetRequirementAsync(reader, workspaceId, existing.Record.RequirementId, cancellationToken)
+            .ConfigureAwait(false);
+        return new(source, step, requirement, existing.Record.Sequence, existing);
+    }
+
+    private static async Task<UpdateAdmission> AdmitUpdateAsync(IDesignerEvidenceReader reader, RecordImplementationUpdate request,
+        CancellationToken cancellationToken)
+    {
+        if (await reader.UpdateAsync(request.WorkspaceId, request.UpdateId, cancellationToken).ConfigureAwait(false) is { } existing)
         {
-            return ReadRetained(reader, request.WorkspaceId, existing);
+            return await ReadRetainedAsync(reader, request.WorkspaceId, existing, cancellationToken).ConfigureAwait(false);
         }
 
-        GitRepositorySource source = DesignerRules.GetSource(reader, request.WorkspaceId, request.GitRepositorySourceId);
-        ProcessStep step = DesignerRules.GetStep(reader, request.WorkspaceId, request.StepId);
-        Requirement requirement = DesignerRules.GetRequirement(reader, request.WorkspaceId, request.RequirementId);
+        GitRepositorySource source = await DesignerRules.GetSourceAsync(reader, request.WorkspaceId, request.GitRepositorySourceId, cancellationToken)
+            .ConfigureAwait(false);
+        ProcessStep step = await DesignerRules.GetStepAsync(reader, request.WorkspaceId, request.StepId, cancellationToken).ConfigureAwait(false);
+        Requirement requirement = await DesignerRules.GetRequirementAsync(reader, request.WorkspaceId, request.RequirementId, cancellationToken)
+            .ConfigureAwait(false);
         DesignerRules.RequireActive(step);
-        if (reader.Link(request.WorkspaceId, request.StepId, request.RequirementId) is not { UnlinkedAtUtc: null })
+        if (await reader.LinkAsync(request.WorkspaceId, request.StepId, request.RequirementId, cancellationToken).ConfigureAwait(false)
+            is not { UnlinkedAtUtc: null })
         {
             throw new DesignerConflictException("An implementation update needs an active step requirement.");
         }
 
         DesignerRules.RequireWording(request.ExpectedRequirementVersion, requirement.Description);
         DesignerRules.RequireWording(request.ExpectedStepVersion, step.Description);
-        AssessmentRecord? latest = reader.History(request.WorkspaceId, request.StepId, request.RequirementId,
-            source.Id, request.RefName, null, 1).FirstOrDefault();
+        AssessmentRecord? latest = (await reader.HistoryAsync(request.WorkspaceId, request.StepId, request.RequirementId,
+            source.Id, request.RefName, null, 1, cancellationToken).ConfigureAwait(false)).FirstOrDefault();
         if (latest?.Id != request.ExpectedLatestUpdateId)
         {
             throw new DesignerConflictException("The latest implementation update changed. Reload it before continuing.");

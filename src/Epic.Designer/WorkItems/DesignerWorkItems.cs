@@ -14,22 +14,22 @@ public sealed class DesignerWorkItems(
     WorkItemMetadata metadata) : IDesignerWorkItems
 {
     /// <inheritdoc />
-    public WorkItemProviderConnection[] ListProviders(Guid workspaceId, CancellationToken cancellationToken)
+    public Task<WorkItemProviderConnection[]> ListProvidersAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return connections.List(workspaceId, cancellationToken).Where(connection => metadata.Supports(connection.Provider))
-            .Select(connection => new WorkItemProviderConnection(connection.Id, connection.Provider, connection.ServiceUrl)).ToArray();
+        return Task.FromResult(connections.List(workspaceId, cancellationToken).Where(connection => metadata.Supports(connection.Provider))
+            .Select(connection => new WorkItemProviderConnection(connection.Id, connection.Provider, connection.ServiceUrl)).ToArray());
     }
 
     /// <inheritdoc />
     public async Task<WorkItemLinks> ReadScenarioAsync(Guid workspaceId, string domainId, string scenarioId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        WorkItemReference[] references = store.Read(reader =>
+        WorkItemReference[] references = await store.ReadAsync(workspaceId, async reader =>
         {
-            RequireScenario(reader, workspaceId, domainId, scenarioId);
-            return reader.ScenarioWorkItems(workspaceId, domainId, scenarioId);
-        }, cancellationToken);
+            await RequireScenarioAsync(reader, workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false);
+            return await reader.ScenarioWorkItemsAsync(workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
         IReadOnlyDictionary<Guid, WorkItemLinkDetail> visible = await metadata.ResolveAsync(workspaceId, references, cancellationToken).ConfigureAwait(false);
         return new(references.Select(reference => visible[reference.Id]).ToArray());
     }
@@ -37,82 +37,87 @@ public sealed class DesignerWorkItems(
     /// <inheritdoc />
     public Task<WorkItemLinkDetail> LinkScenarioAsync(Guid workspaceId, string domainId, string scenarioId, Guid providerConnectionId,
         string locator, CancellationToken cancellationToken) =>
-        LinkAsync(workspaceId, providerConnectionId, locator, reader => RequireScenario(reader, workspaceId, domainId, scenarioId),
-            (writer, id) => writer.Link(new ScenarioWorkItemLink(workspaceId, domainId, scenarioId, id)), cancellationToken);
+        LinkAsync(workspaceId, providerConnectionId, locator,
+            reader => RequireScenarioAsync(reader, workspaceId, domainId, scenarioId, cancellationToken),
+            (writer, id) => writer.LinkAsync(new ScenarioWorkItemLink(workspaceId, domainId, scenarioId, id), cancellationToken), cancellationToken);
 
     /// <inheritdoc />
     public Task<WorkItemLinkDetail> LinkRequirementAsync(Guid workspaceId, string requirementId, Guid providerConnectionId,
         string locator, CancellationToken cancellationToken)
     {
         string id = DesignerRules.Validate(() => Requirement.NormalizeId(requirementId));
-        return LinkAsync(workspaceId, providerConnectionId, locator, reader => RequireRequirement(reader, workspaceId, id),
-            (writer, referenceId) => writer.Link(new RequirementWorkItemLink(workspaceId, id, referenceId)), cancellationToken);
+        return LinkAsync(workspaceId, providerConnectionId, locator,
+            reader => RequireRequirementAsync(reader, workspaceId, id, cancellationToken),
+            (writer, referenceId) => writer.LinkAsync(new RequirementWorkItemLink(workspaceId, id, referenceId), cancellationToken), cancellationToken);
     }
 
     /// <inheritdoc />
-    public void UnlinkScenario(Guid workspaceId, string domainId, string scenarioId, Guid referenceId, CancellationToken cancellationToken) =>
-        Unlink(workspaceId, referenceId, writer =>
+    public Task UnlinkScenarioAsync(Guid workspaceId, string domainId, string scenarioId, Guid referenceId, CancellationToken cancellationToken) =>
+        UnlinkAsync(workspaceId, referenceId, async writer =>
         {
-            RequireScenario(writer, workspaceId, domainId, scenarioId);
-            writer.Unlink(new ScenarioWorkItemLink(workspaceId, domainId, scenarioId, referenceId));
+            await RequireScenarioAsync(writer, workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false);
+            await writer.UnlinkAsync(new ScenarioWorkItemLink(workspaceId, domainId, scenarioId, referenceId), cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
 
     /// <inheritdoc />
-    public void UnlinkRequirement(Guid workspaceId, string requirementId, Guid referenceId, CancellationToken cancellationToken)
+    public async Task UnlinkRequirementAsync(Guid workspaceId, string requirementId, Guid referenceId, CancellationToken cancellationToken)
     {
         string id = DesignerRules.Validate(() => Requirement.NormalizeId(requirementId));
-        Unlink(workspaceId, referenceId, writer =>
+        await UnlinkAsync(workspaceId, referenceId, async writer =>
         {
-            RequireRequirement(writer, workspaceId, id);
-            writer.Unlink(new RequirementWorkItemLink(workspaceId, id, referenceId));
-        }, cancellationToken);
+            await RequireRequirementAsync(writer, workspaceId, id, cancellationToken).ConfigureAwait(false);
+            await writer.UnlinkAsync(new RequirementWorkItemLink(workspaceId, id, referenceId), cancellationToken).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<WorkItemLinkDetail> LinkAsync(Guid workspaceId, Guid providerConnectionId, string locator,
-        Action<IDesignerWorkItemReader> verifyOwner, Action<IDesignerWorkItemWriter, Guid> link, CancellationToken cancellationToken)
+        Func<IDesignerWorkItemReader, Task> verifyOwner, Func<IDesignerWorkItemWriter, Guid, Task> link, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        store.Read(reader =>
+        await store.ReadAsync(workspaceId, async reader =>
         {
-            verifyOwner(reader);
+            await verifyOwner(reader).ConfigureAwait(false);
             return true;
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
 
         WorkspaceProviderConnection connection = connections.Find(workspaceId, providerConnectionId, cancellationToken)
             ?? throw new DesignerNotFoundException("The provider connection is unavailable.");
         WorkItemSummary item = await metadata.ResolveAsync(connection, DesignerRules.Text(locator, "Work-item ID or URL"), cancellationToken)
             .ConfigureAwait(false);
-        Guid id = store.Write(writer =>
+        Guid id = await store.WriteAsync(workspaceId, async writer =>
         {
-            Guid referenceId = writer.SaveReference(workspaceId, providerConnectionId, item.ExternalId, item.Title);
-            link(writer, referenceId);
+            Guid referenceId = await writer.SaveReferenceAsync(workspaceId, providerConnectionId, item.ExternalId, item.Title, cancellationToken)
+                .ConfigureAwait(false);
+            await link(writer, referenceId).ConfigureAwait(false);
             return referenceId;
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
         return new(id, item);
     }
 
-    private void Unlink(Guid workspaceId, Guid referenceId, Action<IDesignerWorkItemWriter> unlink, CancellationToken cancellationToken)
+    private async Task UnlinkAsync(Guid workspaceId, Guid referenceId, Func<IDesignerWorkItemWriter, Task> unlink, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         DesignerRules.RequireId(referenceId, "Work-item reference ID");
-        store.Write(writer =>
+        await store.WriteAsync(workspaceId, async writer =>
         {
-            unlink(writer);
+            await unlink(writer).ConfigureAwait(false);
             return true;
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void RequireScenario(IDesignerWorkItemReader reader, Guid workspaceId, string domainId, string scenarioId)
+    private static async Task RequireScenarioAsync(IDesignerWorkItemReader reader, Guid workspaceId, string domainId, string scenarioId,
+        CancellationToken cancellationToken)
     {
-        if (!reader.ScenarioExists(workspaceId, domainId, scenarioId))
+        if (!await reader.ScenarioExistsAsync(workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false))
         {
             throw new DesignerNotFoundException("The scenario is unavailable.");
         }
     }
 
-    private static void RequireRequirement(IDesignerWorkItemReader reader, Guid workspaceId, string requirementId)
+    private static async Task RequireRequirementAsync(IDesignerWorkItemReader reader, Guid workspaceId, string requirementId,
+        CancellationToken cancellationToken)
     {
-        if (!reader.RequirementExists(workspaceId, requirementId))
+        if (!await reader.RequirementExistsAsync(workspaceId, requirementId, cancellationToken).ConfigureAwait(false))
         {
             throw new DesignerNotFoundException("The requirement is unavailable.");
         }

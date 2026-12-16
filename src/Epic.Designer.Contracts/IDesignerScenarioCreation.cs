@@ -8,10 +8,10 @@ public interface IDesignerScenarioCreation
     /// <summary>
     /// Validates and projects a proposed creation using a read snapshot.
     /// </summary>
-    ScenarioCreationPreview Preview(ScenarioCreationPlan plan, CancellationToken cancellationToken);
+    Task<ScenarioCreationPreview> PreviewAsync(ScenarioCreationPlan plan, CancellationToken cancellationToken);
 
     /// <summary>
     /// Commits the complete creation or returns the original receipt for an exact retry.
     /// </summary>
-    ScenarioCreationReceipt Create(ScenarioCreationPlan plan, Guid idempotencyKey, CancellationToken cancellationToken);
+    Task<ScenarioCreationReceipt> CreateAsync(ScenarioCreationPlan plan, Guid idempotencyKey, CancellationToken cancellationToken);
 }

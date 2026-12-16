@@ -8,38 +8,38 @@ public interface IDesignerDefinitions
     /// <summary>
     /// Lists the authored domains owned by the workspace.
     /// </summary>
-    DomainDetail[] ListDomains(Guid workspaceId, CancellationToken cancellationToken);
+    Task<DomainDetail[]> ListDomainsAsync(Guid workspaceId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads a committed domain and its concept graph.
     /// </summary>
-    DomainModel ReadDomain(Guid workspaceId, string domainId, CancellationToken cancellationToken);
+    Task<DomainModel> ReadDomainAsync(Guid workspaceId, string domainId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Creates or edits a domain definition.
     /// </summary>
-    DomainDetail SaveDomain(Guid workspaceId, string? domainId, DomainInput input, CancellationToken cancellationToken);
+    Task<DomainDetail> SaveDomainAsync(Guid workspaceId, string? domainId, DomainInput input, CancellationToken cancellationToken);
 
     /// <summary>
     /// Creates or edits a concept.
     /// </summary>
-    ConceptDetail SaveConcept(Guid workspaceId, string domainId, string? conceptId, ConceptInput input, CancellationToken cancellationToken);
+    Task<ConceptDetail> SaveConceptAsync(Guid workspaceId, string domainId, string? conceptId, ConceptInput input, CancellationToken cancellationToken);
 
     /// <summary>
     /// Commits a concept and its containing relationship together.
     /// </summary>
-    ConceptDetail CreateMember(Guid workspaceId, string domainId, string sourceId, string role, ConceptInput input, CancellationToken cancellationToken);
+    Task<ConceptDetail> CreateMemberAsync(Guid workspaceId, string domainId, string sourceId, string role, ConceptInput input, CancellationToken cancellationToken);
 
     /// <summary>
     /// Creates or edits a field of its owning concept.
     /// </summary>
-    FieldDetail SaveField(Guid workspaceId, string domainId, string conceptId, string? fieldId, FieldInput input, CancellationToken cancellationToken);
+    Task<FieldDetail> SaveFieldAsync(Guid workspaceId, string domainId, string conceptId, string? fieldId, FieldInput input, CancellationToken cancellationToken);
 
     /// <summary>
     /// Removes a field from its owning concept when the caller read its current version.
     /// </summary>
     /// <exception cref="DesignerConflictException">The field changed since expectedVersion was read.</exception>
-    void RemoveField(Guid workspaceId, string domainId, string conceptId, string fieldId, long expectedVersion,
+    Task RemoveFieldAsync(Guid workspaceId, string domainId, string conceptId, string fieldId, long expectedVersion,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -54,13 +54,13 @@ public interface IDesignerDefinitions
     /// <param name="expectedVersion">Null for a role that is free. The current version to replace the relationship of a role.</param>
     /// <param name="cancellationToken">Stops the operation before it commits.</param>
     /// <exception cref="DesignerConflictException">The role holds a relationship at another version.</exception>
-    RelationshipDetail SaveRelationship(Guid workspaceId, string domainId, string sourceId, string role, string targetId, string kind,
+    Task<RelationshipDetail> SaveRelationshipAsync(Guid workspaceId, string domainId, string sourceId, string role, string targetId, string kind,
         long? expectedVersion, CancellationToken cancellationToken);
 
     /// <summary>
     /// Removes a role from its source concept when the caller read its current version.
     /// </summary>
     /// <exception cref="DesignerConflictException">The relationship changed since expectedVersion was read.</exception>
-    void RemoveRelationship(Guid workspaceId, string domainId, string sourceId, string role, long expectedVersion,
+    Task RemoveRelationshipAsync(Guid workspaceId, string domainId, string sourceId, string role, long expectedVersion,
         CancellationToken cancellationToken);
 }

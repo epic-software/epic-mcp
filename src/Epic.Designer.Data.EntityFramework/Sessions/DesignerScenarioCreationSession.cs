@@ -11,7 +11,8 @@ public sealed partial class DesignerProcessesSession
     private DesignerRequirementsSession CreationRequirements => _creationRequirements ??= new(db);
 
     /// <inheritdoc />
-    public Requirement? Requirement(Guid workspaceId, string id) => CreationRequirements.Requirement(workspaceId, id);
+    public Task<Requirement?> RequirementAsync(Guid workspaceId, string id, CancellationToken cancellationToken) =>
+        CreationRequirements.RequirementAsync(workspaceId, id, cancellationToken);
 
     /// <inheritdoc />
     public void Insert(Scenario scenario, IEnumerable<ProcessFlow> flows, IEnumerable<ProcessStep> steps, IEnumerable<StepRequirement> links)
@@ -23,9 +24,11 @@ public sealed partial class DesignerProcessesSession
     }
 
     /// <inheritdoc />
-    public ScenarioCreationReplay? FindCreation(Guid workspaceId, string domainId, Guid idempotencyKey)
+    public async Task<ScenarioCreationReplay?> FindCreationAsync(Guid workspaceId, string domainId, Guid idempotencyKey,
+        CancellationToken cancellationToken)
     {
-        ScenarioCreationRow? row = db.Set<ScenarioCreationRow>().Find(workspaceId, domainId, idempotencyKey);
+        ScenarioCreationRow? row = await db.Set<ScenarioCreationRow>().FindAsync([workspaceId, domainId, idempotencyKey], cancellationToken)
+            .ConfigureAwait(false);
         return row is null ? null : new(row.Fingerprint, StoredScenarioCreationReceipt.Read(row.Receipt));
     }
 

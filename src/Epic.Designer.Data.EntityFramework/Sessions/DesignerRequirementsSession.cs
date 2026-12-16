@@ -11,10 +11,20 @@ namespace Epic.Designer.Data.EntityFramework.Sessions;
 /// <param name="db">The operation-owned context.</param>
 public sealed class DesignerRequirementsSession(DbContext db) : IDesignerRequirementWriter
 {
-
-
     /// <inheritdoc />
-    public Requirement[] Requirements(Guid workspaceId, string[]? ids = null)
+    public async Task<Requirement[]> RequirementsAsync(Guid workspaceId, string[]? ids, CancellationToken cancellationToken)
+    {
+        RequirementRow[] rows = await RequirementRows(workspaceId, ids).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        return rows.Select(DesignerRows.ToRequirement).ToArray();
+    }
+
+    /// <summary>
+    /// Selects the requirements of a workspace by their ID, or only the given ones.
+    /// </summary>
+    /// <param name="workspaceId">The workspace that owns the requirements.</param>
+    /// <param name="ids">The requirements to select, or null for all of them.</param>
+    /// <returns>The query, for a caller that decides how it runs.</returns>
+    internal IQueryable<RequirementRow> RequirementRows(Guid workspaceId, string[]? ids)
     {
         IQueryable<RequirementRow> rows = db.Set<RequirementRow>().Where(row => row.WorkspaceId == workspaceId);
         if (ids is not null)
@@ -22,31 +32,44 @@ public sealed class DesignerRequirementsSession(DbContext db) : IDesignerRequire
             rows = rows.Where(row => ids.Contains(row.Id));
         }
 
-        return rows.OrderBy(row => row.Id).ToArray().Select(DesignerRows.ToRequirement).ToArray();
+        return rows.OrderBy(row => row.Id);
     }
 
     /// <inheritdoc />
-    public Requirement? Requirement(Guid workspaceId, string id) =>
-        db.Set<RequirementRow>().Find(workspaceId, id) is { } row ? DesignerRows.ToRequirement(row) : null;
+    public async Task<Requirement?> RequirementAsync(Guid workspaceId, string id, CancellationToken cancellationToken) =>
+        await db.Set<RequirementRow>().FindAsync([workspaceId, id], cancellationToken).ConfigureAwait(false) is { } row
+            ? DesignerRows.ToRequirement(row) : null;
+
+    /// <summary>
+    /// Reads retained links for the selected steps.
+    /// </summary>
+    /// <param name="workspaceId">The workspace of the steps.</param>
+    /// <param name="steps">The steps whose links are read.</param>
+    /// <param name="cancellationToken">Ends the read.</param>
+    /// <returns>The links of the steps, the unlinked ones included.</returns>
+    public async Task<StepRequirement[]> LinksAsync(Guid workspaceId, Guid[] steps, CancellationToken cancellationToken)
+    {
+        StepRequirementRow[] rows = await db.Set<StepRequirementRow>()
+            .Where(row => row.WorkspaceId == workspaceId && steps.Contains(row.StepId)).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        return rows.Select(DesignerRows.ToLink).ToArray();
+    }
 
     /// <inheritdoc />
-    public StepRequirement[] Links(Guid workspaceId, Guid[] steps) => db.Set<StepRequirementRow>()
-        .Where(row => row.WorkspaceId == workspaceId && steps.Contains(row.StepId)).ToArray().Select(DesignerRows.ToLink).ToArray();
+    public async Task<StepRequirement?> LinkAsync(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken) =>
+        await db.Set<StepRequirementRow>().FindAsync([workspaceId, stepId, requirementId], cancellationToken).ConfigureAwait(false) is { } row
+            ? DesignerRows.ToLink(row) : null;
 
     /// <inheritdoc />
-    public StepRequirement? Link(Guid workspaceId, Guid stepId, string requirementId) =>
-        db.Set<StepRequirementRow>().Find(workspaceId, stepId, requirementId) is { } row ? DesignerRows.ToLink(row) : null;
-
-    /// <inheritdoc />
-    public void Save(Guid workspaceId, Requirement value) => DesignerRows.Put(db, new RequirementRow
+    public Task SaveAsync(Guid workspaceId, Requirement value, CancellationToken cancellationToken) => DesignerRows.PutAsync(db, new RequirementRow
     {
         WorkspaceId = workspaceId,
         Id = value.Id,
         Description = value.Description
-    }, workspaceId, value.Id);
+    }, [workspaceId, value.Id], cancellationToken);
 
     /// <inheritdoc />
-    public void Save(StepRequirement value) => DesignerRows.Put(db, Row(value), value.WorkspaceId, value.StepId, value.RequirementId);
+    public Task SaveAsync(StepRequirement value, CancellationToken cancellationToken) =>
+        DesignerRows.PutAsync(db, Row(value), [value.WorkspaceId, value.StepId, value.RequirementId], cancellationToken);
 
     /// <summary>
     /// Shares the link layout between insert-only creation and later edits.
@@ -59,8 +82,14 @@ public sealed class DesignerRequirementsSession(DbContext db) : IDesignerRequire
         UnlinkedAtUtc = value.UnlinkedAtUtc
     };
 
-    /// <inheritdoc />
-    public ProcessStep[] StepsForRequirement(Guid workspaceId, string requirementId)
+    /// <summary>
+    /// Finds active steps across the workspace that adopt this requirement.
+    /// </summary>
+    /// <param name="workspaceId">The workspace of the requirement.</param>
+    /// <param name="requirementId">The requirement whose uses are read.</param>
+    /// <param name="cancellationToken">Ends the read.</param>
+    /// <returns>The steps by domain, flow, position and ID.</returns>
+    public async Task<ProcessStep[]> StepsForRequirementAsync(Guid workspaceId, string requirementId, CancellationToken cancellationToken)
     {
         IQueryable<StepRow> steps =
             from link in db.Set<StepRequirementRow>()
@@ -69,10 +98,11 @@ public sealed class DesignerRequirementsSession(DbContext db) : IDesignerRequire
                 && step.RetiredAtUtc == null
             orderby step.DomainId, step.ProcessFlowId, step.Position, step.Id
             select step;
-        return steps.ToArray().Select(DesignerRows.ToStep).ToArray();
+        StepRow[] rows = await steps.ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        return rows.Select(DesignerRows.ToStep).ToArray();
     }
 
     /// <inheritdoc />
-    public ProcessStep? FindStep(Guid workspaceId, Guid stepId) =>
-        DesignerRows.FindStep(db, workspaceId, stepId);
+    public Task<ProcessStep?> FindStepAsync(Guid workspaceId, Guid stepId, CancellationToken cancellationToken) =>
+        DesignerRows.FindStepAsync(db, workspaceId, stepId, cancellationToken);
 }

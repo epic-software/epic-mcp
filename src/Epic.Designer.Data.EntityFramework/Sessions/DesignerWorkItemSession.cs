@@ -11,15 +11,18 @@ namespace Epic.Designer.Data.EntityFramework.Sessions;
 public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWriter
 {
     /// <inheritdoc />
-    public bool ScenarioExists(Guid workspaceId, string domainId, string scenarioId) => db.Set<ScenarioRow>()
-        .Any(row => row.WorkspaceId == workspaceId && row.DomainId == domainId && row.Id == scenarioId);
+    public Task<bool> ScenarioExistsAsync(Guid workspaceId, string domainId, string scenarioId, CancellationToken cancellationToken) =>
+        db.Set<ScenarioRow>()
+            .AnyAsync(row => row.WorkspaceId == workspaceId && row.DomainId == domainId && row.Id == scenarioId, cancellationToken);
 
     /// <inheritdoc />
-    public bool RequirementExists(Guid workspaceId, string requirementId) => db.Set<RequirementRow>()
-        .Any(row => row.WorkspaceId == workspaceId && row.Id == requirementId);
+    public Task<bool> RequirementExistsAsync(Guid workspaceId, string requirementId, CancellationToken cancellationToken) =>
+        db.Set<RequirementRow>()
+            .AnyAsync(row => row.WorkspaceId == workspaceId && row.Id == requirementId, cancellationToken);
 
     /// <inheritdoc />
-    public WorkItemReference[] ScenarioWorkItems(Guid workspaceId, string domainId, string scenarioId)
+    public async Task<WorkItemReference[]> ScenarioWorkItemsAsync(Guid workspaceId, string domainId, string scenarioId,
+        CancellationToken cancellationToken)
     {
         IQueryable<WorkItemReferenceRow> rows =
             from link in db.Set<ScenarioWorkItemRow>()
@@ -28,11 +31,13 @@ public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWri
             where link.WorkspaceId == workspaceId && link.DomainId == domainId && link.ScenarioId == scenarioId
             orderby reference.Id
             select reference;
-        return rows.AsEnumerable().Select(Map).ToArray();
+        List<WorkItemReferenceRow> loaded = await rows.ToListAsync(cancellationToken).ConfigureAwait(false);
+        return loaded.Select(Map).ToArray();
     }
 
     /// <inheritdoc />
-    public (string RequirementId, WorkItemReference Reference)[] RequirementWorkItems(Guid workspaceId, string[] requirementIds)
+    public async Task<(string RequirementId, WorkItemReference Reference)[]> RequirementWorkItemsAsync(Guid workspaceId, string[] requirementIds,
+        CancellationToken cancellationToken)
     {
         if (requirementIds.Length == 0)
         {
@@ -46,14 +51,16 @@ public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWri
             where link.WorkspaceId == workspaceId && requirementIds.Contains(link.RequirementId)
             orderby link.RequirementId, reference.Id
             select new { link.RequirementId, Reference = reference };
-        return rows.AsEnumerable().Select(row => (row.RequirementId, Map(row.Reference))).ToArray();
+        var loaded = await rows.ToListAsync(cancellationToken).ConfigureAwait(false);
+        return loaded.Select(row => (row.RequirementId, Map(row.Reference))).ToArray();
     }
 
     /// <inheritdoc />
-    public Guid SaveReference(Guid workspaceId, Guid providerConnectionId, string externalId, string title)
+    public async Task<Guid> SaveReferenceAsync(Guid workspaceId, Guid providerConnectionId, string externalId, string title,
+        CancellationToken cancellationToken)
     {
-        WorkItemReferenceRow? existing = db.Set<WorkItemReferenceRow>().SingleOrDefault(row => row.WorkspaceId == workspaceId
-            && row.ProviderConnectionId == providerConnectionId && row.ExternalId == externalId);
+        WorkItemReferenceRow? existing = await db.Set<WorkItemReferenceRow>().SingleOrDefaultAsync(row => row.WorkspaceId == workspaceId
+            && row.ProviderConnectionId == providerConnectionId && row.ExternalId == externalId, cancellationToken).ConfigureAwait(false);
         if (existing is null)
         {
             var row = new WorkItemReferenceRow
@@ -73,7 +80,7 @@ public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWri
     }
 
     /// <inheritdoc />
-    public void Link(ScenarioWorkItemLink link) => AddIfMissing(
+    public Task LinkAsync(ScenarioWorkItemLink link, CancellationToken cancellationToken) => AddIfMissingAsync(
         new ScenarioWorkItemRow
         {
             WorkspaceId = link.WorkspaceId,
@@ -81,37 +88,37 @@ public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWri
             ScenarioId = link.ScenarioId,
             WorkItemReferenceId = link.WorkItemReferenceId
         },
-        link.WorkspaceId, link.DomainId, link.ScenarioId, link.WorkItemReferenceId);
+        [link.WorkspaceId, link.DomainId, link.ScenarioId, link.WorkItemReferenceId], cancellationToken);
 
     /// <inheritdoc />
-    public void Link(RequirementWorkItemLink link) => AddIfMissing(
+    public Task LinkAsync(RequirementWorkItemLink link, CancellationToken cancellationToken) => AddIfMissingAsync(
         new RequirementWorkItemRow
         {
             WorkspaceId = link.WorkspaceId,
             RequirementId = link.RequirementId,
             WorkItemReferenceId = link.WorkItemReferenceId
         },
-        link.WorkspaceId, link.RequirementId, link.WorkItemReferenceId);
+        [link.WorkspaceId, link.RequirementId, link.WorkItemReferenceId], cancellationToken);
 
     /// <inheritdoc />
-    public void Unlink(ScenarioWorkItemLink link) =>
-        Remove<ScenarioWorkItemRow>(link.WorkspaceId, link.DomainId, link.ScenarioId, link.WorkItemReferenceId);
+    public Task UnlinkAsync(ScenarioWorkItemLink link, CancellationToken cancellationToken) =>
+        RemoveAsync<ScenarioWorkItemRow>([link.WorkspaceId, link.DomainId, link.ScenarioId, link.WorkItemReferenceId], cancellationToken);
 
     /// <inheritdoc />
-    public void Unlink(RequirementWorkItemLink link) =>
-        Remove<RequirementWorkItemRow>(link.WorkspaceId, link.RequirementId, link.WorkItemReferenceId);
+    public Task UnlinkAsync(RequirementWorkItemLink link, CancellationToken cancellationToken) =>
+        RemoveAsync<RequirementWorkItemRow>([link.WorkspaceId, link.RequirementId, link.WorkItemReferenceId], cancellationToken);
 
-    private void AddIfMissing<T>(T row, params object[] key) where T : class
+    private async Task AddIfMissingAsync<T>(T row, object[] key, CancellationToken cancellationToken) where T : class
     {
-        if (db.Set<T>().Find(key) is null)
+        if (await db.Set<T>().FindAsync(key, cancellationToken).ConfigureAwait(false) is null)
         {
             db.Add(row);
         }
     }
 
-    private void Remove<T>(params object[] key) where T : class
+    private async Task RemoveAsync<T>(object[] key, CancellationToken cancellationToken) where T : class
     {
-        if (db.Set<T>().Find(key) is { } row)
+        if (await db.Set<T>().FindAsync(key, cancellationToken).ConfigureAwait(false) is { } row)
         {
             db.Remove(row);
         }

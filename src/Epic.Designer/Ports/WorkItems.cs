@@ -10,7 +10,8 @@ public interface IDesignerRequirementWorkItemReader
     /// <summary>
     /// Loads references for the selected requirements together, including shared references.
     /// </summary>
-    (string RequirementId, WorkItemReference Reference)[] RequirementWorkItems(Guid workspaceId, string[] requirementIds);
+    Task<(string RequirementId, WorkItemReference Reference)[]> RequirementWorkItemsAsync(Guid workspaceId, string[] requirementIds,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -21,17 +22,17 @@ public interface IDesignerWorkItemReader : IDesignerRequirementWorkItemReader
     /// <summary>
     /// Checks the selected scenario before a link operation.
     /// </summary>
-    bool ScenarioExists(Guid workspaceId, string domainId, string scenarioId);
+    Task<bool> ScenarioExistsAsync(Guid workspaceId, string domainId, string scenarioId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Checks the requirement before a link operation.
     /// </summary>
-    bool RequirementExists(Guid workspaceId, string requirementId);
+    Task<bool> RequirementExistsAsync(Guid workspaceId, string requirementId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Loads direct links, independently of any requirement's references.
     /// </summary>
-    WorkItemReference[] ScenarioWorkItems(Guid workspaceId, string domainId, string scenarioId);
+    Task<WorkItemReference[]> ScenarioWorkItemsAsync(Guid workspaceId, string domainId, string scenarioId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -42,25 +43,25 @@ public interface IDesignerWorkItemWriter : IDesignerWorkItemReader
     /// <summary>
     /// Reuses a provider identity and retains the last title verified on link.
     /// </summary>
-    Guid SaveReference(Guid workspaceId, Guid providerConnectionId, string externalId, string title);
+    Task<Guid> SaveReferenceAsync(Guid workspaceId, Guid providerConnectionId, string externalId, string title, CancellationToken cancellationToken);
 
     /// <summary>
     /// Adds the scenario association idempotently.
     /// </summary>
-    void Link(ScenarioWorkItemLink link);
+    Task LinkAsync(ScenarioWorkItemLink link, CancellationToken cancellationToken);
 
     /// <summary>
     /// Adds the requirement association idempotently.
     /// </summary>
-    void Link(RequirementWorkItemLink link);
+    Task LinkAsync(RequirementWorkItemLink link, CancellationToken cancellationToken);
 
     /// <summary>
     /// Removes this scenario's association if present.
     /// </summary>
-    void Unlink(ScenarioWorkItemLink link);
+    Task UnlinkAsync(ScenarioWorkItemLink link, CancellationToken cancellationToken);
 
     /// <summary>
     /// Removes this requirement's association if present.
     /// </summary>
-    void Unlink(RequirementWorkItemLink link);
+    Task UnlinkAsync(RequirementWorkItemLink link, CancellationToken cancellationToken);
 }

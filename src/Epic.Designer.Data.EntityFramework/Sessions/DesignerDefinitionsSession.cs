@@ -13,30 +13,50 @@ namespace Epic.Designer.Data.EntityFramework.Sessions;
 public sealed class DesignerDefinitionsSession(DbContext db) : IDesignerDefinitionWriter
 {
     /// <inheritdoc />
-    public DomainDefinition[] Domains(Guid workspaceId) => Domains(workspaceId, null);
+    public async Task<DomainDefinition[]> DomainsAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        List<DomainRow> rows = await DomainRows(workspaceId, null).ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows.Select(DesignerRows.ToDomain).ToArray();
+    }
 
     /// <summary>
-    /// A link needs only its own domain while the plan holds the writer lock.
+    /// Selects the domains of a workspace in the order of the list, or only one of them. A link needs only its own
+    /// domain while the plan holds the writer lock.
     /// </summary>
-    internal DomainDefinition[] Domains(Guid workspaceId, string? domainId) => db.Set<DomainRow>()
-        .Where(row => row.WorkspaceId == workspaceId && (domainId == null || row.Id == domainId)).OrderBy(row => row.Name).ThenBy(row => row.Id)
-        .AsEnumerable().Select(DesignerRows.ToDomain).ToArray();
+    /// <param name="workspaceId">The workspace that owns the domains.</param>
+    /// <param name="domainId">The one domain to select, or null for all of them.</param>
+    /// <returns>The query, for a caller that decides how it runs.</returns>
+    internal IQueryable<DomainRow> DomainRows(Guid workspaceId, string? domainId) => db.Set<DomainRow>()
+        .Where(row => row.WorkspaceId == workspaceId && (domainId == null || row.Id == domainId)).OrderBy(row => row.Name).ThenBy(row => row.Id);
 
     /// <inheritdoc />
-    public Model? Domain(Guid workspaceId, string id) =>
-        db.Set<DomainRow>().SingleOrDefault(row => row.WorkspaceId == workspaceId && row.Id == id) is { } domain ? Model.Restore(DesignerRows.ToDomain(domain),
-        db.Set<ConceptRow>().Where(row => row.DomainId == id).AsEnumerable().Select(row => new ConceptDefinition(row.Id, id,
-            row.Name, row.Definition, row.Kind, row.Notes, row.ReviewStatus, row.Version)),
-        db.Set<FieldRow>().Where(row => row.DomainId == id).AsEnumerable().Select(row => new FieldDefinition(row.Id, id,
-            row.ConceptId, row.Name, row.DataType, row.Required, row.Notes, row.Version)),
-        db.Set<RelationshipRow>().Where(row => row.DomainId == id).AsEnumerable().Select(row =>
-            new ConceptRelationship(id, row.SourceId, row.Role, row.TargetId, row.Kind, row.Version))) : null;
+    public async Task<Model?> DomainAsync(Guid workspaceId, string id, CancellationToken cancellationToken)
+    {
+        DomainRow? domain = await db.Set<DomainRow>().SingleOrDefaultAsync(row => row.WorkspaceId == workspaceId && row.Id == id, cancellationToken)
+            .ConfigureAwait(false);
+        if (domain is null)
+        {
+            return null;
+        }
+
+        List<ConceptRow> concepts = await db.Set<ConceptRow>().Where(row => row.DomainId == id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        List<FieldRow> fields = await db.Set<FieldRow>().Where(row => row.DomainId == id).ToListAsync(cancellationToken).ConfigureAwait(false);
+        List<RelationshipRow> relationships = await db.Set<RelationshipRow>().Where(row => row.DomainId == id).ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return Model.Restore(DesignerRows.ToDomain(domain),
+            concepts.Select(row => new ConceptDefinition(row.Id, id,
+                row.Name, row.Definition, row.Kind, row.Notes, row.ReviewStatus, row.Version)),
+            fields.Select(row => new FieldDefinition(row.Id, id,
+                row.ConceptId, row.Name, row.DataType, row.Required, row.Notes, row.Version)),
+            relationships.Select(row =>
+                new ConceptRelationship(id, row.SourceId, row.Role, row.TargetId, row.Kind, row.Version)));
+    }
 
     /// <inheritdoc />
-    public void Save(Model value)
+    public async Task SaveAsync(Model value, CancellationToken cancellationToken)
     {
         DomainDefinition d = value.Definition;
-        DesignerRows.Put(db, new DomainRow
+        await DesignerRows.PutAsync(db, new DomainRow
         {
             Id = d.Id,
             WorkspaceId = d.WorkspaceId,
@@ -47,10 +67,10 @@ public sealed class DesignerDefinitionsSession(DbContext db) : IDesignerDefiniti
             Notes = d.Notes,
             ReviewStatus = d.ReviewStatus,
             Version = d.Version
-        }, d.Id);
+        }, [d.Id], cancellationToken).ConfigureAwait(false);
         foreach (ConceptDefinition c in value.Concepts)
         {
-            DesignerRows.Put(db, new ConceptRow
+            await DesignerRows.PutAsync(db, new ConceptRow
             {
                 Id = c.Id,
                 DomainId = c.DomainId,
@@ -61,7 +81,7 @@ public sealed class DesignerDefinitionsSession(DbContext db) : IDesignerDefiniti
                 Notes = c.Notes,
                 ReviewStatus = c.ReviewStatus,
                 Version = c.Version
-            }, c.Id);
+            }, [c.Id], cancellationToken).ConfigureAwait(false);
         }
 
         // Restoring the aggregate tracked its rows in this context, so a row it no longer holds is found
@@ -70,7 +90,7 @@ public sealed class DesignerDefinitionsSession(DbContext db) : IDesignerDefiniti
         db.RemoveRange(db.Set<FieldRow>().Local.Where(row => row.DomainId == d.Id && !fields.Contains(row.Id)).ToArray());
         foreach (FieldDefinition f in value.Fields)
         {
-            DesignerRows.Put(db, new FieldRow
+            await DesignerRows.PutAsync(db, new FieldRow
             {
                 Id = f.Id,
                 DomainId = f.DomainId,
@@ -81,7 +101,7 @@ public sealed class DesignerDefinitionsSession(DbContext db) : IDesignerDefiniti
                 Required = f.Required,
                 Notes = f.Notes,
                 Version = f.Version
-            }, f.Id);
+            }, [f.Id], cancellationToken).ConfigureAwait(false);
         }
 
         var roles = value.Relationships.Select(r => (r.SourceId, r.Role)).ToHashSet();
@@ -89,7 +109,7 @@ public sealed class DesignerDefinitionsSession(DbContext db) : IDesignerDefiniti
             .Where(row => row.DomainId == d.Id && !roles.Contains((row.SourceId, row.Role))).ToArray());
         foreach (ConceptRelationship r in value.Relationships)
         {
-            DesignerRows.Put(db, new RelationshipRow
+            await DesignerRows.PutAsync(db, new RelationshipRow
             {
                 DomainId = r.DomainId,
                 SourceId = r.SourceId,
@@ -97,7 +117,7 @@ public sealed class DesignerDefinitionsSession(DbContext db) : IDesignerDefiniti
                 TargetId = r.TargetId,
                 Kind = r.Kind,
                 Version = r.Version
-            }, r.DomainId, r.SourceId, r.Role);
+            }, [r.DomainId, r.SourceId, r.Role], cancellationToken).ConfigureAwait(false);
         }
     }
 }

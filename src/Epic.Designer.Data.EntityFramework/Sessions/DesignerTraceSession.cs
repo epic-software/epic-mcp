@@ -16,46 +16,47 @@ public sealed class DesignerTraceSession(DbContext db) : IDesignerTraceReader
     private readonly DesignerWorkItemSession _workItems = new(db);
 
     /// <inheritdoc />
-    public (string RequirementId, WorkItemReference Reference)[] RequirementWorkItems(Guid workspaceId, string[] requirementIds) =>
-        _workItems.RequirementWorkItems(workspaceId, requirementIds);
+    public Task<(string RequirementId, WorkItemReference Reference)[]> RequirementWorkItemsAsync(Guid workspaceId, string[] requirementIds,
+        CancellationToken cancellationToken) =>
+        _workItems.RequirementWorkItemsAsync(workspaceId, requirementIds, cancellationToken);
 
     /// <inheritdoc />
-    public Scenario? Scenario(Guid workspaceId, string domainId, string id) =>
-        _processes.Scenario(workspaceId, domainId, id);
+    public Task<Scenario?> ScenarioAsync(Guid workspaceId, string domainId, string id, CancellationToken cancellationToken) =>
+        _processes.ScenarioAsync(workspaceId, domainId, id, cancellationToken);
 
     /// <inheritdoc />
-    public ProcessFlow? FindFlow(Guid workspaceId, string domainId, Guid id) =>
-        _processes.FindFlow(workspaceId, domainId, id);
+    public Task<ProcessFlow?> FindFlowAsync(Guid workspaceId, string domainId, Guid id, CancellationToken cancellationToken) =>
+        _processes.FindFlowAsync(workspaceId, domainId, id, cancellationToken);
 
     /// <inheritdoc />
-    public ProcessFlow[] ChildFlows(Guid workspaceId, string domainId, Guid[] parents) =>
-        _processes.ChildFlows(workspaceId, domainId, parents);
+    public Task<ProcessFlow[]> ChildFlowsAsync(Guid workspaceId, string domainId, Guid[] parents, CancellationToken cancellationToken) =>
+        _processes.ChildFlowsAsync(workspaceId, domainId, parents, cancellationToken);
 
     /// <inheritdoc />
-    public ProcessStep[] Steps(Guid workspaceId, string domainId, Guid[] flows, bool includeRetired) =>
-        _processes.Steps(workspaceId, domainId, flows, includeRetired);
+    public Task<ProcessStep[]> StepsAsync(Guid workspaceId, string domainId, Guid[] flows, bool includeRetired, CancellationToken cancellationToken) =>
+        _processes.StepsAsync(workspaceId, domainId, flows, includeRetired, cancellationToken);
 
     /// <inheritdoc />
-    public ProcessStep[] StepsForRequirement(Guid workspaceId, string requirementId) =>
-        _requirements.StepsForRequirement(workspaceId, requirementId);
+    public Task<ProcessStep[]> StepsForRequirementAsync(Guid workspaceId, string requirementId, CancellationToken cancellationToken) =>
+        _requirements.StepsForRequirementAsync(workspaceId, requirementId, cancellationToken);
 
     /// <inheritdoc />
-    public Requirement[] Requirements(Guid workspaceId, string[]? ids) =>
-        _requirements.Requirements(workspaceId, ids);
+    public Task<Requirement[]> RequirementsAsync(Guid workspaceId, string[]? ids, CancellationToken cancellationToken) =>
+        _requirements.RequirementsAsync(workspaceId, ids, cancellationToken);
 
     /// <inheritdoc />
-    public StepRequirement[] Links(Guid workspaceId, Guid[] steps) =>
-        _requirements.Links(workspaceId, steps);
+    public Task<StepRequirement[]> LinksAsync(Guid workspaceId, Guid[] steps, CancellationToken cancellationToken) =>
+        _requirements.LinksAsync(workspaceId, steps, cancellationToken);
 
     /// <inheritdoc />
-    public Requirement? Requirement(Guid workspaceId, string id) =>
-        _requirements.Requirement(workspaceId, id);
+    public Task<Requirement?> RequirementAsync(Guid workspaceId, string id, CancellationToken cancellationToken) =>
+        _requirements.RequirementAsync(workspaceId, id, cancellationToken);
 
     /// <inheritdoc />
-    public GitRepositorySource[] Sources(Guid workspaceId, Guid[]? ids) =>
-        _sources.Sources(workspaceId, ids);
+    public Task<GitRepositorySource[]> SourcesAsync(Guid workspaceId, Guid[]? ids, CancellationToken cancellationToken) =>
+        _sources.SourcesAsync(workspaceId, ids, cancellationToken);
 
     /// <inheritdoc />
-    public AssessmentRecord[] LatestUpdates(Guid workspaceId, Guid[] steps, string? requirementId) =>
-        _evidence.LatestUpdates(workspaceId, steps, requirementId);
+    public Task<AssessmentRecord[]> LatestUpdatesAsync(Guid workspaceId, Guid[] steps, string? requirementId, CancellationToken cancellationToken) =>
+        _evidence.LatestUpdatesAsync(workspaceId, steps, requirementId, cancellationToken);
 }

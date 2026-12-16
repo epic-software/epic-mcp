@@ -8,9 +8,9 @@ namespace Epic.Designer;
 public interface IDesignerRequirementReader : IDesignerStepLookup, IDesignerRequirementLinkLookup
 {
     /// <summary>
-    /// Lists requirements available for reuse.
+    /// Lists requirements available for reuse. Null for <paramref name="ids"/> lists them all.
     /// </summary>
-    Requirement[] Requirements(Guid workspaceId, string[]? ids = null);
+    Task<Requirement[]> RequirementsAsync(Guid workspaceId, string[]? ids, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -21,10 +21,10 @@ public interface IDesignerRequirementWriter : IDesignerRequirementReader
     /// <summary>
     /// Persists the shared wording.
     /// </summary>
-    void Save(Guid workspaceId, Requirement value);
+    Task SaveAsync(Guid workspaceId, Requirement value, CancellationToken cancellationToken);
 
     /// <summary>
     /// Persists the link and its active state.
     /// </summary>
-    void Save(StepRequirement value);
+    Task SaveAsync(StepRequirement value, CancellationToken cancellationToken);
 }

@@ -8,19 +8,20 @@ namespace Epic.Designer;
 public interface IDesignerSourceReader : IDesignerSourceLookup
 {
     /// <summary>
-    /// Lists hosted source registrations owned by the workspace.
+    /// Lists hosted source registrations owned by the workspace. Null for <paramref name="ids"/> lists them all.
     /// </summary>
-    GitRepositorySource[] Sources(Guid workspaceId, Guid[]? ids = null);
+    Task<GitRepositorySource[]> SourcesAsync(Guid workspaceId, Guid[]? ids, CancellationToken cancellationToken);
 
     /// <summary>
     /// Resolves a registration by its stable provider identity.
     /// </summary>
-    GitRepositorySource? FindSource(Guid workspaceId, Guid connectionId, string provider, string nativeRepositoryId);
+    Task<GitRepositorySource?> FindSourceAsync(Guid workspaceId, Guid connectionId, string provider, string nativeRepositoryId,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads the latest retained scan of a hosted ref.
     /// </summary>
-    GitSourceBaseline? LatestScan(Guid workspaceId, Guid sourceId, string refName);
+    Task<GitSourceBaseline?> LatestScanAsync(Guid workspaceId, Guid sourceId, string refName, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -31,5 +32,5 @@ public interface IDesignerSourceWriter : IDesignerSourceReader
     /// <summary>
     /// Persists a verified provider identity and its current labels.
     /// </summary>
-    void Save(GitRepositorySource value);
+    Task SaveAsync(GitRepositorySource value, CancellationToken cancellationToken);
 }

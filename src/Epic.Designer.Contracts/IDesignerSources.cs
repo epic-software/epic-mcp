@@ -8,12 +8,12 @@ public interface IDesignerSources
     /// <summary>
     /// Lists the provider connections available to the selected workspace.
     /// </summary>
-    DesignerProvider[] ListProviders(Guid workspaceId, CancellationToken cancellationToken);
+    Task<DesignerProvider[]> ListProvidersAsync(Guid workspaceId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Registers a provider endpoint for the workspace's organization.
     /// </summary>
-    DesignerProvider RegisterProvider(RegisterDesignerProvider request, CancellationToken cancellationToken);
+    Task<DesignerProvider> RegisterProviderAsync(RegisterDesignerProvider request, CancellationToken cancellationToken);
 
     /// <summary>
     /// Resolves the hosted identity and registers it for evidence inspection.

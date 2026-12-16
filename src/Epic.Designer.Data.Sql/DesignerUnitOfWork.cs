@@ -24,16 +24,16 @@ internal sealed class DesignerUnitOfWork(IDbContextFactory<DesignerDbContext> fa
     /// <summary>
     /// Reads Designer rows in a read-only snapshot.
     /// </summary>
-    internal T Read<T>(Func<DesignerDbContext, T> read, CancellationToken cancellationToken) =>
-        _work.Read(read, error => Translate(error, SqliteOperationPhase.BeforeCommit), cancellationToken);
+    internal Task<T> ReadAsync<T>(Func<DesignerDbContext, Task<T>> read, CancellationToken cancellationToken) =>
+        _work.ReadAsync(read, error => Translate(error, SqliteOperationPhase.BeforeCommit), cancellationToken);
 
     /// <summary>
     /// Runs the edit under the writer lock.
     /// </summary>
-    internal T Write<T>(Func<DesignerDbContext, T> write, CancellationToken cancellationToken) =>
-        _work.Write(db =>
+    internal Task<T> WriteAsync<T>(Func<DesignerDbContext, Task<T>> write, CancellationToken cancellationToken) =>
+        _work.WriteAsync(async db =>
         {
-            T result = write(db);
+            T result = await write(db).ConfigureAwait(false);
             return new SqliteWrite<T>(result, db.ChangeTracker.HasChanges());
         }, Translate, cancellationToken);
 

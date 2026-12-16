@@ -15,62 +15,63 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
     IWorkspaceCatalogQueryService catalog, TimeProvider clock) : IDesignerProcesses
 {
     /// <inheritdoc />
-    public ScenarioDetail[] ListScenarios(Guid workspaceId, string domainId, CancellationToken cancellationToken)
+    public async Task<ScenarioDetail[]> ListScenariosAsync(Guid workspaceId, string domainId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return store.Read(reader =>
+        return await store.ReadAsync(workspaceId, async reader =>
         {
-            DesignerRules.RequireDomain(reader, workspaceId, domainId);
-            return reader.Scenarios(workspaceId, domainId).Select(DesignerViews.Map).ToArray();
-        }, cancellationToken);
+            await DesignerRules.RequireDomainAsync(reader, workspaceId, domainId, cancellationToken).ConfigureAwait(false);
+            Scenario[] scenarios = await reader.ScenariosAsync(workspaceId, domainId, cancellationToken).ConfigureAwait(false);
+            return scenarios.Select(DesignerViews.Map).ToArray();
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ScenarioReference[] ListScenarioChoices(Guid workspaceId, string domainId, CancellationToken cancellationToken)
+    public async Task<ScenarioReference[]> ListScenarioChoicesAsync(Guid workspaceId, string domainId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return store.Read(reader =>
+        return await store.ReadAsync(workspaceId, async reader =>
         {
-            DesignerRules.RequireDomain(reader, workspaceId, domainId);
-            return reader.ScenarioChoices(workspaceId, domainId);
-        }, cancellationToken);
+            await DesignerRules.RequireDomainAsync(reader, workspaceId, domainId, cancellationToken).ConfigureAwait(false);
+            return await reader.ScenarioChoicesAsync(workspaceId, domainId, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ScenarioDetail SaveScenario(SaveScenario request, CancellationToken cancellationToken)
+    public async Task<ScenarioDetail> SaveScenarioAsync(SaveScenario request, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
-        return DesignerRules.Validate(() =>
+        return await DesignerRules.ValidateAsync(() =>
         {
             (Narrative narrative, Placement? placement) = AdmitNarrative(request.Narrative);
-            return store.Write(writer =>
+            return store.WriteAsync(request.WorkspaceId, async writer =>
             {
-                DesignerRules.RequireDomain(writer, request.WorkspaceId, request.DomainId);
+                await DesignerRules.RequireDomainAsync(writer, request.WorkspaceId, request.DomainId, cancellationToken).ConfigureAwait(false);
                 string id = DesignerRules.Text(request.Id, "Scenario ID");
-                Scenario? previous = writer.Scenario(request.WorkspaceId, request.DomainId, id);
+                Scenario? previous = await writer.ScenarioAsync(request.WorkspaceId, request.DomainId, id, cancellationToken).ConfigureAwait(false);
                 var scenario = Scenario.Author(previous, request.WorkspaceId, request.DomainId, id, request.Title,
                     narrative, placement, request.ExpectedVersion);
-                AdmitPlacement(writer, scenario, previous);
+                await AdmitPlacementAsync(writer, scenario, previous, cancellationToken).ConfigureAwait(false);
 
                 if (request.NewProcessFlowId is { } newFlowId)
                 {
                     (scenario, ProcessFlow root) = scenario.StartFlow(newFlowId);
-                    if (writer.FindFlow(request.WorkspaceId, request.DomainId, newFlowId) is not null)
+                    if (await writer.FindFlowAsync(request.WorkspaceId, request.DomainId, newFlowId, cancellationToken).ConfigureAwait(false) is not null)
                     {
                         throw new DesignerConflictException("The scenario or the supplied process flow already exists with a flow assignment.");
                     }
 
-                    writer.Save(root);
+                    await writer.SaveAsync(root, cancellationToken).ConfigureAwait(false);
                 }
 
-                writer.Save(scenario);
+                await writer.SaveAsync(scenario, cancellationToken).ConfigureAwait(false);
                 return DesignerViews.Map(scenario);
             }, cancellationToken);
-        });
+        }).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ScenarioDetail[] ReorderScenarios(ReorderScenarios request, CancellationToken cancellationToken)
+    public async Task<ScenarioDetail[]> ReorderScenariosAsync(ReorderScenarios request, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
         if (request.Order is not { Length: > 0 } || request.Order.Any(item => item is null))
@@ -80,72 +81,78 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
 
         string title = request.Section?.Trim() ?? "";
         ScenarioOrderEntry[] order = request.Order.Select(item => new ScenarioOrderEntry(item.Id, item.ExpectedVersion)).ToArray();
-        return DesignerRules.Validate(() => store.Write(writer =>
+        return await DesignerRules.ValidateAsync(() => store.WriteAsync(request.WorkspaceId, async writer =>
         {
-            DesignerRules.RequireDomain(writer, request.WorkspaceId, request.DomainId);
-            Scenario[] retained = writer.ScenariosInSection(request.WorkspaceId, request.DomainId, title);
+            await DesignerRules.RequireDomainAsync(writer, request.WorkspaceId, request.DomainId, cancellationToken).ConfigureAwait(false);
+            Scenario[] retained = await writer.ScenariosInSectionAsync(request.WorkspaceId, request.DomainId, title, cancellationToken)
+                .ConfigureAwait(false);
             ImmutableArray<Scenario> ordered = new ScenarioSection(title, retained).Reorder(order);
             foreach (Scenario moved in ordered.Where(scenario => !retained.Any(kept => ReferenceEquals(kept, scenario))))
             {
-                writer.SavePlacement(moved);
+                await writer.SavePlacementAsync(moved, cancellationToken).ConfigureAwait(false);
             }
 
             return ordered.Select(DesignerViews.Map).ToArray();
-        }, cancellationToken));
+        }, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ScenarioDetail SetScenarioFlow(SetScenarioFlow request, CancellationToken cancellationToken)
+    public async Task<ScenarioDetail> SetScenarioFlowAsync(SetScenarioFlow request, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
-        return DesignerRules.Validate(() => store.Write(writer =>
+        return await DesignerRules.ValidateAsync(() => store.WriteAsync(request.WorkspaceId, async writer =>
         {
-            Scenario retained = DesignerRules.GetScenario(writer, request.WorkspaceId, request.DomainId, request.ScenarioId);
+            Scenario retained = await DesignerRules.GetScenarioAsync(writer, request.WorkspaceId, request.DomainId, request.ScenarioId,
+                cancellationToken).ConfigureAwait(false);
             ProcessFlow? selected = request.ProcessFlowId is { } flowId
-                ? writer.FindFlow(request.WorkspaceId, request.DomainId, flowId)
+                ? await writer.FindFlowAsync(request.WorkspaceId, request.DomainId, flowId, cancellationToken).ConfigureAwait(false)
                 : null;
             Scenario scenario = retained.AssignFlow(request.ProcessFlowId, selected, request.ExpectedVersion);
-            writer.SaveFlowAssignment(scenario);
+            await writer.SaveFlowAssignmentAsync(scenario, cancellationToken).ConfigureAwait(false);
             return DesignerViews.Map(scenario);
-        }, cancellationToken));
+        }, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ProcessFlowDetail[] ListFlows(Guid workspaceId, string domainId, CancellationToken cancellationToken)
+    public async Task<ProcessFlowDetail[]> ListFlowsAsync(Guid workspaceId, string domainId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return store.Read(reader =>
+        return await store.ReadAsync(workspaceId, async reader =>
         {
-            DesignerRules.RequireDomain(reader, workspaceId, domainId);
-            return reader.Flows(workspaceId, domainId).Select(DesignerViews.Map).ToArray();
-        }, cancellationToken);
+            await DesignerRules.RequireDomainAsync(reader, workspaceId, domainId, cancellationToken).ConfigureAwait(false);
+            ProcessFlow[] flows = await reader.FlowsAsync(workspaceId, domainId, cancellationToken).ConfigureAwait(false);
+            return flows.Select(DesignerViews.Map).ToArray();
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ProcessFlowResult ReadFlow(Guid workspaceId, string domainId, Guid flowId, CancellationToken cancellationToken)
+    public async Task<ProcessFlowResult> ReadFlowAsync(Guid workspaceId, string domainId, Guid flowId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return store.Read(reader =>
+        return await store.ReadAsync(workspaceId, async reader =>
         {
-            DesignerRules.RequireDomain(reader, workspaceId, domainId);
-            ProcessFlow flow = reader.FindFlow(workspaceId, domainId, flowId)
+            await DesignerRules.RequireDomainAsync(reader, workspaceId, domainId, cancellationToken).ConfigureAwait(false);
+            ProcessFlow flow = await reader.FindFlowAsync(workspaceId, domainId, flowId, cancellationToken).ConfigureAwait(false)
                 ?? throw new DesignerNotFoundException("The process flow is unavailable.");
-            return MapStructure(flow, reader.Steps(workspaceId, domainId, [flowId], includeRetired: true),
-                reader.ChildFlows(workspaceId, domainId, [flowId]));
-        }, cancellationToken);
+            ProcessStep[] steps = await reader.StepsAsync(workspaceId, domainId, [flowId], includeRetired: true, cancellationToken)
+                .ConfigureAwait(false);
+            return MapStructure(flow, steps, await reader.ChildFlowsAsync(workspaceId, domainId, [flowId], cancellationToken).ConfigureAwait(false));
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public ProcessFlowResult SaveFlow(SaveProcessFlow request, CancellationToken cancellationToken)
+    public async Task<ProcessFlowResult> SaveFlowAsync(SaveProcessFlow request, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
         DesignerRules.RequireId(request.Id, "Flow ID");
-        return DesignerRules.Validate(() => store.Write(writer => SaveStructure(writer, request), cancellationToken));
+        return await DesignerRules.ValidateAsync(() => store.WriteAsync(request.WorkspaceId,
+            writer => SaveStructureAsync(writer, request, cancellationToken), cancellationToken)).ConfigureAwait(false);
     }
 
-    private ProcessFlowResult SaveStructure(IDesignerProcessWriter writer, SaveProcessFlow request)
+    private async Task<ProcessFlowResult> SaveStructureAsync(IDesignerProcessWriter writer, SaveProcessFlow request,
+        CancellationToken cancellationToken)
     {
-        DesignerRules.RequireDomain(writer, request.WorkspaceId, request.DomainId);
+        await DesignerRules.RequireDomainAsync(writer, request.WorkspaceId, request.DomainId, cancellationToken).ConfigureAwait(false);
         Guid workspace = request.WorkspaceId;
         string domain = request.DomainId;
         DateTimeOffset now = clock.GetUtcNow();
@@ -155,19 +162,18 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
                 : new StepEdit(input.Id, input.Label, input.Description, input.Position, input.Retire ? now : null))],
             [.. (request.ChildPositions ?? []).Select(input => input is null ? null
                 : new ChildPosition(input.Id, input.Position, input.ExpectedVersion))]);
-        FlowRevision revision = edit.Apply(id => writer.FindFlow(workspace, domain, id), id => writer.UsesRoot(workspace, domain, id),
-            id => new(writer.Steps(workspace, domain, [id], includeRetired: id == request.Id), writer.ChildFlows(workspace, domain, [id])),
-            id => writer.FindStep(workspace, id));
+        FlowRevision revision = await new RetainedFlowFacts(writer, workspace, domain, request.Id).ApplyAsync(edit, cancellationToken)
+            .ConfigureAwait(false);
 
-        writer.Save(revision.Flow);
+        await writer.SaveAsync(revision.Flow, cancellationToken).ConfigureAwait(false);
         foreach (ProcessStep step in revision.EditedSteps)
         {
-            writer.Save(step);
+            await writer.SaveAsync(step, cancellationToken).ConfigureAwait(false);
         }
 
         foreach (ProcessFlow flow in revision.RelatedChanges)
         {
-            writer.Save(flow);
+            await writer.SaveAsync(flow, cancellationToken).ConfigureAwait(false);
         }
 
         return MapStructure(revision.Flow, revision.Contents.Steps, revision.Contents.Children);
@@ -180,11 +186,13 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
     /// <summary>
     /// Applies the catalogue invariants to a scenario using the retained section snapshot.
     /// </summary>
-    internal static void AdmitPlacement(IDesignerScenarioCatalogueReader reader, Scenario scenario, Scenario? previous)
+    internal static async Task AdmitPlacementAsync(IDesignerScenarioCatalogueReader reader, Scenario scenario, Scenario? previous,
+        CancellationToken cancellationToken)
     {
         if (scenario.Placement is { } placed)
         {
-            var section = new ScenarioSection(placed.Section, reader.ScenariosInSection(scenario.WorkspaceId, scenario.DomainId, placed.Section));
+            var section = new ScenarioSection(placed.Section, await reader.ScenariosInSectionAsync(scenario.WorkspaceId, scenario.DomainId,
+                placed.Section, cancellationToken).ConfigureAwait(false));
             section.Admit(scenario, previous);
         }
     }

@@ -11,32 +11,31 @@ public sealed class DesignerRequirements(IDesignerStore<IDesignerRequirementRead
     IWorkspaceCatalogQueryService catalog, TimeProvider clock) : IDesignerRequirements, IRequirementCatalogue
 {
     /// <inheritdoc />
-    public RequirementDetail[] ListRequirements(Guid workspaceId, CancellationToken cancellationToken)
+    public async Task<RequirementDetail[]> ListRequirementsAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return store.Read(reader => reader.Requirements(workspaceId).Select(DesignerViews.Map).ToArray(), cancellationToken);
+        return await store.ReadAsync(workspaceId, async reader =>
+            (await reader.RequirementsAsync(workspaceId, null, cancellationToken).ConfigureAwait(false)).Select(DesignerViews.Map).ToArray(),
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public Task<RequirementDetail> SaveRequirementAsync(Guid workspaceId, string id, string description, string? expectedVersion,
-        CancellationToken cancellationToken) =>
-        Task.FromResult(SaveRequirement(workspaceId, id, description, expectedVersion, cancellationToken));
-
-    private RequirementDetail SaveRequirement(Guid workspaceId, string id, string description, string? expectedVersion, CancellationToken cancellationToken)
+    public async Task<RequirementDetail> SaveRequirementAsync(Guid workspaceId, string id, string description, string? expectedVersion,
+        CancellationToken cancellationToken)
     {
         if (expectedVersion is not null)
         {
-            return EditRequirement(new(workspaceId, id, description, expectedVersion), cancellationToken);
+            return await EditRequirementAsync(new(workspaceId, id, description, expectedVersion), cancellationToken).ConfigureAwait(false);
         }
 
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        return DesignerRules.Validate(() => store.Write(writer =>
+        return await DesignerRules.ValidateAsync(() => store.WriteAsync(workspaceId, async writer =>
         {
             var requirement = new Requirement(id, description);
-            Requirement? retained = writer.Requirement(workspaceId, requirement.Id);
+            Requirement? retained = await writer.RequirementAsync(workspaceId, requirement.Id, cancellationToken).ConfigureAwait(false);
             if (retained is null)
             {
-                writer.Save(workspaceId, requirement);
+                await writer.SaveAsync(workspaceId, requirement, cancellationToken).ConfigureAwait(false);
             }
             else if (retained.Description != requirement.Description)
             {
@@ -44,23 +43,23 @@ public sealed class DesignerRequirements(IDesignerStore<IDesignerRequirementRead
             }
 
             return DesignerViews.Map(requirement);
-        }, cancellationToken));
+        }, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public StepRequirementLinkReceipt LinkRequirement(LinkStepRequirement request, CancellationToken cancellationToken)
+    public async Task<StepRequirementLinkReceipt> LinkRequirementAsync(LinkStepRequirement request, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
-        return DesignerRules.Validate(() => store.Write(writer =>
+        return await DesignerRules.ValidateAsync(() => store.WriteAsync(request.WorkspaceId, async writer =>
         {
-            ProcessStep step = DesignerRules.GetStep(writer, request.WorkspaceId, request.StepId);
+            ProcessStep step = await DesignerRules.GetStepAsync(writer, request.WorkspaceId, request.StepId, cancellationToken).ConfigureAwait(false);
             DesignerRules.RequireActive(step);
             string id = Requirement.NormalizeId(request.RequirementId);
-            Requirement? requirement = writer.Requirement(request.WorkspaceId, id);
+            Requirement? requirement = await writer.RequirementAsync(request.WorkspaceId, id, cancellationToken).ConfigureAwait(false);
             if (requirement is null)
             {
                 requirement = new(id, request.Description ?? "");
-                writer.Save(request.WorkspaceId, requirement);
+                await writer.SaveAsync(request.WorkspaceId, requirement, cancellationToken).ConfigureAwait(false);
             }
             else if (request.Description is not null && requirement.Description != new Requirement(id, request.Description).Description)
             {
@@ -68,38 +67,39 @@ public sealed class DesignerRequirements(IDesignerStore<IDesignerRequirementRead
             }
 
             var link = new StepRequirement(request.WorkspaceId, request.StepId, id, null);
-            writer.Save(link);
+            await writer.SaveAsync(link, cancellationToken).ConfigureAwait(false);
             return new StepRequirementLinkReceipt(link.StepId, DesignerViews.Map(requirement));
-        }, cancellationToken));
+        }, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public void UnlinkRequirement(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken)
+    public async Task UnlinkRequirementAsync(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         string id = DesignerRules.Validate(() => Requirement.NormalizeId(requirementId));
-        store.Write(writer =>
+        await store.WriteAsync(workspaceId, async writer =>
         {
-            if (writer.Link(workspaceId, stepId, id) is { UnlinkedAtUtc: null } link)
+            if (await writer.LinkAsync(workspaceId, stepId, id, cancellationToken).ConfigureAwait(false) is { UnlinkedAtUtc: null } link)
             {
-                writer.Save(link with { UnlinkedAtUtc = clock.GetUtcNow() });
+                await writer.SaveAsync(link with { UnlinkedAtUtc = clock.GetUtcNow() }, cancellationToken).ConfigureAwait(false);
             }
 
             return true;
-        }, cancellationToken);
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public RequirementDetail EditRequirement(EditRequirement request, CancellationToken cancellationToken)
+    public async Task<RequirementDetail> EditRequirementAsync(EditRequirement request, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
-        return DesignerRules.Validate(() => store.Write(writer =>
+        return await DesignerRules.ValidateAsync(() => store.WriteAsync(request.WorkspaceId, async writer =>
         {
             var changed = new Requirement(request.RequirementId, request.Description);
-            Requirement retained = DesignerRules.GetRequirement(writer, request.WorkspaceId, changed.Id);
+            Requirement retained = await DesignerRules.GetRequirementAsync(writer, request.WorkspaceId, changed.Id, cancellationToken)
+                .ConfigureAwait(false);
             DesignerRules.RequireWording(request.ExpectedVersion, retained.Description);
-            writer.Save(request.WorkspaceId, changed);
+            await writer.SaveAsync(request.WorkspaceId, changed, cancellationToken).ConfigureAwait(false);
             return DesignerViews.Map(changed);
-        }, cancellationToken));
+        }, cancellationToken)).ConfigureAwait(false);
     }
 }

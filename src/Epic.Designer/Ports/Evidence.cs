@@ -10,13 +10,13 @@ public interface IDesignerEvidenceReader : IDesignerSourceLookup, IDesignerRequi
     /// <summary>
     /// Reads one retained update and its code locations.
     /// </summary>
-    ImplementationUpdate? Update(Guid workspaceId, Guid id);
+    Task<ImplementationUpdate?> UpdateAsync(Guid workspaceId, Guid id, CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads a bounded page from one assessment sequence without loading its excerpts.
     /// </summary>
-    AssessmentRecord[] History(Guid workspaceId, Guid stepId, string requirementId, Guid sourceId, string refName,
-        int? beforeSequence, int count);
+    Task<AssessmentRecord[]> HistoryAsync(Guid workspaceId, Guid stepId, string requirementId, Guid sourceId, string refName,
+        int? beforeSequence, int count, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -25,7 +25,7 @@ public interface IDesignerEvidenceReader : IDesignerSourceLookup, IDesignerRequi
 public interface IDesignerEvidenceWriter : IDesignerEvidenceReader
 {
     /// <summary>
-    /// Appends an assessment, its baseline, and its locations.
+    /// Appends an assessment, its baseline, and its locations. It stages new records only and reads nothing.
     /// </summary>
     void Append(ImplementationUpdate value);
 }
