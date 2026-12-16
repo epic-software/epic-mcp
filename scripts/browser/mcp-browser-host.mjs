@@ -9,17 +9,20 @@ const bridge = new AppBridge(null, hostInfo, { serverTools: {}, serverResources:
   hostContext: { theme: dark.matches ? "dark" : "light", displayMode: "inline", availableDisplayModes: ["inline"] },
 })
 
-async function forward(path, params) {
+const reads = new Set(JSON.parse(decodeURIComponent(document.documentElement.dataset.reads)))
+
+async function forward(path, params, signal) {
   const response = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Epic-Bridge": token },
     body: JSON.stringify(params),
+    signal,
   })
   if (!response.ok) throw new Error("Epic could not complete this request.")
   return response.json()
 }
 
-bridge.oncalltool = (params) => forward("/tool", params)
+bridge.oncalltool = (params, extra) => forward("/tool", params, reads.has(params.name) ? extra.mcpReq.signal : undefined)
 bridge.onreadresource = (params) => forward("/resource", params)
 bridge.onopenlink = async ({ url }) => {
   const target = new URL(url)

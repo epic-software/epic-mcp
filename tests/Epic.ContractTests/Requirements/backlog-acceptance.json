@@ -22,7 +22,7 @@
     },
     "REQ-BLG01": {
       "suite": "contract",
-      "description": "The signed-in host owns its catalogue, wording, observations, scoped decisions and named baselines. Exact replay returns the same receipt. Stale edits and conflicting replays fail. Acceptance requires verified obligations and finished blockers. Changed wording invalidates dependent evidence and approvals. A large review pages the editing summary, shared wording, saved baselines and current scope under one snapshot. Each page fits the MCP transport, including when a single record spans pages. A changed snapshot requires a restart. A complete review keeps its edit version."
+      "description": "The full connector read shares one 100-second deadline across every page. The signed-in host owns its catalogue, wording, observations, scoped decisions and named baselines. Exact replay returns the same receipt. Stale edits and conflicting replays fail. Acceptance requires verified obligations and finished blockers. Changed wording invalidates dependent evidence and approvals. A large review pages the editing summary, shared wording, saved baselines and current scope under one snapshot. Each page fits the MCP transport, including when a single record spans pages. A changed snapshot requires a restart. A complete review keeps its edit version."
     },
     "REQ-BLG02": {
       "suite": "contract",
@@ -54,7 +54,7 @@
     },
     "backlog-gateway": {
       "suite": "web",
-      "description": "The app requests connected storage for every planning call and rejects local replies. The gateway checks workspace, backlog on reads, changes and decisions, operation and the original requirement ID. It confirms an uncertain wording edit by reading the same workspace before offering another write. A changed version prevents a stale retry. The gateway joins all records and fragments of the same review, including UTF-8 split across messages. It stops on cancellation and rejects missing, repeated, inconsistent or out-of-order pages."
+      "description": "The app requests connected storage for every planning call and rejects local replies. The gateway checks workspace, backlog on reads, changes and decisions, operation and the original requirement ID. It confirms an uncertain wording edit by reading the same workspace before offering another write. A changed version prevents a stale retry. The gateway joins all records and fragments of the same review, including UTF-8 split across messages. The launcher forwards cancellation for read-only tools without interrupting writes. The app uses a single 100-second deadline for all pages and a fresh deadline for a reconciliation read. It stops on cancellation and rejects missing, repeated, inconsistent or out-of-order pages."
     },
     "backlog-wire": {
       "suite": "contract",

@@ -106,7 +106,11 @@ requirement("backlog-gateway", "a complete review joins versioned wording pages 
     { ...empty, currentScope: [currentScope[0]], page: { ...page, offset: 3, next: null } },
   ]
   let index = 0
-  const gateway = backlogGateway({ async callServerTool({ name, arguments: args }) {
+  let lifetime: AbortSignal | undefined
+  const gateway = backlogGateway({ async callServerTool({ name, arguments: args }, options) {
+    assert.ok(options?.signal)
+    lifetime ??= options.signal
+    assert.equal(options.signal, lifetime)
     assert.equal(name, "backlog_read")
     assert.equal(args?.cursor, pages[index - 1]?.page.next)
     return { content: [], structuredContent: { ...response, data: pages[index++] } }

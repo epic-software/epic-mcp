@@ -9,9 +9,9 @@ type BrowserTransport = { stderr: { pipe(destination: NodeJS.WritableStream): un
 type BrowserClient<T> = {
   connect(transport: T): Promise<void>
   close(): Promise<void>
-  listTools(): Promise<{ tools: { name: string; _meta?: Record<string, unknown> }[] }>
+  listTools(): Promise<{ tools: { name: string; annotations?: { readOnlyHint?: boolean }; _meta?: Record<string, unknown> }[] }>
   readResource(request: { uri: string }): Promise<{ contents: { uri: string; mimeType?: string; text?: unknown }[] }>
-  callTool(request: LaunchTool): Promise<unknown>
+  callTool(request: LaunchTool, options?: { signal: AbortSignal }): Promise<unknown>
 }
 type LaunchOptions<T extends BrowserTransport> = {
   publishedHost: string | undefined
@@ -60,8 +60,8 @@ export async function startMcpApp<T extends BrowserTransport>({ publishedHost, t
   // that refuse opaque-origin frames (such as the Claude desktop app's browser pane) still render.
   // Chromium warns that allow-scripts with allow-same-origin can escape the sandbox; that applies to a
   // same-origin frame, which this is not. The sandbox still blocks popups, modals and top navigation.
-  function hostPage(viewUrl: string) {
-    return `<!doctype html><html lang="en" data-bridge-token="${token}" data-view-url="${viewUrl}">
+  function hostPage(viewUrl: string, reads: Set<string>) {
+    return `<!doctype html><html lang="en" data-bridge-token="${token}" data-view-url="${viewUrl}" data-reads="${encodeURIComponent(JSON.stringify([...reads]))}">
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${title}</title>
   <style>body{margin:0} iframe{display:block;width:100%;height:100dvh;border:0}
@@ -127,6 +127,9 @@ export async function startMcpApp<T extends BrowserTransport>({ publishedHost, t
       const ui = record(tool._meta?.ui)
       return Array.isArray(ui?.visibility) && ui.visibility.includes("app") && (!ui.resourceUri || ui.resourceUri === uri)
     }).map(tool => tool.name))
+    // A disconnected view cannot tell whether a write committed. Only advertised reads follow its lifetime.
+    const reads = new Set(tools.filter(tool => allowedTools.has(tool.name) && tool.annotations?.readOnlyHint === true)
+      .map(tool => tool.name))
     const { contents } = await client.readResource({ uri })
     const html = contents.find(item => item.uri === uri && item.mimeType === mimeType && typeof item.text === "string")?.text
     if (typeof html !== "string") throw new Error("Epic did not return HTML for " + title + ".")
@@ -170,7 +173,7 @@ export async function startMcpApp<T extends BrowserTransport>({ publishedHost, t
               return send(response, "text/plain; charset=utf-8", "Open the link this launcher printed. Its key changes on every launch.")
             }
             response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src " + origin(viewServer) + "; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
-            return send(response, "text/html; charset=utf-8", hostPage(origin(viewServer) + "/view"))
+            return send(response, "text/html; charset=utf-8", hostPage(origin(viewServer) + "/view", reads))
           }
           if (request.url === "/host.js") return send(response, "text/javascript; charset=utf-8", script)
           return response.writeHead(404).end()
@@ -185,13 +188,24 @@ export async function startMcpApp<T extends BrowserTransport>({ publishedHost, t
         let result
         if (request.url === "/launch") result = await client.callTool({ name: launcher.name, arguments: launcher.arguments ?? {} })
         else if (request.url === "/tool" && typeof params?.name === "string" && allowedTools.has(params.name)) {
-          result = await client.callTool({ name: params.name, arguments: record(params.arguments) ?? {} })
+          const call = { name: params.name, arguments: record(params.arguments) ?? {} }
+          if (reads.has(call.name)) {
+            const stop = new AbortController()
+            const closed = () => { if (!response.writableFinished) stop.abort() }
+            response.once("close", closed)
+            try {
+              if (response.destroyed) return
+              result = await client.callTool(call, { signal: stop.signal })
+            } finally {
+              response.off("close", closed)
+            }
+          } else result = await client.callTool(call)
         } else if (request.url === "/resource" && typeof params?.uri === "string" && resourceUris.includes(params.uri)) {
           result = await client.readResource({ uri: params.uri })
         } else return response.writeHead(404).end()
-        return send(response, "application/json; charset=utf-8", JSON.stringify(result))
+        if (!response.destroyed) return send(response, "application/json; charset=utf-8", JSON.stringify(result))
       } catch {
-        response.writeHead(502).end()
+        if (!response.destroyed) response.writeHead(502).end()
       }
     })
     await listen(server, hostPort)

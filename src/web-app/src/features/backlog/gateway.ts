@@ -145,9 +145,12 @@ export function backlogGateway(bridge: ToolBridge) {
     if (result.storage !== backlogStorage) throw new PayloadMismatch("Backlog returned a different storage.")
     return result
   }
-  async function read(workspaceId: string, signal?: AbortSignal, backlogId = workspaceId) {
+  async function read(workspaceId: string, caller?: AbortSignal, backlogId = workspaceId) {
+    // All pages share one deadline, including an independent reread after an uncertain wording edit.
+    const deadline = AbortSignal.timeout(100_000)
+    const signal = caller ? AbortSignal.any([caller, deadline]) : deadline
     async function readPage(cursor?: string) {
-      signal?.throwIfAborted()
+      signal.throwIfAborted()
       const args = cursor ? { workspaceId, backlogId, cursor } : { workspaceId, backlogId }
       const { data } = await call("backlog_read", args, signal)
       if (data.workspaceId !== workspaceId || !data.version) throw new PayloadMismatch("Backlog returned a different workspace or no version.")
@@ -155,6 +158,7 @@ export function backlogGateway(bridge: ToolBridge) {
       return data
     }
     const result = await completeReview(await readPage(), readPage)
+    signal.throwIfAborted()
     const { backlogs } = result
     if (!backlogs.some(b => b.id === backlogId) ||
       backlogs.some(b => !b.id || !b.name.trim()) || new Set(backlogs.map(b => b.id)).size !== backlogs.length) {

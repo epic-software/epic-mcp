@@ -54,7 +54,27 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
     /// <inheritdoc />
     public async Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null)
     {
+        // A slow peer cannot renew the full read budget by returning another continuation.
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lifetime.CancelAfter(TimeSpan.FromSeconds(100));
+        try
+        {
+            return await CompleteAsync(workspaceId, backlogId, lifetime.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+        catch (OperationCanceledException error) when (lifetime.IsCancellationRequested)
+        {
+            throw new BacklogStorageException("The connected review took too long. Read the backlog again.", false, error);
+        }
+    }
+
+    private async Task<BacklogView> CompleteAsync(Guid workspaceId, Guid? backlogId, CancellationToken cancellationToken)
+    {
         BacklogView view = await ReadPageAsync(workspaceId, cancellationToken, backlogId).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if (view.Page is null)
         {
             return view;
@@ -66,9 +86,11 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
         {
             cancellationToken.ThrowIfCancellationRequested();
             view = await ReadPageAsync(workspaceId, cancellationToken, backlogId, cursor).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             pages.Add(view);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         return pages.Complete();
     }
 

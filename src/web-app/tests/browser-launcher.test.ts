@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { once } from "node:events"
 import { mkdtemp, rm, rmdir, unlink, writeFile } from "node:fs/promises"
 import { request, type IncomingHttpHeaders } from "node:http"
 import { tmpdir } from "node:os"
@@ -34,9 +35,11 @@ async function fakeRolldown() {
   return { async generate() { return { output: [{ type: "chunk", code: "" }] } }, async close() {} }
 }
 
-function send(url: string, options: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+function send(url: string, options: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal } = {}) {
   return new Promise<{ status: number; headers: IncomingHttpHeaders; body: string }>((resolve, reject) => {
-    const outgoing = request(url, { method: options.method ?? "GET", headers: options.headers, agent: false, signal: AbortSignal.timeout(5_000) }, response => {
+    const outgoing = request(url, {
+      method: options.method ?? "GET", headers: options.headers, agent: false, signal: options.signal ?? AbortSignal.timeout(5_000),
+    }, response => {
       let body = ""
       response.setEncoding("utf8")
       response.on("data", chunk => { body += chunk })
@@ -163,6 +166,69 @@ test("the browser launcher gives its bridge token only to the keyed link it prin
     await launch.stop()
   }
 })
+
+for (const name of ["backlog_read", "backlog_change"]) {
+  const effect = name === "backlog_read" ? "cancels the read" : "preserves the write"
+  test(`disconnecting during ${name} ${effect} and leaves the launcher usable`, { timeout: 10_000 }, async () => {
+    let dispatch!: (signal?: AbortSignal) => void
+    const dispatched = new Promise<AbortSignal | undefined>(resolve => { dispatch = resolve })
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    class HeldClient extends FakeClient {
+      async listTools() {
+        const { tools } = await super.listTools()
+        return { tools: [...tools, ...["backlog_read", "backlog_change"].map(tool => ({
+          name: tool, annotations: { readOnlyHint: tool === "backlog_read" }, _meta: { ui: { visibility: ["app"] } },
+        }))] }
+      }
+      async callTool(call: Parameters<FakeClient["callTool"]>[0], options?: { signal?: AbortSignal }) {
+        if (call.arguments?.workspaceId === "first") {
+          dispatch(options?.signal)
+          await held
+        }
+        options?.signal?.throwIfAborted()
+        return super.callTool(call)
+      }
+    }
+
+    const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Backlog", modules: "backlog", launcher: { name: "app_open" },
+      Client: HeldClient, StdioClientTransport: FakeTransport, rolldown: fakeRolldown, bridgeEntry: import.meta.url })
+    const controller = new AbortController()
+    try {
+      const origin = new URL(launch.url).origin
+      const { body } = await send(launch.url)
+      const reads = /data-reads="([^"]+)"/.exec(body)?.[1]
+      assert.ok(reads)
+      assert.deepEqual(JSON.parse(decodeURIComponent(reads)), ["backlog_read"])
+      const token = /data-bridge-token="([^"]+)"/.exec(body)?.[1]
+      assert.ok(token)
+      const headers = { Origin: origin, "Content-Type": "application/json", "X-Epic-Bridge": token }
+      const toolUrl = `${origin}/tool`
+      const pending = send(toolUrl, { method: "POST", headers, signal: controller.signal,
+        body: JSON.stringify({ name, arguments: { workspaceId: "first" } }) })
+
+      // Close the browser request only once the MCP call has started, while its answer is still pending.
+      const signal = await Promise.race([dispatched, pending.then(() => assert.fail("Expected a held tool call"))])
+      const cancelled = name === "backlog_read" && signal && once(signal, "abort", { signal: AbortSignal.timeout(5_000) })
+      controller.abort()
+      await assert.rejects(pending, { name: "AbortError" })
+      if (name === "backlog_read") {
+        assert.ok(cancelled, "The launcher must pass a cancellation signal to the read")
+        await cancelled
+      } else {
+        assert.equal(signal, undefined, "A disconnected browser cannot cancel an in-flight write")
+      }
+
+      const next = await send(toolUrl, { method: "POST", headers,
+        body: JSON.stringify({ name: "backlog_read", arguments: { workspaceId: "second" } }) })
+      assert.equal(next.status, 200)
+      assert.equal(JSON.parse(next.body).structuredContent.arguments.workspaceId, "second")
+    } finally {
+      release()
+      await launch.stop()
+    }
+  })
+}
 
 for (const module of ["workspace", "index"]) {
     test("the browser launcher opens " + module + " through epic_open", async () => {
