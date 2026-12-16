@@ -16,9 +16,9 @@ public sealed record Revision(BacklogItem? Item = null, Milestone? Milestone = n
     string? BacklogName = null, bool CreatesBacklog = false);
 
 /// <summary>
-/// Names and the selected history belong to the same workspace snapshot.
+/// Names, selected history and wording must describe the same workspace snapshot.
 /// </summary>
-public sealed record PlanSnapshot(Plan Plan, BacklogChoice[] Backlogs);
+public sealed record PlanSnapshot(Plan Plan, BacklogChoice[] Backlogs, PlanningCatalogue Catalogue);
 
 /// <summary>
 /// Keeps the original operation and attribution for reconciliation after a lost response.
@@ -33,55 +33,56 @@ public interface IPlanStore
     /// <summary>
     /// Reads the latest plan for the requested workspace only.
     /// </summary>
-    PlanSnapshot Read(Guid workspaceId, Guid backlogId, CancellationToken cancellationToken);
+    Task<PlanSnapshot> ReadAsync(Guid workspaceId, Guid backlogId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Commits the accepted revision and its operation receipt together.
     /// </summary>
-    PlanReceipt Append(WriteIdentity identity, Func<PlanSnapshot, Revision> admit, CancellationToken cancellationToken);
+    Task<PlanReceipt> AppendAsync(WriteIdentity identity, ScenarioLink? scenario, Func<PlanSnapshot, Revision> admit, CancellationToken cancellationToken);
 }
 
 /// <summary>
 /// Runs on the installation that owns the plan. A platform host supplies caller-scoped workspace and catalogue ports.
 /// </summary>
-public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryService workspaces, IRequirementCatalogue requirements,
-    TimeProvider clock, Func<string> currentActor, IDesignerDefinitions? definitions = null, IDesignerProcesses? processes = null,
-    string installation = "connected") : IBacklogOperations
+public sealed class BacklogService(IPlanStore store, IWorkspaceDirectory workspaces, IRequirementCatalogue requirements,
+    TimeProvider clock, Func<string> currentActor, string installation = "connected") : IBacklogOperations
 {
     /// <inheritdoc />
-    public Task<BacklogCatalog> CatalogAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(new BacklogCatalog([.. workspaces.ListWorkspaces(cancellationToken: cancellationToken)
-            .Select(w => new BacklogWorkspace(w.Id, w.Code, w.Name))]));
-
-    /// <inheritdoc />
-    public Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null)
+    public async Task<BacklogCatalog> CatalogAsync(CancellationToken cancellationToken)
     {
-        RequireWorkspace(workspaceId, cancellationToken);
-        Guid selected = backlogId ?? workspaceId;
-        (Plan plan, BacklogChoice[] backlogs) = store.Read(workspaceId, selected, cancellationToken);
-        RequirementDetail[] list = requirements.ListRequirements(workspaceId, cancellationToken);
-        var assessment = new Assessment(plan, Wording(list), clock.GetUtcNow());
-        ScenarioChoice[] choices = definitions is null || processes is null ? [] :
-            [.. definitions.ListDomains(workspaceId, cancellationToken).SelectMany(domain =>
-                processes.ListScenarioChoices(workspaceId, domain.Id, cancellationToken)
-                    .Select(s => new ScenarioChoice(domain.Id, domain.Name, s.Id, s.Title)))];
-        return Task.FromResult(new BacklogView(workspaceId, Version(workspaceId, selected, plan, list), plan, list, choices,
-            assessment.Progress(), assessment.Evaluate(),
-            [.. plan.Milestones.Select(m => assessment.Capture(m.Id, "Current scope", currentActor()))], selected, backlogs));
+        IReadOnlyList<WorkspaceSummary> visible = await workspaces.ListAsync(null, cancellationToken).ConfigureAwait(false);
+        return new([.. visible.Select(w => new BacklogWorkspace(w.Id, w.Code, w.Name))]);
     }
 
     /// <inheritdoc />
-    public Task<RequirementReceipt> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken)
+    public async Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null)
     {
-        RequireWorkspace(workspaceId, cancellationToken);
+        await RequireWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
+        Guid selected = backlogId ?? workspaceId;
+        (Plan plan, BacklogChoice[] backlogs, PlanningCatalogue inputs) =
+            await store.ReadAsync(workspaceId, selected, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        RequirementDetail[] list = inputs.Requirements;
+        var assessment = new Assessment(plan, Wording(list), clock.GetUtcNow());
+        ScenarioChoice[] choices = inputs.Domains is null ? [] :
+            [.. inputs.Domains.SelectMany(domain => domain.Scenarios.Select(s => new ScenarioChoice(domain.Id, domain.Name, s.Id, s.Title)))];
+        return new(workspaceId, Version(workspaceId, selected, plan, list), plan, list, choices,
+            assessment.Progress(), assessment.Evaluate(),
+            [.. plan.Milestones.Select(m => assessment.Capture(m.Id, "Current scope", currentActor()))], selected, backlogs);
+    }
+
+    /// <inheritdoc />
+    public async Task<RequirementReceipt> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken)
+    {
+        await RequireWorkspaceAsync(workspaceId, cancellationToken).ConfigureAwait(false);
         if (requirement.OperationId == Guid.Empty)
         {
             throw new PlanningException("Supply an operation ID for the requirement save.");
         }
 
-        RequirementDetail saved = requirements.SaveRequirement(workspaceId, requirement.Id, requirement.Description,
-            requirement.ExpectedVersion, cancellationToken);
-        return Task.FromResult(new RequirementReceipt(workspaceId, requirement.OperationId, requirement.Id, saved));
+        RequirementDetail saved = await requirements.SaveRequirementAsync(workspaceId, requirement.Id, requirement.Description,
+            requirement.ExpectedVersion, cancellationToken).ConfigureAwait(false);
+        return new(workspaceId, requirement.OperationId, requirement.Id, saved);
     }
 
     /// <inheritdoc />
@@ -94,7 +95,7 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
             throw new PlanningException("Submit exactly one item, milestone, gate, test, scenario link, observation, baseline, backlog creation or rename.");
         }
 
-        return Append(workspaceId, change.BacklogId ?? workspaceId, change.OperationId, change.ExpectedVersion, change, (snapshot, catalogue, write) =>
+        return AppendAsync(workspaceId, change.BacklogId ?? workspaceId, change.OperationId, change.ExpectedVersion, change, (snapshot, catalogue, write) =>
         {
             if ((change.CreateBacklog ?? change.RenameBacklog) is { } name)
             {
@@ -113,8 +114,9 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
             {
                 string domainId = Planning.Id(scenario.DomainId);
                 string scenarioId = Planning.Id(scenario.ScenarioId);
-                if (!catalogue.ContainsKey(Planning.Id(scenario.RequirementId)) || processes is null ||
-                    scenario.Linked && !processes.ListScenarioChoices(workspaceId, domainId, cancellationToken).Any(s => s.Id == scenarioId) ||
+                if (!catalogue.ContainsKey(Planning.Id(scenario.RequirementId)) || snapshot.Catalogue.Domains is not { } domains ||
+                    scenario.Linked && !(domains.FirstOrDefault(domain => domain.Id == domainId)
+                        ?? throw new DesignerNotFoundException("The domain is unavailable.")).Scenarios.Any(s => s.Id == scenarioId) ||
                     !scenario.Linked && !plan.Scenarios.Contains(scenario with { Linked = true }))
                 {
                     throw new PlanningException("Select an available scenario and a requirement of this workspace.");
@@ -139,14 +141,14 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
 
     /// <inheritdoc />
     public Task<PlanReceipt> DecideAsync(Guid workspaceId, ReviewDecision decision, CancellationToken cancellationToken) =>
-        Append(workspaceId, decision.BacklogId ?? workspaceId, decision.OperationId, decision.ExpectedVersion, decision, (snapshot, catalogue, write) =>
+        AppendAsync(workspaceId, decision.BacklogId ?? workspaceId, decision.OperationId, decision.ExpectedVersion, decision, (snapshot, catalogue, write) =>
             new(Decision: new Assessment(snapshot.Plan, catalogue, write.RecordedAt).Decide(decision.MilestoneId, decision.GateId,
                 decision.Outcome, decision.Reason, decision.ExpectedScope, write.Actor)), cancellationToken);
 
-    private Task<PlanReceipt> Append<T>(Guid workspaceId, Guid backlogId, Guid operationId, string expected, T request,
+    private async Task<PlanReceipt> AppendAsync<T>(Guid workspaceId, Guid backlogId, Guid operationId, string expected, T request,
         Func<PlanSnapshot, IReadOnlyDictionary<string, string>, WriteIdentity, Revision> admit, CancellationToken token)
     {
-        RequireWorkspace(workspaceId, token);
+        await RequireWorkspaceAsync(workspaceId, token).ConfigureAwait(false);
         if (operationId == Guid.Empty || string.IsNullOrWhiteSpace(expected))
         {
             throw new PlanningException("Supply an operation ID and the version returned by the latest read.");
@@ -154,21 +156,21 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
 
         string fingerprint = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, JsonSerializerOptions.Web)));
         var write = new WriteIdentity(workspaceId, operationId, fingerprint, Planning.Text(currentActor(), "Actor", 500), clock.GetUtcNow(), backlogId);
-        return Task.FromResult(store.Append(write, snapshot =>
+        return await store.AppendAsync(write, (request as PlanChange)?.Scenario, snapshot =>
         {
-            RequirementDetail[] list = requirements.ListRequirements(workspaceId, token);
+            RequirementDetail[] list = snapshot.Catalogue.Requirements;
             if (expected != Version(workspaceId, backlogId, snapshot.Plan, list))
             {
                 throw new BacklogConflictException("The plan or requirement wording changed. Refresh and review the current version.");
             }
 
             return admit(snapshot, Wording(list), write);
-        }, token));
+        }, token).ConfigureAwait(false);
     }
 
-    private void RequireWorkspace(Guid id, CancellationToken token)
+    private async Task RequireWorkspaceAsync(Guid id, CancellationToken token)
     {
-        if (id == Guid.Empty || workspaces.FindWorkspace(id, token) is null)
+        if (id == Guid.Empty || await workspaces.FindAsync(id, token).ConfigureAwait(false) is null)
         {
             throw new BacklogNotFoundException();
         }

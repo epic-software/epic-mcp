@@ -37,6 +37,9 @@ public static class DesignerPersistence
     {
         services.AddDbContextFactory<DesignerDbContext>(options => EpicDatabase.Configure(options, path));
         services.AddSingleton<DesignerUnitOfWork>();
+        services.AddSingleton<SqliteSnapshotReader<PlanningQuery, PlanningCatalogue>>(provider =>
+            new DesignerPlanningReader(provider.GetRequiredService<IDbContextFactory<DesignerDbContext>>(),
+                provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IDesignerProcesses))).Read);
         services.AddSingleton<VerifyRequirementCatalogue>(provider => async cancellationToken =>
         {
             IDbContextFactory<DesignerDbContext> factory = provider.GetRequiredService<IDbContextFactory<DesignerDbContext>>();

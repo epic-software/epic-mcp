@@ -9,7 +9,7 @@ namespace Epic.Backlog;
 /// <summary>
 /// Pages the editing summary, the ordered requirement catalogue and baseline details independently of the write model.
 /// </summary>
-internal static class BacklogPages
+public static class BacklogPages
 {
     // MCP sends both structured JSON and a quoted text copy over a 10 MiB line. Allow for escaping in that second copy.
     private const int PageBytes = 1024 * 1024;
@@ -18,7 +18,7 @@ internal static class BacklogPages
     /// <summary>
     /// Projects whole records in order, splitting only a single record that exceeds the page budget.
     /// </summary>
-    internal static BacklogView Project(BacklogView view, string? cursor, CancellationToken token)
+    public static BacklogView Project(BacklogView view, string? cursor, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         BacklogView summary = view with { Requirements = [], Plan = view.Plan with { Baselines = [] }, CurrentScope = [] };

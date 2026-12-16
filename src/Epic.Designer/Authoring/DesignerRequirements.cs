@@ -18,7 +18,11 @@ public sealed class DesignerRequirements(IDesignerStore<IDesignerRequirementRead
     }
 
     /// <inheritdoc />
-    public RequirementDetail SaveRequirement(Guid workspaceId, string id, string description, string? expectedVersion, CancellationToken cancellationToken)
+    public Task<RequirementDetail> SaveRequirementAsync(Guid workspaceId, string id, string description, string? expectedVersion,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(SaveRequirement(workspaceId, id, description, expectedVersion, cancellationToken));
+
+    private RequirementDetail SaveRequirement(Guid workspaceId, string id, string description, string? expectedVersion, CancellationToken cancellationToken)
     {
         if (expectedVersion is not null)
         {

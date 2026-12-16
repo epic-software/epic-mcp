@@ -97,9 +97,9 @@ public sealed class BacklogModule(IBacklogInstallation installation) : IMcpModul
         services.AddHostActor();
         services.TryAddSingleton(TimeProvider.System);
         services.AddKeyedSingleton<IBacklogOperations>(BacklogStorage.Local, (provider, _) =>
-            new BacklogService(provider.GetRequiredService<IPlanStore>(), provider.GetRequiredService<IWorkspaceCatalogQueryService>(),
+            new BacklogService(provider.GetRequiredService<IPlanStore>(), provider.GetRequiredService<IWorkspaceDirectory>(),
                 provider.GetRequiredService<IRequirementCatalogue>(), provider.GetRequiredService<TimeProvider>(),
-                () => provider.GetRequiredService<IHostActor>().Name, provider.GetService<IDesignerDefinitions>(), provider.GetService<IDesignerProcesses>(), "local"));
+                () => provider.GetRequiredService<IHostActor>().Name, "local"));
     }
 
     /// <inheritdoc />

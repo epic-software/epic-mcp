@@ -26,9 +26,9 @@ public static class BacklogEndpoints
         ArgumentNullException.ThrowIfNull(subject);
         services.TryAddSingleton(TimeProvider.System);
         return services.AddScoped<IBacklogOperations>(provider =>
-            new BacklogService(provider.GetRequiredService<IPlanStore>(), provider.GetRequiredService<IWorkspaceCatalogQueryService>(),
+            new BacklogService(provider.GetRequiredService<IPlanStore>(), provider.GetRequiredService<IWorkspaceDirectory>(),
                 provider.GetRequiredService<IRequirementCatalogue>(), provider.GetRequiredService<TimeProvider>(),
-                () => subject(provider), provider.GetService<IDesignerDefinitions>(), provider.GetService<IDesignerProcesses>()));
+                () => subject(provider)));
     }
 
     /// <summary>

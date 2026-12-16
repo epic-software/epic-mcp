@@ -1,3 +1,6 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Epic.Backlog;
@@ -19,6 +22,7 @@ using Epic.Workspace.Data.Sql;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +43,93 @@ public sealed class ConnectedBacklogTests : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _directory.Dispose();
+
+    /// <summary>
+    /// The plan commits first, so the old plan and the new wording never exist together.
+    /// </summary>
+    [Test]
+    [Timeout(60_000)]
+    [EpicRequirement("REQ-BLG01")]
+    public async Task ReadDuringPlanAndWordingEdits_KeepsOneSnapshot(CancellationToken cancellationToken)
+    {
+        await Prepare(Local, cancellationToken);
+        await using WebApplication host = Server(Local, designer: true);
+        using IServiceScope readerScope = host.Services.CreateScope();
+        using IServiceScope writerScope = host.Services.CreateScope();
+        IBacklogOperations reader = readerScope.ServiceProvider.GetRequiredService<IBacklogOperations>();
+        IBacklogOperations writer = writerScope.ServiceProvider.GetRequiredService<IBacklogOperations>();
+        IDesignerDefinitions definitions = host.Services.GetRequiredService<IDesignerDefinitions>();
+        IDesignerProcesses processes = host.Services.GetRequiredService<IDesignerProcesses>();
+        string domain = definitions.SaveDomain(Workspace, null, new("Orders", "Track customer orders.", null, null, null, "Draft"), cancellationToken).Id;
+        _ = await writer.RequirementAsync(Workspace, new(Guid.NewGuid(), "R1", "Before"), cancellationToken);
+        BacklogView before = await reader.ReadAsync(Workspace, cancellationToken);
+
+        var historyRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        var limit = TimeSpan.FromSeconds(15);
+        var commands = new ConcurrentQueue<PlanningCommand>();
+        using var trace = new PlanningTrace(Local, command =>
+        {
+            string sql = command.CommandText;
+            bool plan = sql.Contains("\"BacklogRevisions\"", StringComparison.Ordinal);
+            bool wording = sql.Contains("FROM \"DesignerRequirements\"", StringComparison.Ordinal);
+            if (plan || wording)
+            {
+                commands.Enqueue(new(wording, command.Connection!, command.Transaction));
+            }
+
+            // The picker reads names first. Pause once the history query has pinned the reader's WAL snapshot.
+            if (plan && sql.Contains("\"Payload\"", StringComparison.Ordinal) && historyRead.TrySetResult()
+                && !resume.Wait(limit, cancellationToken))
+            {
+                throw new TimeoutException("The writer did not finish both edits while the reader held its snapshot.");
+            }
+        });
+
+        Task<BacklogView> pending = Task.Run(() => reader.ReadAsync(Workspace, cancellationToken), cancellationToken);
+        PlanningCommand[] admission;
+        BacklogView during;
+        try
+        {
+            await historyRead.Task.WaitAsync(limit, cancellationToken);
+            int start = commands.Count;
+            _ = await writer.SaveAsync(Workspace, new(Guid.NewGuid(), before.Version, Milestone: new("m1", "Pilot")), cancellationToken);
+            admission = [.. commands.Skip(start)];
+            _ = await writer.RequirementAsync(Workspace, new(Guid.NewGuid(), "R1", "After",
+                before.Requirements.Single().DescriptionVersion), cancellationToken);
+            _ = processes.SaveScenario(new(Workspace, domain, "new-order", "New order",
+                new("Acquire an order", new(["Customer exists"], []), new("Sales", "Customer requests a quote",
+                    ["Customer reference"], ["Read an incoming order"]), ["Order placed"], [], [], "Acquisition")), cancellationToken);
+        }
+        finally
+        {
+            resume.Set();
+            during = await pending.WaitAsync(limit, cancellationToken);
+        }
+
+        await Assert.That(during.Plan.Revision).IsEqualTo(before.Plan.Revision);
+        await Assert.That(during.Requirements.Single()).IsEqualTo(before.Requirements.Single());
+        await Assert.That(during.Version).IsEqualTo(before.Version);
+        await Assert.That(during.Scenarios).IsEmpty();
+        PlanningCommand history = commands.First();
+        PlanningCommand catalogue = commands.Last();
+        await Assert.That(history.Wording).IsFalse();
+        await Assert.That(catalogue.Wording).IsTrue();
+        await Assert.That(history.Transaction).IsNotNull();
+        await Assert.That(catalogue.Transaction).IsSameReferenceAs(history.Transaction!);
+
+        // A new operation must check the receipt, plan and wording inside its own writer transaction.
+        await Assert.That(admission.Any(c => !c.Wording)).IsTrue();
+        await Assert.That(admission.Any(c => c.Wording)).IsTrue();
+        await Assert.That(admission[0].Connection).IsNotSameReferenceAs(history.Connection);
+        await Assert.That(admission[0].Transaction).IsNotNull();
+        await Assert.That(admission.All(c => ReferenceEquals(c.Transaction, admission[0].Transaction))).IsTrue();
+
+        BacklogView after = await reader.ReadAsync(Workspace, cancellationToken);
+        await Assert.That(after.Plan.Revision).IsEqualTo(before.Plan.Revision + 1);
+        await Assert.That(after.Requirements.Single().Description).IsEqualTo("After");
+        await Assert.That(after.Scenarios.Single().ScenarioId).IsEqualTo("new-order");
+    }
 
     /// <summary>
     /// The browser transport has to carry both the structured result and its escaped text representation.
@@ -501,6 +592,7 @@ public sealed class ConnectedBacklogTests : IDisposable
             ConnectedIndex.Register(services, transport, new FixedHostTokens(ConnectedIndex.Token));
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(allowed));
             services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(Local));
+            services.AddSingleton<IWorkspaceDirectory>(new SqliteWorkspaceCatalogQueryService(Local));
             module.ConfigureServices(services);
         }, name, args, token);
     }
@@ -509,14 +601,22 @@ public sealed class ConnectedBacklogTests : IDisposable
         result.StructuredContent is { } json ? json.GetProperty("data").Deserialize<T>(ModuleContract.Json)!
             : throw new InvalidOperationException(ConnectedIndexServer.MessageOf(result));
 
-    private static WebApplication Server(string path)
+    private static WebApplication Server(string path, bool designer = false)
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(path));
+        builder.Services.AddSingleton<IWorkspaceDirectory>(new SqliteWorkspaceCatalogQueryService(path));
         builder.Services.AddSingleton(TimeProvider.System);
-        DesignerModule.AddCatalogue(builder.Services, path);
+        if (designer)
+        {
+            new DesignerModule(path).ConfigureServices(builder.Services);
+        }
+        else
+        {
+            DesignerModule.AddCatalogue(builder.Services, path);
+        }
         builder.Services.AddBacklogPersistence(path);
         builder.Services.AddBacklogApi(_ => "reviewer");
         builder.Services.AddAuthorization(options =>
@@ -531,6 +631,61 @@ public sealed class ConnectedBacklogTests : IDisposable
         app.UseAuthorization();
         app.MapBacklogApi();
         return app;
+    }
+
+    private sealed record PlanningCommand(bool Wording, DbConnection Connection, DbTransaction? Transaction);
+
+    private sealed class PlanningTrace : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private readonly string _path;
+        private readonly Action<DbCommand> _observe;
+        private readonly IDisposable _subscription;
+        private readonly List<IDisposable> _listeners = [];
+
+        /// <summary>
+        /// EF publishes diagnostics process-wide. Only observe commands against this test database.
+        /// </summary>
+        internal PlanningTrace(string path, Action<DbCommand> observe)
+        {
+            _path = path;
+            _observe = observe;
+            _subscription = DiagnosticListener.AllListeners.Subscribe(this);
+        }
+
+        /// <inheritdoc />
+        public void OnNext(DiagnosticListener value)
+        {
+            if (value.Name == DbLoggerCategory.Name)
+            {
+                _listeners.Add(value.Subscribe(this));
+            }
+        }
+
+        /// <inheritdoc />
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Key == RelationalEventId.CommandExecuted.Name && value.Value is CommandExecutedEventData data
+                && data.Command.Connection?.DataSource == _path)
+            {
+                _observe(data.Command);
+            }
+        }
+
+        /// <inheritdoc />
+        public void OnCompleted() { }
+
+        /// <inheritdoc />
+        public void OnError(Exception error) { }
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            _subscription.Dispose();
+            foreach (IDisposable listener in _listeners)
+            {
+                listener.Dispose();
+            }
+        }
     }
 
     private sealed class Loopback(Uri origin) : DelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })

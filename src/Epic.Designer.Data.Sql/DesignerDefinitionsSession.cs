@@ -11,8 +11,13 @@ namespace Epic.Designer.Data.Sql;
 internal sealed class DesignerDefinitionsSession(DesignerDbContext db) : IDesignerDefinitionWriter
 {
     /// <inheritdoc />
-    public DomainDefinition[] Domains(Guid workspaceId) => db.Set<DomainRow>()
-        .Where(row => row.WorkspaceId == workspaceId).OrderBy(row => row.Name).ThenBy(row => row.Id)
+    public DomainDefinition[] Domains(Guid workspaceId) => Domains(workspaceId, null);
+
+    /// <summary>
+    /// A link needs only its own domain while the plan holds the writer lock.
+    /// </summary>
+    internal DomainDefinition[] Domains(Guid workspaceId, string? domainId) => db.Set<DomainRow>()
+        .Where(row => row.WorkspaceId == workspaceId && (domainId == null || row.Id == domainId)).OrderBy(row => row.Name).ThenBy(row => row.Id)
         .AsEnumerable().Select(DesignerRows.ToDomain).ToArray();
 
     /// <inheritdoc />
