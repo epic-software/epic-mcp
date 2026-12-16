@@ -28,10 +28,10 @@ internal static class CatalogSeed
     /// Uses the shared fixture <see cref="Repository"/> when no repository identity is supplied.
     /// </summary>
     /// <exception cref="SqliteException">An unexpected constraint prevents seeding the complete fixture.</exception>
-    internal static async Task EnsureRepositoryAsync(string databasePath, Guid? repository = null, CancellationToken cancellationToken = default,
-        bool hasOwnership = true)
+    internal static async Task EnsureRepositoryAsync(string databasePath, Guid? repository = null, bool hasOwnership = true,
+        Guid? workspace = null, Guid? organizationId = null, CancellationToken cancellationToken = default)
     {
-        var organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+        var organization = (organizationId ?? WorkspaceCatalogScope.OrganizationId).ToString("D");
         var repositoryId = (repository ?? Repository).ToString("D");
         var suffix = repositoryId[^4..];
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -57,7 +57,7 @@ internal static class CatalogSeed
                 VALUES ($repository, $workspace, $organization, $checkout, $checkoutKey, NULL)
                 ON CONFLICT(RepositoryId) DO NOTHING;
             """;
-        command.Parameters.AddWithValue("$workspace", Workspace.ToString("D"));
+        command.Parameters.AddWithValue("$workspace", (workspace ?? Workspace).ToString("D"));
         command.Parameters.AddWithValue("$organization", organization);
         command.Parameters.AddWithValue("$repository", repositoryId);
         command.Parameters.AddWithValue("$shortName", "fixture-" + suffix);

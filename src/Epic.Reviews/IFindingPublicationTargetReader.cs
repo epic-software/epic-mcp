@@ -36,6 +36,11 @@ public sealed record FindingPublicationTarget(Guid RepositoryId, ConcernContentR
     ConcernContentRevision CurrentRevision, PullRequestIdentity? PullRequest)
 {
     /// <summary>
+    /// Identifies the durable owner whose activity lease protects the retained evidence and receipts.
+    /// </summary>
+    public Guid? OwnerWorkspaceId { get; init; }
+
+    /// <summary>
     /// Selects the revision a publication names: the current one or the initial one, and no other.
     /// </summary>
     /// <param name="revisionId">The revision identity the author selected.</param>

@@ -23,9 +23,10 @@ namespace Epic.Reviews;
 /// <param name="issues">Reads the repository at the provider and sends the issue to it.</param>
 /// <param name="clock">Supplies the time an acknowledged issue was opened.</param>
 /// <param name="identityStore">Pins the verified identity of a previously local-only checkout.</param>
+/// <param name="activity">Coordinates provider dispatch with workspace deletion.</param>
 public sealed class FindingIssueService(IFindingPublicationTargetReader targets, IFindingIssuePublicationStorage publications,
     IWorkspaceCatalogQueryService catalog, IWorkspaceRepositoryAssignments assignments, IGitOriginQueryService origins, IRepositoryIssueService issues, TimeProvider clock,
-    IWorkspaceRepositoryIdentityStore? identityStore = null)
+    IWorkspaceRepositoryIdentityStore? identityStore = null, IWorkspaceActivity? activity = null)
     : IFindingIssueService
 {
     private const int MaximumTitleLength = 256;
@@ -135,6 +136,7 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         _ = target.SelectRevision(command.RevisionId);
         string origin = await origins.GetOriginAsync(destination.Checkout.CheckoutPath, cancellationToken);
         IssueTargetDto verified = await issues.GetTargetAsync(origin, destination.Repository, cancellationToken);
+        using IDisposable? scope = PublicationActivity.Acquire(activity, command.WorkspaceId);
         FindingIssueClaim claim = await publications.ClaimAsync(command, destination.Repository, cancellationToken, verified.WebUrl);
         if (!claim.Dispatch)
         {

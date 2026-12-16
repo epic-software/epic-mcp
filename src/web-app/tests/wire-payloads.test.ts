@@ -36,6 +36,7 @@ test("C# wire fixtures parse with the same frontend functions used by the app", 
       await t.test(tool + "/" + example, () => {
         const value = JSON.parse(readFileSync(new URL(example, directory), "utf8"))
         assert.notEqual(parse(value, ""), undefined)
+        if (tool === "workspace_create") assert.notEqual(readEpicLaunch(value), undefined)
       })
     }
   }

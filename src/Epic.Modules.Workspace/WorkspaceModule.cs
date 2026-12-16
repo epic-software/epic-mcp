@@ -1,4 +1,5 @@
 using Epic.Configuration;
+using Epic.Database.Maintenance;
 using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
@@ -69,6 +70,9 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         new("tool", RepositoryChangesTools.ListName), new("tool", RepositoryChangesTools.PatchName), new("tool", RepositoryChangesTools.CommitsName),
         new("resource", "workspace_app"), new("resource", "workspace_diagram_renderer")];
     /// <inheritdoc/>
+    public IReadOnlyCollection<string> LoopbackOnlyActions => [WorkspaceActions.Delete];
+
+    /// <inheritdoc />
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
         new(WorkspaceActions.Read, "workspace_open"), new(WorkspaceActions.Write, "workspace_launch"),
         new(WorkspaceActions.Checkout, WorkspaceRepositoryTools.CreateName)];
@@ -79,7 +83,12 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton(_appModules);
-        services.AddWorkspacePersistence(EpicDatabase.ResolvePath(), WorkspaceAccess.FromEnvironment());
+        string database = EpicDatabase.ResolvePath();
+        var access = WorkspaceAccess.FromEnvironment();
+        services.AddWorkspacePersistence(database, access);
+        services.AddWorkspaceDeletion(EpicDatabase.ConfiguredPath(), access);
+        services.AddSingleton<DeleteWorkspace>();
+        services.AddSingleton<IWorkspaceDeletionManagement>(provider => provider.GetRequiredService<DeleteWorkspace>());
         services.AddServerInstructions(ToolSelectionInstructions);
         services.AddSingleton<ConfigurationCatalog>();
         services.AddSingleton<WorkItemReports>();
@@ -107,7 +116,9 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<IWorkspaceFolderFiles, WorkspaceFolderFiles>();
         services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
         services.AddSingleton<RepositoryChanges>();
-        services.AddSingleton<IWorkspaceCheckoutFiles, WorkspaceCheckoutFiles>();
+        services.AddSingleton<WorkspaceCheckoutFiles>();
+        services.AddSingleton<IWorkspaceCheckoutFiles>(provider => provider.GetRequiredService<WorkspaceCheckoutFiles>());
+        services.AddSingleton<IWorkspaceDeletionFiles>(provider => provider.GetRequiredService<WorkspaceCheckoutFiles>());
         services.AddSingleton<IRepositoryWorktreeReader, GitWorktreeReader>();
         services.AddSingleton<GitCheckoutWriter>();
         services.AddSingleton<IRepositoryCheckoutWriter>(provider => provider.GetRequiredService<GitCheckoutWriter>());
@@ -146,6 +157,13 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         IWorkspaceCatalogQueryService catalog = services.GetRequiredService<IWorkspaceCatalogQueryService>();
         CheckoutOperations operations = services.GetRequiredService<CheckoutOperations>();
         ILogger<WorkspaceModule>? logger = services.GetService<ILogger<WorkspaceModule>>();
+        services.GetRequiredService<DeleteWorkspace>().Recover(error =>
+        {
+            if (logger is not null)
+            {
+                LogWorkspaceDeletionRecovery(logger, error);
+            }
+        });
         foreach (WorkspaceSummary workspace in catalog.ListWorkspaces(cancellationToken: cancellationToken))
         {
             operations.RecoverWorkspace(workspace.Id, error =>
@@ -160,4 +178,7 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "An interrupted checkout deletion still needs recovery in workspace {WorkspaceId}.")]
     private static partial void LogRecoveryFailure(ILogger logger, Guid workspaceId, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An interrupted workspace deletion still needs recovery.")]
+    private static partial void LogWorkspaceDeletionRecovery(ILogger logger, Exception error);
 }

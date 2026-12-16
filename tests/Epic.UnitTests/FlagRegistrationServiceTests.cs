@@ -437,7 +437,7 @@ public sealed class FlagRegistrationServiceTests
             return Task.FromResult(Retained);
         }
 
-        public Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken)
+        public Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken, Guid? workspaceId = null)
         {
             Begun = flagId;
             return Task.FromResult<IFlagWriteTransaction>(new Transaction(this));

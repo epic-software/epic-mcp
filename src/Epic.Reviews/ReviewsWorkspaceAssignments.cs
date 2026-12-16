@@ -18,7 +18,13 @@ public sealed class ReviewsWorkspaceAssignments(Func<WorkspaceAccess> access, IW
     public ReviewsWorkspaceAssignments(IWorkspaceCatalogQueryService catalog, IWorkspaceRepositoryAssignments? assignments = null)
         : this(() => catalog.Access, assignments ?? catalog)
     {
+        UsesCatalogAssignments = assignments is null || ReferenceEquals(assignments, catalog);
     }
+
+    /// <summary>
+    /// Indicates when the default assignment can be verified directly under a catalog writer.
+    /// </summary>
+    public bool UsesCatalogAssignments { get; }
 
     /// <inheritdoc />
     public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default)

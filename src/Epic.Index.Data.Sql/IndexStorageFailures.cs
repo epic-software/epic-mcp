@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Epic.Index;
+using Epic.Index.Domain;
 using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 
@@ -14,7 +15,8 @@ internal static class IndexStorageFailures
     /// Reports an unavailable read or a write that failed before commit.
     /// </summary>
     internal static Exception? Translate(Exception error) =>
-        SqliteFailures.IsStorageFailure(error) || error is JsonException or WorkspaceStorageException { OutcomeUnknown: false }
+        SqliteFailures.IsWorkspaceDeletionConflict(error) ? new IndexConflictException(SqliteFailures.WorkspaceDeletionGuardMessage)
+        : SqliteFailures.IsStorageFailure(error) || error is JsonException or WorkspaceStorageException { OutcomeUnknown: false }
             ? new IndexStorageException("Epic could not access or update the Index database.", error)
             : null;
 

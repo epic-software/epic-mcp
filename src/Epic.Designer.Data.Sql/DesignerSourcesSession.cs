@@ -31,17 +31,21 @@ internal sealed class DesignerSourcesSession(DesignerDbContext db) : IDesignerSo
         db.Set<GitSourceRow>().SingleOrDefault(row => row.WorkspaceId == workspaceId && row.Id == id) is { } row ? DesignerRows.ToSource(row) : null;
 
     /// <inheritdoc />
-    public void Save(GitRepositorySource value) => DesignerRows.Put(db, new GitSourceRow
+    public void Save(GitRepositorySource value)
     {
-        Id = value.Id,
-        WorkspaceId = value.WorkspaceId,
-        ProviderConnectionId = value.ProviderConnectionId,
-        Provider = value.Provider,
-        ProviderOrganization = value.ProviderOrganization,
-        NativeRepositoryId = value.NativeRepositoryId,
-        RepositoryLocator = value.RepositoryLocator,
-        RepositoryName = value.RepositoryName
-    }, value.Id);
+        DesignerProviderMembership.Require(db, value.WorkspaceId, value.ProviderConnectionId);
+        DesignerRows.Put(db, new GitSourceRow
+        {
+            Id = value.Id,
+            WorkspaceId = value.WorkspaceId,
+            ProviderConnectionId = value.ProviderConnectionId,
+            Provider = value.Provider,
+            ProviderOrganization = value.ProviderOrganization,
+            NativeRepositoryId = value.NativeRepositoryId,
+            RepositoryLocator = value.RepositoryLocator,
+            RepositoryName = value.RepositoryName
+        }, value.Id);
+    }
 
     /// <inheritdoc />
     public GitSourceBaseline? LatestScan(Guid workspaceId, Guid sourceId, string refName) =>

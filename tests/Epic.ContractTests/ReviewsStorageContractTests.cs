@@ -902,7 +902,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
             {
                 await Epic.Testing.TestDatabase.CreateAsync(path, Token);
                 await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: Token);
-                await CatalogSeed.EnsureRepositoryAsync(path, GoldenRepository, Token);
+                await CatalogSeed.EnsureRepositoryAsync(path, GoldenRepository, cancellationToken: Token);
             }
             else
             {

@@ -9,6 +9,7 @@
     <Project Path="src/Epic.Infra.Git/Epic.Infra.Git.csproj" />
     <Project Path="src/Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
     <Project Path="src/Epic.Database.Migrations/Epic.Database.Migrations.csproj" />
+    <Project Path="src/Epic.Database.Maintenance/Epic.Database.Maintenance.csproj" />
   </Folder>
   <Folder Name="/src/modules/workspace-catalog/">
     <Project Path="src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />

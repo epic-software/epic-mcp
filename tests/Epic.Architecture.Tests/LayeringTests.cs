@@ -121,7 +121,9 @@ public sealed class LayeringTests
         // Arrange
 
         // Act
-        IEnumerable<string> dependencies = ProjectDependencies("Epic.Mcp.Host");
+        IEnumerable<string> compiled = System.Reflection.Assembly.Load("Epic.Mcp.Host").GetReferencedAssemblies()
+            .Select(reference => reference.Name!).Where(name => name.StartsWith("Epic.", StringComparison.Ordinal));
+        IEnumerable<string> dependencies = ProjectDependencies("Epic.Mcp.Host").Union(compiled);
 
         // Assert
         foreach (var dependency in dependencies)

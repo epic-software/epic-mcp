@@ -357,22 +357,29 @@ public sealed class CommentPublicationAcceptanceTests
     {
         var assignments = new ScenarioCatalog();
         _probe.Provider = "github";
-        await using ReviewsScenario scenario = await CreateAsync(_probe, assignments);
+        var activity = new PublicationScopeProbe();
+        await using ReviewsScenario scenario = await CreateAsync(_probe, assignments, ReviewsScenario.ForeignWorkspace, activity);
         scenario.Catalog.Access = WorkspaceAccess.Only(ReviewsScenario.Workspace);
         scenario.Catalog.AssignRepository = false;
 
         RegisteredFlag raised = await scenario.RaiseAsync("assigned");
+        RegisteredFlag revised = await RetryEvidence.ReviseAsync(scenario, RetryEvidence.Revision() with { FlagId = raised.Id });
+        await Assert.That(revised.Id).IsEqualTo(raised.Id);
         ReviewSnapshot overview = await scenario.SnapshotAsync();
         FlagSummary listed = await Assert.That(overview.Flags.Items).HasSingleItem();
         await Assert.That(listed.Id).IsEqualTo(raised.Id);
-        FlagDecisionReceipt decision = await scenario.DecideAsync(raised.Id, FlagVerdict.Accepted);
+        FlagDecisionReceipt decision = await scenario.DecideAsync(raised.Id, FlagVerdict.Accepted, expectedRevisionId: revised.RevisionId);
         await Assert.That(decision.FindingId).IsNotNull();
 
         string findingId = await RegisterAsync(scenario, "github");
         var command = new PostFindingComment(ReviewsScenario.Workspace, findingId, "comment-revision", Guid.NewGuid(), "Body");
+        Guid? ownerAtDispatch = null;
+        _probe.AfterDispatch = () => ownerAtDispatch = activity.HeldWorkspace;
         FindingCommentReceipt posted = await PostAsync(scenario, command);
         await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
         await Assert.That(_probe.Posts).HasSingleItem();
+        await Assert.That(ownerAtDispatch).IsEqualTo(ReviewsScenario.ForeignWorkspace);
+        await Assert.That(activity.HeldWorkspace).IsNull();
         await Assert.That(scenario.Catalog.MembershipReads).IsEmpty();
 
         scenario.Catalog.Access = WorkspaceAccess.Only(ReviewsScenario.ForeignWorkspace);
@@ -416,11 +423,32 @@ public sealed class CommentPublicationAcceptanceTests
     private static Task<FindingCommentReceipt> PostAsync(ReviewsScenario scenario, PostFindingComment command) =>
         scenario.ExecuteAsync<IFindingCommentService, FindingCommentReceipt>((service, token) => service.PostAsync(command, token));
 
-    private static Task<ReviewsScenario> CreateAsync(CommentProviderProbe probe, IWorkspaceRepositoryAssignments? assignments = null) => ReviewsScenario.CreateAsync((services, _) =>
+    private static Task<ReviewsScenario> CreateAsync(CommentProviderProbe probe, IWorkspaceRepositoryAssignments? assignments = null,
+        Guid? durableOwner = null, IWorkspaceActivity? activity = null) => ReviewsScenario.CreateAsync((services, _) =>
     {
         services.AddSingleton<IPullRequestCommentService>(probe);
         services.AddSingleton<IGitOriginQueryService>(probe);
-    }, assignments: assignments);
+        if (activity is not null)
+        {
+            services.AddSingleton(activity);
+        }
+    }, assignments: assignments, durableOwner: durableOwner);
+
+    private sealed class PublicationScopeProbe : IWorkspaceActivity
+    {
+        internal Guid? HeldWorkspace { get; private set; }
+
+        public IDisposable Acquire(Guid workspaceId, bool exclusive = false)
+        {
+            HeldWorkspace = workspaceId;
+            return new Lease(this);
+        }
+
+        private sealed class Lease(PublicationScopeProbe probe) : IDisposable
+        {
+            public void Dispose() => probe.HeldWorkspace = null;
+        }
+    }
 
     private static async Task<string> RegisterAsync(ReviewsScenario scenario, string provider, bool withPull = true,
         PullRequestRepositoryPayload? repository = null)

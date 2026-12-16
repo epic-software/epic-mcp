@@ -18,6 +18,11 @@ internal static class ReviewStorageFailures
     /// </summary>
     internal static Exception? Translate(Exception error)
     {
+        if (SqliteFailures.IsWorkspaceDeletionConflict(error))
+        {
+            return new ReviewConflictException(SqliteFailures.WorkspaceDeletionGuardMessage, error);
+        }
+
         if (SqliteFailures.IsConcurrencyConflict(error))
         {
             return new ReviewConflictException(ConflictMessage, error);

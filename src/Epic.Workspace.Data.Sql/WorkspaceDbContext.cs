@@ -22,6 +22,11 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     internal DbSet<WorkspaceRow> Workspaces => Set<WorkspaceRow>();
 
     /// <summary>
+    /// The unconsumed setup drafts shared by hosts using this catalog.
+    /// </summary>
+    internal DbSet<WorkspaceSetupDraftRow> WorkspaceSetupDrafts => Set<WorkspaceSetupDraftRow>();
+
+    /// <summary>
     /// The checkouts of repositories in workspaces.
     /// </summary>
     internal DbSet<WorkspaceRepositoryRow> WorkspaceRepositories => Set<WorkspaceRepositoryRow>();
@@ -35,6 +40,11 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     /// The checkout deletions that must be recovered after interruption.
     /// </summary>
     internal DbSet<WorkspaceCheckoutDeletionRow> WorkspaceCheckoutDeletions => Set<WorkspaceCheckoutDeletionRow>();
+
+    /// <summary>
+    /// Operations whose folder claims survive the catalog purge.
+    /// </summary>
+    internal DbSet<WorkspaceDeletionOperationRow> WorkspaceDeletionOperations => Set<WorkspaceDeletionOperationRow>();
 
     /// <summary>
     /// The verified links whose catalog assignment still needs to commit.

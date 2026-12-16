@@ -54,6 +54,11 @@ public interface IMcpModule
     /// Declares permissions checked by tools that have no dispatch entry in the HTTP shell.
     /// </summary>
     IReadOnlyCollection<string> ToolOnlyActions => [];
+
+    /// <summary>
+    /// Declares permissions checked by a dedicated loopback endpoint.
+    /// </summary>
+    IReadOnlyCollection<string> LoopbackOnlyActions => [];
     /// <summary>
     /// Registers only this selected module's services before the provider is built.
     /// </summary>

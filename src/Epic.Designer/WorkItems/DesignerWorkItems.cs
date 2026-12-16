@@ -84,6 +84,7 @@ public sealed class DesignerWorkItems(
             .ConfigureAwait(false);
         Guid id = store.Write(writer =>
         {
+            verifyOwner(writer);
             Guid referenceId = writer.SaveReference(workspaceId, providerConnectionId, item.ExternalId, item.Title);
             link(writer, referenceId);
             return referenceId;

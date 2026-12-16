@@ -55,11 +55,13 @@ internal sealed class ReviewsScenario : IAsyncDisposable
     /// <param name="arrangeDatabase">Optionally supplies a historical database in the owned fixture directory before preparation.</param>
     /// <param name="assignments">An optional assignment reader registered before the shared core applies host scope.</param>
     /// <param name="startBudget">An optional scheduler for observing the operation deadline without wall-clock timing.</param>
+    /// <param name="seedCatalog">Sets up the fixture's normal workspace and repository unless the case registers its own.</param>
+    /// <param name="durableOwner">Overrides the repository's persisted workspace owner independently of the assignment reader.</param>
     /// <returns>A scenario the caller must asynchronously dispose after its operations finish.</returns>
     /// <remarks>Persistence setup has its own two-minute cancellation budget. Catalog facts, clock and forbidden outbound ports stay local to this instance; no host or provider client is started.</remarks>
     internal static async Task<ReviewsScenario> CreateAsync(Action<IServiceCollection, string>? customize = null, TimeSpan? timeout = null,
         Func<string, CancellationToken, Task>? arrangeDatabase = null, IWorkspaceRepositoryAssignments? assignments = null,
-        Action<CancellationTokenSource, TimeSpan>? startBudget = null)
+        Action<CancellationTokenSource, TimeSpan>? startBudget = null, bool seedCatalog = true, Guid? durableOwner = null)
     {
         var directory = Path.Combine(Path.GetTempPath(), "Epic.Reviews.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -80,6 +82,12 @@ internal sealed class ReviewsScenario : IAsyncDisposable
             {
                 phase = "copying the Reviews database";
                 await TestDatabase.CreateAsync(scenario.DatabasePath, setup.Token);
+            }
+            if (seedCatalog)
+            {
+                phase = "seeding durable repository ownership";
+                await CatalogSeed.EnsureRepositoryAsync(scenario.DatabasePath, Repository, workspace: durableOwner ?? Workspace,
+                    organizationId: scenario.Catalog.FindWorkspace(Workspace, setup.Token)!.OrganizationId, cancellationToken: setup.Token);
             }
             phase = "composing Reviews services";
             scenario._provider = scenario.Compose();

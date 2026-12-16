@@ -25,6 +25,7 @@ public interface IFindingCommentPublicationStorage
     /// <param name="target">The verified destination for a new dispatch.</param>
     /// <param name="cancellationToken">Cancels before the claim commits.</param>
     /// <param name="observedTarget">A prior observation for claims recorded before their destination was stored.</param>
+    /// <param name="expectedOwner">The durable workspace whose activity lease the caller holds, when available.</param>
     /// <returns>
     /// A claim that permits dispatch for a new key and for a key whose last attempt was rejected. A claim that
     /// forbids dispatch, with the retained receipt, for a posted or uncertain attempt.
@@ -32,7 +33,7 @@ public interface IFindingCommentPublicationStorage
     /// <exception cref="ReviewConflictException">The operation key already belongs to different content or placement.</exception>
     /// <exception cref="ReviewStorageException">The store is unavailable, or the claim's commit outcome is unknown.</exception>
     Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, PullRequestLocatorDto target, CancellationToken cancellationToken,
-        PullRequestLocatorDto? observedTarget = null);
+        PullRequestLocatorDto? observedTarget = null, Guid? expectedOwner = null);
 
     /// <summary>
     /// Records the outcome of a dispatched publication.

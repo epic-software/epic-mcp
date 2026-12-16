@@ -23,8 +23,10 @@ namespace Epic.Reviews;
 /// <param name="origins">Reads the Git origin of that checkout.</param>
 /// <param name="comments">Sends the comment to the provider.</param>
 /// <param name="clock">Supplies the time an acknowledged comment was posted.</param>
+/// <param name="activity">Coordinates provider dispatch with workspace deletion.</param>
 public sealed class FindingCommentService(IFindingPublicationTargetReader targets, IFindingCommentPublicationStorage publications,
-    IWorkspaceCatalogQueryService catalog, IWorkspaceRepositoryAssignments assignments, IGitOriginQueryService origins, IPullRequestCommentService comments, TimeProvider clock)
+    IWorkspaceCatalogQueryService catalog, IWorkspaceRepositoryAssignments assignments, IGitOriginQueryService origins, IPullRequestCommentService comments,
+    TimeProvider clock, IWorkspaceActivity? activity = null)
     : IFindingCommentService
 {
     private const int MaximumBodyLength = 65000;
@@ -60,7 +62,9 @@ public sealed class FindingCommentService(IFindingPublicationTargetReader target
 
         ConcernContentRevision revision = target.SelectRevision(command.RevisionId);
         RequirePlacementInsideCapturedCode(command.Placement, revision);
-        FindingCommentClaim claim = await publications.ClaimAsync(command, identity, cancellationToken, observed);
+        Guid owner = target.OwnerWorkspaceId ?? command.WorkspaceId;
+        using IDisposable? scope = PublicationActivity.Acquire(activity, owner);
+        FindingCommentClaim claim = await publications.ClaimAsync(command, identity, cancellationToken, observed, owner);
         if (!claim.Dispatch)
         {
             return claim.Receipt;

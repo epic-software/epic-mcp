@@ -93,7 +93,7 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
     /// Protects existing module data while keeping it free of dependencies on another owner's tables.
     /// </summary>
     [Test]
-    public async Task Preparation_RetainsReviewsAndIndexesWithoutCrossOwnerForeignKeys()
+    public async Task Preparation_PreservesReviewsAndIndexesAndAddsDurableOwnership()
     {
         // Arrange
         string path = Path.Combine(_directory.Path, "epic.db");
@@ -151,14 +151,13 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
         {
             string[] principals = await current.Database.SqlQuery<string>(
                 $"SELECT \"table\" AS Value FROM pragma_foreign_key_list({table})").ToArrayAsync();
-            await Assert.That(principals).DoesNotContain("Repositories");
-            await Assert.That(principals).DoesNotContain("Workspaces");
+            await Assert.That(principals).Contains(table == "Indexes" ? "Workspaces" : "Repositories");
         }
         await Assert.That(await current.Database.SqlQueryRaw<string>(
             "SELECT \"table\" AS Value FROM pragma_foreign_key_list('Findings')").ToArrayAsync()).IsNotEmpty();
 
         var unregistered = Guid.NewGuid();
-        // Findings reference repositories without a foreign key, but admission still requires a catalog registration.
+        // Application admission reports a missing catalog registration before relying on database ownership.
         await Assert.That(() => findingService.RegisterAsync(request with { OperationKey = "independent-operation", RepositoryId = unregistered }, CancellationToken.None).AsTask()).ThrowsExactly<ReviewValidationException>();
         await Assert.That(catalog.FindRepository(unregistered)).IsNull();
         await Assert.That(await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Repositories").SingleAsync()).IsEqualTo(1);

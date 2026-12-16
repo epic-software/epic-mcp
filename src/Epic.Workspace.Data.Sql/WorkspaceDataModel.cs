@@ -1,6 +1,7 @@
 using Epic.Infra.Sqlite;
 using Epic.Workspace.Data.Sql.Configurations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Epic.Workspace.Data.Sql;
 
@@ -13,6 +14,11 @@ public static class WorkspaceDataModel
     /// Gives deployment code the Workspace principal without exposing its row.
     /// </summary>
     public static ISqliteForeignKeyTarget WorkspaceKey { get; } = new SqliteForeignKeyTarget<Rows.WorkspaceRow>();
+
+    /// <summary>
+    /// Exposes the durable repository identity to the deployment model.
+    /// </summary>
+    public static ISqliteForeignKeyTarget RepositoryKey { get; } = new SqliteForeignKeyTarget<Rows.RepositoryRow>();
 
     /// <summary>
     /// Gives deployment code the provider connection principal without exposing its row.
@@ -29,11 +35,15 @@ public static class WorkspaceDataModel
     {
         ArgumentNullException.ThrowIfNull(model);
         model.ApplyConfiguration(new WorkspaceConfiguration());
+        EntityTypeBuilder<Rows.WorkspaceSetupDraftRow> setupDraft = model.Entity<Rows.WorkspaceSetupDraftRow>();
+        setupDraft.ToTable("WorkspaceSetupDrafts").HasKey(row => row.DraftId);
+        setupDraft.HasIndex(row => row.ExpiresUtcTicks);
         model.ApplyConfiguration(new WorkspaceContextBindingConfiguration());
         model.ApplyConfiguration(new WorkspaceRecentSelectionConfiguration());
         model.ApplyConfiguration(new WorkspaceRepositoryConfiguration());
         model.ApplyConfiguration(new WorkspaceCheckoutOperationConfiguration());
         model.ApplyConfiguration(new WorkspaceCheckoutDeletionConfiguration());
+        model.ApplyConfiguration(new WorkspaceDeletionOperationConfiguration());
         model.ApplyConfiguration(new WorkspaceCheckoutLinkConfiguration());
         model.ApplyConfiguration(new ProviderConnectionConfiguration());
         model.ApplyConfiguration(new WorkspaceProviderConnectionConfiguration());

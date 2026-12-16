@@ -2,7 +2,7 @@ import type { ToolBridge } from "@epic/web-ui/tools"
 import type { WorkspaceIdentity } from "@epic/web-ui/contracts"
 import type { RepositoryFolderListing, RepositoryLinkRequest, WorkspaceChangesGateway, WorktreeStart } from "./workspace-contracts.ts"
 import { checkoutOperation, repositoryAdopted, repositoryAdoption, repositoryCandidates, repositoryChangeList, repositoryCommits, repositoryDeleted,
-  repositoryFolderListing, repositoryPatch, repositorySync, repositoryWorktrees, workspaceIdentity, workspaceRepositories, worktree, worktreeRemoved } from "./workspace-payloads.ts"
+  repositoryFolderListing, repositoryPatch, repositorySync, repositoryWorktrees, workspaceDraft, workspaceIdentity, workspaceRepositories, worktree, worktreeRemoved } from "./workspace-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
 
 export interface WorkspaceRepositoryDraft {
@@ -13,12 +13,14 @@ export interface WorkspaceRepositoryDraft {
 
 export interface WorkspaceSetupGateway {
   browseFolders: (path?: string, signal?: AbortSignal) => Promise<RepositoryFolderListing>
+  renewDraft: () => Promise<string>
   launchWorkspace: (draftId: string, name: string, repositories: WorkspaceRepositoryDraft[]) => Promise<WorkspaceIdentity>
 }
 
 /** The parser of each Workspace tool the app calls. Every call below takes it from here. */
 export const workspaceParsers = {
   workspace_browse_folders: repositoryFolderListing,
+  workspace_create: workspaceDraft,
   workspace_launch: workspaceIdentity,
   repository_changes_list: repositoryChangeList,
   repository_commits_list: repositoryCommits,
@@ -65,6 +67,7 @@ export function createWorkspaceTools(bridge: ToolBridge, workspaceId?: string, w
     },
   }
   const setup: WorkspaceSetupGateway = {
+    renewDraft: async () => (await call("workspace_create", {})).draftId,
     browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, signal),
     launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }),
   }

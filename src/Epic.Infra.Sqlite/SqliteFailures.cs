@@ -9,6 +9,18 @@ namespace Epic.Infra.Sqlite;
 public static class SqliteFailures
 {
     /// <summary>
+    /// Tags a known refusal from the workspace deletion write fence.
+    /// </summary>
+    public const string WorkspaceDeletionGuardMessage = "The workspace is being deleted.";
+
+    /// <summary>
+    /// Identifies the named SQLite trigger refusal independently of other constraints.
+    /// </summary>
+    public static bool IsWorkspaceDeletionConflict(Exception error) =>
+        (error is DbUpdateException ? error.InnerException : error) is SqliteException { SqliteExtendedErrorCode: 1811 } sqlite
+        && sqlite.Message.Contains($"'{WorkspaceDeletionGuardMessage}'", StringComparison.Ordinal);
+
+    /// <summary>
     /// Identifies a stale EF version or guarded update.
     /// </summary>
     public static bool IsConcurrencyConflict(Exception error) => error is DbUpdateConcurrencyException;

@@ -269,7 +269,7 @@ public sealed class WorkspaceAccessTests : IDisposable
     }
 
     /// <summary>
-    /// Keeps retained reviews and hosted issue metadata usable through the admitted assignment only.
+    /// Preserves custom assignment reads while requiring the durable owner for issue dispatch.
     /// </summary>
     [Test]
     [Arguments(false)]
@@ -320,8 +320,16 @@ public sealed class WorkspaceAccessTests : IDisposable
         FindingIssueTarget target = await issues.GetTargetAsync(arranged.Permitted, retained.Id, CancellationToken.None);
         await Assert.That(target.WebUrl).IsEqualTo(provider.Url);
         await Assert.That(provider.Resolutions).IsEqualTo(custom ? 0 : 1);
-        FindingIssueReceipt receipt = await issues.OpenAsync(new(arranged.Permitted, retained.Id, "revision-follow-up", Guid.NewGuid(),
-            "Issue title", "Body", RepositoryVisibility.Private, target.NativeRepositoryId), CancellationToken.None);
+        var command = new OpenFindingIssue(arranged.Permitted, retained.Id, "revision-follow-up", Guid.NewGuid(),
+            "Issue title", "Body", RepositoryVisibility.Private, target.NativeRepositoryId);
+        if (custom)
+        {
+            await Assert.That(() => issues.OpenAsync(command, CancellationToken.None)).ThrowsExactly<ReviewConflictException>();
+            await Assert.That(provider.Dispatches).IsEqualTo(0);
+            return;
+        }
+
+        FindingIssueReceipt receipt = await issues.OpenAsync(command, CancellationToken.None);
         await Assert.That(receipt.Status).IsEqualTo(FindingIssueStatus.Opened);
         await Assert.That(receipt.Issue!.Repository).IsEqualTo(provider.Identity);
         await Assert.That(provider.Dispatches).IsEqualTo(1);

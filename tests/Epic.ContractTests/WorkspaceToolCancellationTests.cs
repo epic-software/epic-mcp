@@ -25,14 +25,15 @@ public sealed class WorkspaceToolCancellationTests
     {
         using var directory = new TemporaryDirectory();
         var storage = new CommittedRegistrationStorage();
-        var draftId = Guid.NewGuid();
+        var registration = new WorkspaceRegistration(storage, new RepositoryFolderBrowser());
+        Guid draftId = registration.Entry(create: true, cancellationToken).DraftId!.Value;
         var args = new { draftId, name = "Registered", repositories = Array.Empty<WorkspaceRepositoryInput>() };
         Task<CallToolResult> Launch() => RegisteredTools.InvokeAsync(Sut, services =>
         {
             services.AddWorkspacePersistence(Path.Combine(directory.Path, "epic.db"), WorkspaceAccess.Unrestricted);
             services.AddSingleton<IWorkspaceRegistrationStorageService>(storage);
             services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
-            services.AddSingleton<WorkspaceRegistration>();
+            services.AddSingleton(registration);
             services.AddSingleton<WorkspaceContextLinks>();
             services.AddSingleton<WorkspaceLaunch>();
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
@@ -85,7 +86,7 @@ public sealed class WorkspaceToolCancellationTests
         string database = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(database, cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(database, cancellationToken: cancellationToken);
-        await CatalogSeed.EnsureRepositoryAsync(database, new Guid("10000000-0000-0000-0000-000000000002"), cancellationToken);
+        await CatalogSeed.EnsureRepositoryAsync(database, new Guid("10000000-0000-0000-0000-000000000002"), cancellationToken: cancellationToken);
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var probe = new CheckoutQueryCancellation(database, request);
         using IDisposable listener = DiagnosticListener.AllListeners.Subscribe(probe);
@@ -149,8 +150,12 @@ public sealed class WorkspaceToolCancellationTests
 
         public bool CanCreateWorkspace => true;
 
-        public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Guid CreateSetupDraft(TimeSpan lifetime, CancellationToken cancellationToken) => Guid.NewGuid();
+
+        public WorkspaceSetupRegistrationOutcome RegisterSetup(WorkspaceAggregate workspace,
+            IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, bool foldersAvailable, CancellationToken cancellationToken) =>
+            TryRegister(workspace, checkouts, cancellationToken)
+                ? WorkspaceSetupRegistrationOutcome.Saved : WorkspaceSetupRegistrationOutcome.DifferentRegistration;
 
         public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
             CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -164,18 +169,26 @@ public sealed class WorkspaceToolCancellationTests
         internal int Commits { get; private set; }
         public bool CanCreateWorkspace => true;
 
-        public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
-            CancellationToken cancellationToken) => _registered?.Id == workspace.Id;
+        public Guid CreateSetupDraft(TimeSpan lifetime, CancellationToken cancellationToken) => Guid.NewGuid();
+
+        public WorkspaceSetupRegistrationOutcome RegisterSetup(WorkspaceAggregate workspace,
+            IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, bool foldersAvailable, CancellationToken cancellationToken) =>
+            TryRegister(workspace, checkouts, cancellationToken)
+                ? WorkspaceSetupRegistrationOutcome.Saved : WorkspaceSetupRegistrationOutcome.DifferentRegistration;
 
         public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default)
         {
+            if (_registered is null)
+            {
+                return [];
+            }
             if (!_failedReadback)
             {
                 _failedReadback = true;
                 throw new WorkspaceStorageException(false);
             }
 
-            return [_registered!];
+            return [_registered];
         }
 
         public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,

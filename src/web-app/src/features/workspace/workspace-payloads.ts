@@ -8,6 +8,8 @@ import type {
 
 // Parsers for the Workspace, repository and settings tool results.
 
+export const workspaceDraft = shape<{ draftId: string }>({ draftId: text })
+
 export const repositoryFolderListing = shape<RepositoryFolderListing>({
   path: text,
   parent: nullable(text),

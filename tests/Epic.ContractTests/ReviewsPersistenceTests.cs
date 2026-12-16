@@ -407,7 +407,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
         var other = new Guid("20000000-0000-0000-0000-000000000001");
         var catalog = new SqliteWorkspaceCatalogQueryService(path, WorkspaceAccess.Only(CatalogSeed.Workspace));
 
-        await CatalogSeed.EnsureRepositoryAsync(path, other, Token);
+        await CatalogSeed.EnsureRepositoryAsync(path, other, cancellationToken: Token);
 
         IReadOnlyList<RepositoryCheckout> checkouts = catalog.ListRepositories(CatalogSeed.Workspace, cancellationToken: Token);
         await Assert.That(checkouts.Select(checkout => checkout.RepositoryId)).IsEquivalentTo(new[] { CatalogSeed.Repository, other });
@@ -426,7 +426,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
         await using EpicDbContext db = Context(_directory);
         await db.Database.ExecuteSqlAsync($"UPDATE WorkspaceRepositories SET CheckoutNameKey = {occupiedKey} WHERE RepositoryId = {CatalogSeed.Repository}", Token);
 
-        Func<Task> act = () => CatalogSeed.EnsureRepositoryAsync(path, repository, Token);
+        Func<Task> act = () => CatalogSeed.EnsureRepositoryAsync(path, repository, cancellationToken: Token);
 
         SqliteException error = (await Assert.That(act).ThrowsExactly<SqliteException>())!;
         await Assert.That(error.SqliteExtendedErrorCode).IsEqualTo(2067);
@@ -446,7 +446,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
         var service = new FindingService(repository, ReviewAdapters.Catalog(new ContextFactory(_directory)), TimeProvider.System);
         Reviews.Contracts.Findings.FindingResponse finding = await service.RegisterAsync(Request, Token);
         var foreignRepository = new Guid("20000000-0000-0000-0000-000000000002");
-        await CatalogSeed.EnsureRepositoryAsync(Path.Combine(_directory.Path, "reviews.db"), foreignRepository, Token);
+        await CatalogSeed.EnsureRepositoryAsync(Path.Combine(_directory.Path, "reviews.db"), foreignRepository, cancellationToken: Token);
         await service.RegisterAsync(Request with
         {
             OperationKey = "foreign-repository-operation",
@@ -825,7 +825,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
     {
         SqliteFindingStorageService repository = ReviewAdapters.Findings(new ContextFactory(directory, reviewsTimeout: reviewsTimeout));
         await Epic.Testing.TestDatabase.CreateAsync(Path.Combine(directory.Path, "reviews.db"), Token);
-        await CatalogSeed.EnsureRepositoryAsync(Path.Combine(directory.Path, "reviews.db"), FixtureIds.Repository, Token);
+        await CatalogSeed.EnsureRepositoryAsync(Path.Combine(directory.Path, "reviews.db"), FixtureIds.Repository, cancellationToken: Token);
         return repository;
     }
 

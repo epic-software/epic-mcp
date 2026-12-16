@@ -89,7 +89,11 @@ internal static class UiEndpoints
         });
         app.Use(async (context, next) =>
         {
-            if (context.Request.Path == "/" || context.Request.Path == "/shell.js") { await next(context); return; }
+            if (context.Request.Path == "/" || context.Request.Path == "/shell.js" || context.Request.Path == "/workspace-management.css")
+            {
+                await next(context);
+                return;
+            }
             var supplied = context.Request.Headers.Authorization.ToString();
             if (!supplied.StartsWith("Bearer ", StringComparison.Ordinal) ||
                 !CryptographicOperations.FixedTimeEquals(tokenHash, SHA256.HashData(Encoding.UTF8.GetBytes(supplied[7..]))))
@@ -101,6 +105,8 @@ internal static class UiEndpoints
         });
         app.MapGet("/", () => Results.Content(Shell, "text/html"));
         app.MapGet("/shell.js", () => Results.Content(ShellScript, "text/javascript"));
+        app.MapGet("/workspace-management.css", () => Results.Content(WorkspaceManagementUi.Styles, "text/css"));
+        WorkspaceDeletionEndpoints.Map(app);
         app.MapGet("/health/ready", () => registry.Ready ? Results.Ok() : Results.StatusCode(503));
         object DescribeHttpCapabilities(ICapabilityAuthorization authorization) => new
         {
@@ -131,7 +137,10 @@ internal static class UiEndpoints
         }
     }
 
-    private static IResult Failure(ToolFailure failure)
+    /// <summary>
+    /// Maps the shared classified outcome to the loopback HTTP response.
+    /// </summary>
+    internal static IResult Failure(ToolFailure failure)
     {
         int status = failure.Failure switch
         {
@@ -148,25 +157,32 @@ internal static class UiEndpoints
     private const string Shell = """
         <!doctype html>
         <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-        <title>Epic MCP</title></head><body>
+        <title>Epic MCP</title><link rel="stylesheet" href="/workspace-management.css"></head><body>
         <h1>Epic MCP</h1><form id="connect"><label>Access token <input id="token" type="password" autocomplete="off" required></label>
         <button>Connect</button></form><p id="status" role="status">Connect to view available capabilities.</p>
-        <main id="modules"></main><script src="/shell.js"></script></body></html>
+        <main><div id="modules"></div>
+        """ + WorkspaceManagementUi.Markup + """
+        </main><script src="/shell.js"></script></body></html>
         """;
 
     private const string ShellScript = """
         const form = document.querySelector('#connect');
+        let connectionAttempt = 0;
         form.addEventListener('submit', async event => {
           event.preventDefault();
+          const attempt = ++connectionAttempt;
+          resetWorkspaceManagement();
+          const main = document.querySelector('#modules');
+          main.replaceChildren();
           const token = document.querySelector('#token').value;
           const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
           const status = document.querySelector('#status');
-          const response = await fetch('/api/capabilities', { headers });
-          if (!response.ok) { status.textContent = 'Connection denied.'; return; }
+          const response = await fetch('/api/capabilities', { headers }).catch(() => undefined);
+          if (attempt !== connectionAttempt) return;
+          if (!response?.ok) { status.textContent = 'Connection denied.'; return; }
           const capabilities = await response.json();
+          if (attempt !== connectionAttempt) return;
           status.textContent = capabilities.ready ? 'Ready' : 'Starting';
-          const main = document.querySelector('#modules');
-          main.replaceChildren();
           for (const name of capabilities.modules) {
             const section = document.createElement('section');
             const title = document.createElement('h2'); title.textContent = name; section.append(title);
@@ -176,6 +192,7 @@ internal static class UiEndpoints
             }
             main.append(section);
           }
+          void loadWorkspaceManagement(headers);
         });
-        """;
+        """ + "\n" + WorkspaceManagementUi.Script;
 }

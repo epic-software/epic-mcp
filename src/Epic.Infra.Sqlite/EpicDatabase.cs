@@ -12,7 +12,13 @@ public static class EpicDatabase
     /// <summary>
     /// Resolves the explicit path, the process override, or the user's default database.
     /// </summary>
-    public static string ResolvePath(string? configured = null)
+    public static string ResolvePath(string? configured = null) =>
+        ResolveLinks(new FileInfo(ConfiguredPath(configured)));
+
+    /// <summary>
+    /// Retains the configured pathname as well as the resolved storage identity for path protection.
+    /// </summary>
+    public static string ConfiguredPath(string? configured = null)
     {
         configured ??= Environment.GetEnvironmentVariable("EPIC_DATABASE");
         if (string.IsNullOrWhiteSpace(configured))
@@ -26,6 +32,22 @@ public static class EpicDatabase
         }
 
         return Path.GetFullPath(configured);
+    }
+
+    private static string ResolveLinks(FileSystemInfo entry, int remainingLinks = 40)
+    {
+        if (entry.LinkTarget is not null)
+        {
+            if (remainingLinks == 0)
+            {
+                throw new IOException("Epic could not resolve the database path.");
+            }
+
+            return ResolveLinks(entry.ResolveLinkTarget(returnFinalTarget: true)!, remainingLinks - 1);
+        }
+
+        DirectoryInfo? parent = entry is DirectoryInfo directory ? directory.Parent : ((FileInfo)entry).Directory;
+        return parent is null ? entry.FullName : Path.Join(ResolveLinks(parent, remainingLinks), entry.Name);
     }
 
     /// <summary>

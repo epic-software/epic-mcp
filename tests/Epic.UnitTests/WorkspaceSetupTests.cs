@@ -19,7 +19,9 @@ public sealed class WorkspaceSetupTests
         WorkspaceRepositoryInput[] inputs = [new("/repos/API", "Upper", "UPPER"), new("/repos/api", "Lower", "LOWER")];
 
         // Act
-        Sut.Launch(Guid.NewGuid(), "Workspace", inputs, cancellationToken);
+        WorkspaceRegistration registration = Sut;
+        Guid draft = registration.Entry(create: true, cancellationToken).DraftId!.Value;
+        registration.Launch(draft, "Workspace", inputs, cancellationToken);
 
         // Assert
         await Assert.That(_store.Paths).IsEquivalentTo(["/repos/API", "/repos/api"], CollectionOrdering.Matching);
@@ -101,8 +103,11 @@ public sealed class WorkspaceSetupTests
         private RegisteredWorkspace[] _workspaces = [];
         public string[] Paths { get; private set; } = [];
         public bool CanCreateWorkspace => true;
-        public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Guid CreateSetupDraft(TimeSpan lifetime, CancellationToken cancellationToken) => Guid.NewGuid();
+        public WorkspaceSetupRegistrationOutcome RegisterSetup(WorkspaceAggregate workspace,
+            IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, bool foldersAvailable, CancellationToken cancellationToken) =>
+            TryRegister(workspace, checkouts, cancellationToken)
+                ? WorkspaceSetupRegistrationOutcome.Saved : WorkspaceSetupRegistrationOutcome.DifferentRegistration;
         public Action<CancellationToken>? OnList { get; set; }
         public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default)
         {
