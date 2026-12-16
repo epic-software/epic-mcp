@@ -113,7 +113,8 @@ export function FlagDetails({ options }: { options: FlagDetailOptions }) {
     }
   })
   return <>
-    <PageHeaderControls.Provider value={options.projectControls ? projectControls : null}><EpicChrome home="#/workspace/review" navigation={[]}>
+    <PageHeaderControls.Provider value={options.projectControls ? projectControls : null}><EpicChrome home="#/workspace/review" navigation={[]}
+      modules={[{ id: "workspace", title: "Workspace" }]} active="workspace" onSelectModule={() => undefined}>
       <ReviewProvider hash={hash || "#/workspace/review"} gateway={gateway} workspace={workspace}
         location={resolveReviewLocation(hash || "#/workspace/review")}><ReviewsView /></ReviewProvider>
     </EpicChrome></PageHeaderControls.Provider>

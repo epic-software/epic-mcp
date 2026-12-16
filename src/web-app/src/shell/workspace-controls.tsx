@@ -1,27 +1,11 @@
 import type { ReactNode } from "react"
 import type { WorkspaceContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
-import type { ViewId } from "@epic/web-ui/router"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 
-import type { EpicView } from "./routes"
 import type { useWorkspaceSelection } from "./workspace-selection"
 
 type Selection = ReturnType<typeof useWorkspaceSelection>
-
-export function AppSelector({ views, active, selectView }: {
-  views: readonly EpicView[]; active: ViewId; selectView: (id: ViewId) => void
-}) {
-  if (views.length < 2) return null
-  return <select aria-label="Epic module" value={active}
-    className="h-8 shrink-0 rounded-md border bg-background px-2 text-sm text-foreground"
-    onChange={event => {
-      const view = views.find(item => item.id === event.target.value)
-      if (view) selectView(view.id)
-    }}>
-    {views.map(view => <option key={view.id} value={view.id}>{view.title}</option>)}
-  </select>
-}
 
 export function WorkspaceControls({ workspace, linkContext, canLinkWorkspaces, selection, blocked, showWorkspaceLinks, displayControl }: {
   workspace?: WorkspaceIdentity; linkContext?: WorkspaceContext; canLinkWorkspaces: boolean; selection: Selection
