@@ -55,7 +55,7 @@ public sealed class DesignerReadingTests
         };
 
         // Act
-        CallToolResult actual = await app.ReadTools(authorization).Read(address, null, DesignerPage.DefaultLimit, cancellationToken);
+        CallToolResult actual = await app.ReadTools(authorization).Read(address, null, DesignerPage.DefaultLimit, cancellationToken: cancellationToken);
 
         // Assert
         JsonObject content = Content(actual);
@@ -77,7 +77,7 @@ public sealed class DesignerReadingTests
         DesignerReadTools tools = app.ReadTools(new RecordingAuthorization());
 
         // Act
-        JsonObject catalog = Content(await tools.Catalog(s_workspace, cancellationToken));
+        JsonObject catalog = Content(await tools.Catalog(s_workspace, cancellationToken: cancellationToken));
         JsonObject domainEntry = catalog["domains"]!.AsArray().Single(domain => domain!["id"]!.GetValue<string>() == model.Domain)!.AsObject();
         JsonObject workspace = await ReadAsync(tools, catalog["address"]!.GetValue<string>(), cancellationToken);
         JsonObject domain = await ReadAsync(tools, domainEntry["address"]!.GetValue<string>(), cancellationToken);
@@ -124,8 +124,8 @@ public sealed class DesignerReadingTests
         string address = $"{Base}/domains/{model.Domain}/scenarios";
 
         // Act
-        JsonObject first = Content(await tools.Read(address, null, 2, cancellationToken));
-        JsonObject last = Content(await tools.Read(address, first["next"]!.GetValue<string>(), 2, cancellationToken));
+        JsonObject first = Content(await tools.Read(address, null, 2, cancellationToken: cancellationToken));
+        JsonObject last = Content(await tools.Read(address, first["next"]!.GetValue<string>(), 2, cancellationToken: cancellationToken));
 
         // Assert
         await Assert.That(Items(first, "scenarios").Select(Id)).IsEquivalentTo(["acquire", "deliver"], CollectionOrdering.Matching);
@@ -155,14 +155,14 @@ public sealed class DesignerReadingTests
         DesignerReadTools tools = app.ReadTools(new RecordingAuthorization());
 
         // Act
-        CallToolResult actual = await tools.Read(address, null, DesignerPage.DefaultLimit, cancellationToken);
+        CallToolResult actual = await tools.Read(address, null, DesignerPage.DefaultLimit, cancellationToken: cancellationToken);
 
         // Assert
         await Assert.That(actual.IsError).IsTrue();
         await Assert.That(((await Assert.That(actual.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo(DesignerReads.NotFound);
         await Assert.That(actual.StructuredContent).IsNull();
         await Assert.That(actual.Meta!["epic/failure"]!.ToJsonString()).IsEqualTo(
-            (await tools.Read("epic://designer/", null, DesignerPage.DefaultLimit, cancellationToken)).Meta!["epic/failure"]!.ToJsonString());
+            (await tools.Read("epic://designer/", null, DesignerPage.DefaultLimit, cancellationToken: cancellationToken)).Meta!["epic/failure"]!.ToJsonString());
     }
 
     /// <summary>
@@ -177,7 +177,7 @@ public sealed class DesignerReadingTests
         DesignerReadTools tools = app.ReadTools(new RecordingAuthorization());
 
         // Act
-        CallToolResult actual = await tools.Catalog(new Guid("90000000-0000-0000-0000-000000000099"), cancellationToken);
+        CallToolResult actual = await tools.Catalog(new Guid("90000000-0000-0000-0000-000000000099"), cancellationToken: cancellationToken);
 
         // Assert
         await Assert.That(actual.IsError).IsTrue();
@@ -200,7 +200,7 @@ public sealed class DesignerReadingTests
         DesignerReadTools tools = app.ReadTools(authorization, kind);
 
         // Act
-        CallToolResult actual = await tools.Read($"{Base}/requirements", null, DesignerPage.DefaultLimit, cancellationToken);
+        CallToolResult actual = await tools.Read($"{Base}/requirements", null, DesignerPage.DefaultLimit, cancellationToken: cancellationToken);
 
         // Assert
         await Assert.That(actual.IsError).IsNotEqualTo(true);
@@ -258,7 +258,7 @@ public sealed class DesignerReadingTests
         new("Sales", "Customer requests a quote", ["Customer reference"], ["Read an incoming order"]), ["Order placed"], [], [], "Acquisition");
 
     private static async Task<JsonObject> ReadAsync(DesignerReadTools tools, string address, CancellationToken cancellationToken) =>
-        Content(await tools.Read(address, null, DesignerPage.DefaultLimit, cancellationToken));
+        Content(await tools.Read(address, null, DesignerPage.DefaultLimit, cancellationToken: cancellationToken));
 
     private static JsonObject Content(CallToolResult result) =>
         JsonNode.Parse(result.StructuredContent?.GetRawText() ?? throw new InvalidOperationException(
@@ -268,10 +268,11 @@ public sealed class DesignerReadingTests
 
     private static string Id(JsonObject item) => item["id"]!.GetValue<string>();
 
-    // The result as the replaced tool writes it: without the addresses a read adds.
+    // The result as the replaced tool writes it: without the addresses a read adds, and without the storage that answered.
     private static string WithoutAddresses(JsonObject result)
     {
         JsonNode copy = result.DeepClone();
+        copy.AsObject().Remove("storage");
         Strip(copy);
         return copy.ToJsonString();
 

@@ -1,6 +1,8 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Epic.Modules.Designer;
 using Epic.Modules.Designer.Composition;
+using Epic.Testing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -46,6 +48,127 @@ public sealed partial class DesignerToolSurfaceTests
 
         // Assert
         await Assert.That(actual).IsEmpty();
+    }
+
+    /// <summary>
+    /// The tools that read by address and take typed requests, which a host that several people share lists without
+    /// the others, name no other Designer tool in their descriptions or schemas.
+    /// </summary>
+    /// <param name="connected">True for a PC that is connected to a host.</param>
+    /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
+    [Test]
+    [EpicRequirement("designer-address-reads")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ListAsync_ToolsOfEveryInstallation_NameNoOtherDesignerTool(bool connected, CancellationToken cancellationToken)
+    {
+        // Arrange
+        string[] everywhere = ["designer_catalog", "designer_read", "designer_change"];
+        DesignerModule module = LocalDesignerModule.Create(Epic.Testing.NoDatabase.Path, connected ? Epic.Testing.ConnectedIndex.Settings : null);
+        string[] others = [.. module.Features.Where(feature => feature.Kind == "tool" && !everywhere.Contains(feature.Name)).Select(feature => feature.Name)];
+
+        // Act
+        IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
+
+        // Assert
+        string[] texts = [.. tools.Where(tool => everywhere.Contains(tool.Name)).Select(tool => JsonSerializer.Serialize(tool))];
+        await Assert.That((texts.Length, string.Join(",", others.Where(other => texts.Any(text => Regex.IsMatch(text, $@"\b{other}\b", RegexOptions.CultureInvariant))))))
+            .IsEqualTo((3, ""));
+    }
+
+    /// <summary>
+    /// A PC that is connected to a host lists the tools of a PC, and each of them declares its surface.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
+    [Test]
+    [EpicRequirement("designer-connected-storage")]
+    public async Task ProblemsAsync_DesignerModuleOfAConnectedPc_ReportsNothing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        DesignerModule module = LocalDesignerModule.Create(Epic.Testing.NoDatabase.Path, Epic.Testing.ConnectedIndex.Settings);
+
+        // Act
+        IReadOnlyList<string> actual = await ToolSurface.ProblemsAsync(module, cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
+    }
+
+    /// <summary>
+    /// Both read tools take storage with the words that the read tools of Index give it, and the values connected and local.
+    /// </summary>
+    /// <param name="tool">The read tool.</param>
+    /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
+    [Test]
+    [EpicRequirement("designer-connected-storage")]
+    [Arguments("designer_catalog")]
+    [Arguments("designer_read")]
+    public async Task ListAsync_ReadTool_TakesStorageAsIndexDoes(string tool, CancellationToken cancellationToken)
+    {
+        // Arrange
+        DesignerModule module = LocalDesignerModule.Create(Epic.Testing.NoDatabase.Path, Epic.Testing.ConnectedIndex.Settings);
+
+        // Act
+        IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
+
+        // Assert
+        JsonElement storage = tools.Single(listed => listed.Name == tool).InputSchema.GetProperty("properties").GetProperty("storage");
+        await Assert.That((storage.GetProperty("description").GetString(), storage.ToString().Contains("\"connected\"", StringComparison.Ordinal),
+                storage.ToString().Contains("\"local\"", StringComparison.Ordinal)))
+            .IsEqualTo(("Where the models are kept: connected for the host this installation is connected to, local for the database on this PC. " +
+                "The two hold separate models. Omit it or pass null for the installation's own storage: connected when a host is configured, local otherwise.",
+                true, true));
+    }
+
+    /// <summary>
+    /// On a connected PC the description of designer_change says, in the words of index_change, that a change is made
+    /// on this PC and that nothing reaches the host. A PC on its own keeps the description it had.
+    /// </summary>
+    /// <param name="connected">True for a PC that is connected to a host.</param>
+    /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
+    [Test]
+    [EpicRequirement("designer-connected-storage")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ListAsync_DesignerChange_SaysOnAConnectedPcThatTheChangeStaysOnThePc(bool connected, CancellationToken cancellationToken)
+    {
+        // Arrange
+        DesignerModule module = LocalDesignerModule.Create(Epic.Testing.NoDatabase.Path, connected ? Epic.Testing.ConnectedIndex.Settings : null);
+
+        // Act
+        IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
+
+        // Assert
+        string description = tools.Single(tool => tool.Name == "designer_change").Description!;
+        await Assert.That((description.StartsWith("Changes Designer models on this PC with one typed request: ", StringComparison.Ordinal),
+                description.EndsWith(" Nothing reaches the host.", StringComparison.Ordinal), description.Contains("host", StringComparison.Ordinal)))
+            .IsEqualTo((connected, connected, connected));
+    }
+
+    /// <summary>
+    /// The server instructions of a connected PC say which storage the read tools read and that designer_change writes
+    /// on this PC; those of a PC on its own say nothing of a host.
+    /// </summary>
+    /// <param name="connected">True for a PC that is connected to a host.</param>
+    /// <param name="cancellationToken">Cancels the session when the test run stops.</param>
+    [Test]
+    [EpicRequirement("designer-connected-storage")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Instructions_DesignerModule_SayOnAConnectedPcThatChangesStayOnThePc(bool connected, CancellationToken cancellationToken)
+    {
+        // Arrange
+        DesignerModule module = LocalDesignerModule.Create(Epic.Testing.NoDatabase.Path, connected ? Epic.Testing.ConnectedIndex.Settings : null);
+
+        // Act
+        await using InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module, module.ConfigureServices, cancellationToken);
+
+        // Assert
+        string instructions = session.Client.ServerInstructions!;
+        await Assert.That((instructions.EndsWith(" With a host, designer_catalog and designer_read read its models unless they pass storage " +
+                "local; designer_change writes on this PC only.", StringComparison.Ordinal),
+                instructions.Contains("host", StringComparison.Ordinal)))
+            .IsEqualTo((connected, connected));
     }
 
     /// <summary>

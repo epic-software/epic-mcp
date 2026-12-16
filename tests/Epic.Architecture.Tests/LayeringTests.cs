@@ -293,7 +293,8 @@ public sealed class LayeringTests
     }
 
     /// <summary>
-    /// Keeps the SQLite storage of Designer in the composition project, which composes the module for a PC.
+    /// Keeps the SQLite storage of Designer in the composition project, which composes the module for a PC, with the
+    /// remote services and the host connection of a PC that is connected to a host.
     /// </summary>
     [Test]
     [EpicRequirement("project-boundaries")]
@@ -305,7 +306,8 @@ public sealed class LayeringTests
         string[] actual = [.. ProjectDependencies("Epic.Modules.Designer.Composition").Order(StringComparer.Ordinal)];
 
         // Assert
-        await Assert.That(actual).IsEquivalentTo(["Epic.Designer.Data.Sql", "Epic.Infra.Sqlite", "Epic.Modules.Designer"], CollectionOrdering.Matching);
+        await Assert.That(actual).IsEquivalentTo(["Epic.Designer.Data.Remote", "Epic.Designer.Data.Sql", "Epic.Infra.Hosted", "Epic.Infra.Sqlite",
+            "Epic.Modules.Designer"], CollectionOrdering.Matching);
     }
 
     /// <summary>

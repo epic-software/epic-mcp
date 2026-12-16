@@ -264,7 +264,7 @@ public sealed class ConnectedDesignerTests
         await using ServiceProvider client = ConnectedDesignerHost.Client(transport);
 
         // Act
-        Task Read() => client.GetRequiredService<IDesignerDefinitions>().ListDomainsAsync(s_workspace, cancellationToken);
+        Task Read() => client.GetRequiredKeyedService<IDesignerDefinitions>(DesignerStorage.Connected).ListDomainsAsync(s_workspace, cancellationToken);
 
         // Assert
         DesignerStorageException? failure = await Assert.That(Read).ThrowsExactly<DesignerStorageException>();
@@ -285,8 +285,8 @@ public sealed class ConnectedDesignerTests
         var host = new ScriptedHost();
         using var transport = new HostTransport(host, TimeSpan.FromSeconds(10));
         await using ServiceProvider client = ConnectedDesignerHost.Client(transport);
-        IDesignerDefinitions definitions = client.GetRequiredService<IDesignerDefinitions>();
-        IDesignerRequirements requirements = client.GetRequiredService<IDesignerRequirements>();
+        IDesignerDefinitions definitions = client.GetRequiredKeyedService<IDesignerDefinitions>(DesignerStorage.Connected);
+        IDesignerRequirements requirements = client.GetRequiredKeyedService<IDesignerRequirements>(DesignerStorage.Connected);
 
         // Act
         Task Remove() => removal switch

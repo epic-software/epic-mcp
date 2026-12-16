@@ -29,14 +29,19 @@ namespace Epic.Modules.Designer.Requests;
 /// for every name, so a type that the kind does not offer gets the same receipt as a name no kind knows.
 /// </para>
 /// <para>
+/// The tool takes no storage. It runs on the services without a key, which are those of the database of the
+/// installation, so on a PC that is connected to a host it writes on this PC, as <c>index_change</c> does, and nothing
+/// reaches the host.
+/// </para>
+/// <para>
 /// The class and its tool method are <c>partial</c> so the MCP SDK generator copies each <c>param</c> text of the
 /// method into the input schema, where a model reads it. <see cref="Declare"/> completes what the registry decides.
 /// </para>
 /// </remarks>
-/// <param name="requests">The request types of the installation and the pipeline that runs them.</param>
+/// <param name="pipeline">The pipeline of the installation, the one instance the module registers, which a host's API also resolves.</param>
 /// <param name="operations">The application operations that a request runs on, in the storage of the installation.</param>
 /// <param name="authorization">The permissions and the budget of the caller.</param>
-internal sealed partial class DesignerRequestTools(DesignerChangePipeline requests, DesignerRequestOperations operations,
+internal sealed partial class DesignerRequestTools(RequestPipeline<DesignerRequestOperations> pipeline, DesignerRequestOperations operations,
     ICapabilityAuthorization authorization)
 {
     /// <summary>
@@ -62,7 +67,7 @@ internal sealed partial class DesignerRequestTools(DesignerChangePipeline reques
     [Description("Changes Designer models with one typed request.")]
     public async partial ValueTask<CallToolResult> Change([ResolvedByTool] string type, int version, Guid requestId, string target,
         JsonElement input, JsonElement? preconditions = null, CancellationToken cancellationToken = default) =>
-        ToolResults.Receipt(await requests.Pipeline.RunAsync(new(type, version, requestId, target, preconditions, input), s_origin, authorization,
+        ToolResults.Receipt(await pipeline.RunAsync(new(type, version, requestId, target, preconditions, input), s_origin, authorization,
             operations, cancellationToken).ConfigureAwait(false));
 
     /// <summary>
@@ -70,7 +75,9 @@ internal sealed partial class DesignerRequestTools(DesignerChangePipeline reques
     /// </summary>
     /// <remarks>
     /// The description names the request types in plain words, because a client that searches tools reads names and
-    /// descriptions. It names no version: the list of request types says which versions the installation serves.
+    /// descriptions. It names no version: the list of request types says which versions the installation serves. On a
+    /// PC that is connected to a host it says, in the words of <c>index_change</c>, that the change is made on this PC
+    /// and that nothing reaches the host, so a model does not take a change for a change of the host.
     /// </remarks>
     /// <param name="tool">The protocol definition of <see cref="Change"/>, as the SDK generated it.</param>
     /// <param name="registry">The request types that the installation offers.</param>
@@ -80,10 +87,12 @@ internal sealed partial class DesignerRequestTools(DesignerChangePipeline reques
         ArgumentNullException.ThrowIfNull(tool);
         ArgumentNullException.ThrowIfNull(registry);
         RequestToolSchema.Declare(tool, registry, "Designer");
+        bool connected = registry.Kind == InstallationKind.Connected;
         tool.Description = RequestToolSchema.Phrases(registry) is { } does
-            ? $"Changes Designer models with one typed request: {does}. Before the first use of a type, read its contract with " +
-                $"{DesignerReadTools.ReadName}: {registry.CatalogueAddress} lists the types with their versions, and " +
-                $"{ContractAddress.Template} is one contract. An edit carries the version of the latest read as expectedVersion."
+            ? $"Changes Designer models{(connected ? " on this PC" : "")} with one typed request: {does}. Before the first use of a type, " +
+                $"read its contract with {DesignerReadTools.ReadName}: {registry.CatalogueAddress} lists the types with their versions, and " +
+                $"{ContractAddress.Template} is one contract. An edit carries the version of the latest read as expectedVersion." +
+                (connected ? " Nothing reaches the host." : "")
             : $"This installation offers no typed request to change Designer. {registry.CatalogueAddress} lists none.";
     }
 }

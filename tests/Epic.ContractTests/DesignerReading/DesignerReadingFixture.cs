@@ -41,8 +41,9 @@ internal sealed class DesignerReadingFixture(TemporaryDirectory directory, Servi
     /// Builds the read tools as the module would for one call.
     /// </summary>
     internal DesignerReadTools ReadTools(ICapabilityAuthorization authorization, InstallationKind kind = InstallationKind.Standalone) =>
-        new(Definitions, Processes, Requirements, new DesignerInstallation(kind),
-            new DesignerChangeContracts(new(DesignerRequestCatalog.Create(kind), NoRecords.Instance)), authorization, Traces);
+        new(new DesignerStorages(new DesignerReads(Definitions, Processes, Requirements, Traces,
+                new DesignerChangeContracts(new(DesignerRequestCatalog.Create(kind), DesignerToolPolicy.Invocation, NoRecords.Instance))), connected: null),
+            new DesignerInstallation(kind), authorization);
 
     // The read tools record no request.
     private sealed class NoRecords : IRequestRecorder

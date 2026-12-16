@@ -30,6 +30,14 @@ internal static class DesignerToolPolicy
         s_envelope.RunAsync(authorization, actions, actions.Contains(DesignerActions.Write),
             async () => ToolResults.Ok(await operation().ConfigureAwait(false))).AsTask();
 
+    /// <summary>
+    /// Demands capabilities before invoking an operation that builds its own successful result, and reports its
+    /// declared failures as every other Designer tool does.
+    /// </summary>
+    internal static Task<CallToolResult> RunResultAsync(ICapabilityAuthorization authorization, string[] actions, Func<Task<CallToolResult>> operation) =>
+        s_envelope.RunAsync(authorization, actions, actions.Contains(DesignerActions.Write),
+            async () => await operation().ConfigureAwait(false)).AsTask();
+
     private static ModuleOperationFailure? Classify(Exception error) => error switch
     {
         DesignerValidationException => new(ModuleFailure.Validation, error.Message),

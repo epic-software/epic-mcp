@@ -1,4 +1,7 @@
+using Epic.Designer.Data.Remote;
 using Epic.Designer.Data.Sql;
+using Epic.Infra.Hosted.Addressing;
+using Epic.Infra.Hosted.Http;
 using Epic.Requests;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -6,24 +9,45 @@ using Microsoft.Extensions.Logging;
 namespace Epic.Modules.Designer.Composition;
 
 /// <summary>
-/// Keeps the Designer models of this installation in its SQLite database.
+/// Keeps the Designer models of this installation in its SQLite database, and on a PC that is connected to a host
+/// also reaches the models of that host.
 /// </summary>
 /// <param name="databasePath">The absolute path of the database, which the program resolved at start.</param>
-internal sealed class SqliteDesignerStorage(string databasePath) : IDesignerStorageProvider
+/// <param name="hosted">The host the installation is connected to, or <see langword="null"/> for a PC on its own.</param>
+internal sealed class SqliteDesignerStorage(string databasePath, HostSettings? hosted) : IDesignerStorageProvider
 {
     /// <inheritdoc/>
     /// <remarks>An installation on a PC has the provider connections, tokens and Git checkouts of that PC.</remarks>
     public DesignerStoragePorts Ports => DesignerStoragePorts.Providers;
 
     /// <inheritdoc/>
-    /// <remarks>The database on the PC is the only storage of the models.</remarks>
-    public InstallationKind Kind => InstallationKind.Standalone;
+    /// <remarks>
+    /// A PC with a host is connected: its database keeps the local models and the host keeps the connected ones. A PC
+    /// without one is standalone, and its database is the only storage of the models.
+    /// </remarks>
+    public InstallationKind Kind => hosted is null ? InstallationKind.Standalone : InstallationKind.Connected;
 
     /// <inheritdoc/>
-    public void ConfigureServices(IServiceCollection services) => services.AddDesignerPersistence(databasePath);
+    /// <remarks>
+    /// The services of the host are registered under the key of the connected storage, next to the local services,
+    /// over the same signed-in connection as Index and Backlog. The model tools read them; they write through no door
+    /// yet, so the door they would record is the one of a model tool.
+    /// </remarks>
+    public void ConfigureServices(IServiceCollection services)
+    {
+        services.AddDesignerPersistence(databasePath);
+        if (hosted is not null)
+        {
+            services.AddHostConnection(hosted);
+            services.AddRemoteDesignerServices(RequestDoor.ModelTool);
+        }
+    }
 
     /// <inheritdoc/>
-    /// <remarks>A database whose schema was not provisioned stops the start, before a tool can fail on it.</remarks>
+    /// <remarks>
+    /// A database whose schema was not provisioned stops the start, before a tool can fail on it. The host is not
+    /// asked: a PC starts while its host is offline.
+    /// </remarks>
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
         DesignerPersistence.VerifySchemaAsync(databasePath, services.GetService<ILogger<DesignerModule>>(), cancellationToken);
 }

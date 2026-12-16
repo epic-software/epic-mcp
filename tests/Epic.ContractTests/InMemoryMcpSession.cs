@@ -28,6 +28,11 @@ internal sealed class InMemoryMcpSession : IAsyncDisposable
     internal McpClient Client { get; }
 
     /// <summary>
+    /// The services of the server, as the module and the test registered them.
+    /// </summary>
+    internal IServiceProvider Services => _host.Services;
+
+    /// <summary>
     /// Starts a server with the module's registrations and connects a client without declared capabilities.
     /// </summary>
     /// <param name="module">The module whose tools and prompts are registered.</param>

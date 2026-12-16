@@ -49,7 +49,7 @@ internal static class DesignerRequestCatalog
             Fields = Definitions().From(typeof(SaveDomainInput), typeof(DomainInput)).ToFields(),
             Preconditions = new Dictionary<string, string>
             {
-                [DesignerRequestTypes.ExpectedVersion] = "Version of the context as last read from designer_domain_list or designer_domain_read. " +
+                [DesignerRequestTypes.ExpectedVersion] = "Version of the context from the latest read. " +
                     "Required when editing; omit when creating."
             }
         },
@@ -65,7 +65,7 @@ internal static class DesignerRequestCatalog
             Fields = Definitions().From(typeof(SaveConceptInput), typeof(ConceptInput)).ToFields(),
             Preconditions = new Dictionary<string, string>
             {
-                [DesignerRequestTypes.ExpectedVersion] = "Version of the concept as last read from designer_domain_read. Required when editing; omit when creating."
+                [DesignerRequestTypes.ExpectedVersion] = "Version of the concept from the latest read. Required when editing; omit when creating."
             }
         },
         [(CreateMemberRequest.TypeName, 1)] = new(
@@ -94,7 +94,7 @@ internal static class DesignerRequestCatalog
             Fields = Definitions().From(typeof(SaveFieldInput), typeof(FieldInput)).ToFields(),
             Preconditions = new Dictionary<string, string>
             {
-                [DesignerRequestTypes.ExpectedVersion] = "Version of the field as last read from designer_domain_read. Required when editing; omit when creating."
+                [DesignerRequestTypes.ExpectedVersion] = "Version of the field from the latest read. Required when editing; omit when creating."
             }
         },
         [(RemoveFieldRequest.TypeName, 1)] = new(
@@ -111,7 +111,7 @@ internal static class DesignerRequestCatalog
             Fields = new Dictionary<string, string> { ["reason"] = "Why the field goes, in one sentence, for the receipt. Omit for none." },
             Preconditions = new Dictionary<string, string>
             {
-                [DesignerRequestTypes.ExpectedVersion] = "Current version of the field, from designer_domain_read. A different version is refused as a stale edit."
+                [DesignerRequestTypes.ExpectedVersion] = "Current version of the field, from the latest read. A different version is refused as a stale edit."
             }
         },
         [(SaveRelationshipRequest.TypeName, 1)] = new(
@@ -125,12 +125,12 @@ internal static class DesignerRequestCatalog
         {
             Fields = new Dictionary<string, string>
             {
-                ["targetId"] = "ID of the concept the role points to, from designer_domain_read.",
+                ["targetId"] = "ID of the concept the role points to, from designer_catalog or designer_read.",
                 ["kind"] = "Contains when the source owns the target (both classified, target an Entity or ValueObject), References when it only points to it."
             },
             Preconditions = new Dictionary<string, string>
             {
-                [DesignerRequestTypes.ExpectedVersion] = "Current version of the relationship at this role, from designer_domain_read. Omit when the role is free."
+                [DesignerRequestTypes.ExpectedVersion] = "Current version of the relationship at this role, from the latest read. Omit when the role is free."
             }
         },
         [(RemoveRelationshipRequest.TypeName, 1)] = new(
@@ -147,7 +147,7 @@ internal static class DesignerRequestCatalog
             Fields = new Dictionary<string, string> { ["reason"] = "Why the relationship goes, in one sentence, for the receipt. Omit for none." },
             Preconditions = new Dictionary<string, string>
             {
-                [DesignerRequestTypes.ExpectedVersion] = "Current version of the relationship, from designer_domain_read. A different version is refused as a stale edit."
+                [DesignerRequestTypes.ExpectedVersion] = "Current version of the relationship, from the latest read. A different version is refused as a stale edit."
             }
         },
         [(CreateScenarioRequest.TypeName, 1)] = new(
@@ -165,6 +165,13 @@ internal static class DesignerRequestCatalog
                 .From(typeof(CreateScenarioRootFlow), typeof(ScenarioRootFlowInput), "rootFlow")
                 .From(typeof(CreateScenarioSubprocess), typeof(ScenarioSubprocessInput), "rootFlow.subprocesses[]")
                 .From(typeof(CreateScenarioSubprocessStep), typeof(ScenarioStepInput), "rootFlow.subprocesses[].steps[]")
+                .With("id", $"New stable scenario ID chosen by the author, at most {Scenario.MaximumIdLength} characters. " +
+                    "Check the scenarios of the context with designer_read.")
+                .With("narrative", "Authored purpose, starting facts, interaction, outcomes, open questions and catalogue placement. " +
+                    "Use the section and positions from designer_read.")
+                .With("requirementLinks[].requirementId", "ID of an existing shared requirement, from designer_catalog or designer_read.")
+                .With("requirementLinks[].expectedDescriptionVersion", "Wording version from a dry run of this request or from designer_read. " +
+                    "For a reviewed binding, copy the version the person reviewed. Omit for a link made by ID alone.")
                 .With("dryRun", "True checks the scenario and answers what would be created, without storing anything. Omit to create it.")
                 .ToFields()
         },
@@ -184,7 +191,7 @@ internal static class DesignerRequestCatalog
             Fields = Processes().From(typeof(SaveScenarioInput), typeof(SaveScenario)).ToFields(),
             Preconditions = new Dictionary<string, string>
             {
-                [DesignerRequestTypes.ExpectedVersion] = "Version of the scenario as last read from designer_scenario_list. Required when editing; omit when creating."
+                [DesignerRequestTypes.ExpectedVersion] = "Version of the scenario from the latest read. Required when editing; omit when creating."
             }
         },
         [(ReorderScenariosRequest.TypeName, 1)] = new(
@@ -196,7 +203,10 @@ internal static class DesignerRequestCatalog
             Example: new(new("5d9e0f1a-2b3c-4d4e-9f5a-6b7c8d9e0f1a"), DesignerAddress.OfDomain(s_workspace, ExampleDomain),
                 new ReorderScenariosInput("Sales", [new ScenarioOrderItem("take-payment", 2), new ScenarioOrderItem(ExampleScenario, 4)])))
         {
-            Fields = Processes().From(typeof(ReorderScenariosInput), typeof(ReorderScenarios)).ToFields()
+            Fields = Processes().From(typeof(ReorderScenariosInput), typeof(ReorderScenarios))
+                .With("order[].id", "Scenario ID, from designer_catalog or designer_read.")
+                .With("order[].expectedVersion", "Version of the scenario from the latest read.")
+                .ToFields()
         },
         [(SetScenarioFlowRequest.TypeName, 1)] = new(
             Phrase: "set a scenario's root flow",
@@ -212,11 +222,11 @@ internal static class DesignerRequestCatalog
         {
             Fields = new Dictionary<string, string>
             {
-                ["processFlowId"] = "ID of a root flow of the same context, from designer_flow_list. Omit to clear the scenario's flow."
+                ["processFlowId"] = "ID of a root flow of the same context, from designer_catalog or designer_read. Omit to clear the scenario's flow."
             },
             Preconditions = new Dictionary<string, string>
             {
-                [DesignerRequestTypes.ExpectedVersion] = "Version of the scenario as last read from designer_scenario_list."
+                [DesignerRequestTypes.ExpectedVersion] = "Version of the scenario from the latest read."
             }
         },
         [(SaveFlowRequest.TypeName, 1)] = new(
@@ -233,10 +243,12 @@ internal static class DesignerRequestCatalog
             Fields = Processes().From(typeof(SaveFlowInput), typeof(SaveProcessFlow))
                 .From(typeof(FlowStepInput), typeof(ProcessStepInput), "steps[]")
                 .From(typeof(FlowChildPositionInput), typeof(ChildFlowPositionInput), "childPositions[]")
+                .With("parentFlowId", "ID of the parent flow, from designer_catalog or designer_read; null for a root flow.")
+                .With("childPositions[].id", "ID of a direct child flow, from designer_read.")
                 .ToFields(),
             Preconditions = new Dictionary<string, string>
             {
-                [DesignerRequestTypes.ExpectedVersion] = "Structure version of the flow as last read from designer_flow_read. Required when editing; omit when creating."
+                [DesignerRequestTypes.ExpectedVersion] = "Structure version of the flow from the latest read. Required when editing; omit when creating."
             }
         },
         [(EditRequirementRequest.TypeName, 1)] = new(
@@ -245,7 +257,7 @@ internal static class DesignerRequestCatalog
             Does: "Edits shared requirement wording using the current wording version. The change applies to every step that uses " +
                 "the requirement; earlier assessments are then marked as made against earlier wording. Refused when the wording " +
                 "changed since you read it.",
-            Target: "Address of the requirement: the workspace and the requirement ID from designer_requirement_list.",
+            Target: "Address of the requirement: the workspace and the requirement ID from designer_catalog or designer_read.",
             Example: new(new("8a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"), DesignerAddress.OfRequirement(s_workspace, ExampleRequirement),
                 new EditRequirementInput("The clerk confirms the order within one working day."))
             {
@@ -255,7 +267,7 @@ internal static class DesignerRequestCatalog
             Fields = Requirements().From(typeof(EditRequirementInput), typeof(EditRequirement)).ToFields(),
             Preconditions = new Dictionary<string, string>
             {
-                [DesignerRequestTypes.ExpectedVersion] = "Wording version as last read, the descriptionVersion from designer_requirement_list."
+                [DesignerRequestTypes.ExpectedVersion] = "Wording version from the latest read: the descriptionVersion of the requirement."
             }
         },
         [(LinkRequirementRequest.TypeName, 1)] = new(
@@ -264,24 +276,26 @@ internal static class DesignerRequestCatalog
             Does: "Applies a shared requirement to one active step, or reactivates an earlier link. A new requirement ID with a " +
                 "description creates the requirement in the same step. Refused when an existing ID is given other wording.",
             Target: "Address of the requirement: the workspace and the requirement ID, such as REQ-01, at most 200 characters; " +
-                "letter case is ignored. An ID from designer_requirement_list reuses that requirement.",
+                "letter case is ignored. An ID from designer_catalog or designer_read reuses that requirement.",
             Example: new(new("9b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"), DesignerAddress.OfRequirement(s_workspace, ExampleRequirement),
                 new LinkRequirementInput(ExampleStep, "The clerk confirms the order within two working days.")))
         {
-            Fields = Requirements().From(typeof(LinkRequirementInput), typeof(LinkStepRequirement)).ToFields()
+            Fields = Requirements().From(typeof(LinkRequirementInput), typeof(LinkStepRequirement))
+                .With("stepId", "ID of an active step, from designer_read.")
+                .ToFields()
         },
         [(UnlinkRequirementRequest.TypeName, 1)] = new(
             Phrase: "unlink a requirement from a step",
             Summary: "Unlinks a shared requirement from one step while its implementation history stays.",
             Does: "Unlinks a requirement from one step while retaining its implementation history. The requirement stays. " +
                 "Unlinking a link that is not active changes nothing.",
-            Target: "Address of the requirement: the workspace and the requirement ID from designer_requirement_list.",
+            Target: "Address of the requirement: the workspace and the requirement ID from designer_catalog or designer_read.",
             Example: new(new("0c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f"), DesignerAddress.OfRequirement(s_workspace, ExampleRequirement),
                 new UnlinkRequirementInput(ExampleStep)))
         {
             Fields = new Dictionary<string, string>
             {
-                ["stepId"] = "ID of the step, from designer_scenario_trace or designer_flow_read.",
+                ["stepId"] = "ID of the step, from designer_read.",
                 ["reason"] = "Why the link goes, in one sentence, for the receipt. Omit for none."
             }
         }

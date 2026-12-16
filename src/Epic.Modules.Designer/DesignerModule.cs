@@ -83,21 +83,22 @@ public sealed class DesignerModule : IMcpModule
     ];
 
     private const string Opening =
-        "Designer models business processes in an Epic workspace: contexts with concepts, scenarios with flows and steps, ";
+        "Designer models business processes in a workspace: contexts with concepts, scenarios with flows and steps, ";
 
+    // The instructions of all modules share one budget, so each rule is one short sentence.
     private const string Rules =
-        "Start with " + DesignerReadTools.CatalogName + " for a workspace from " + DesignerDefinitionTools.WorkspaceListName +
-        ", and read the addresses it returns with " + DesignerReadTools.ReadName + ". Change the model with " +
-        DesignerRequestTools.ChangeName + " after you read the contract of the request type. A catalogue scenario and a child " +
-        "process flow are different records. An edit carries the version of the latest read: when the model changed, read it again.";
+        "Start with " + DesignerReadTools.CatalogName + ", read its addresses with " + DesignerReadTools.ReadName +
+        " and change the model with " + DesignerRequestTools.ChangeName + " after reading the contract of the request type. " +
+        "A catalogue scenario is not a child process flow. An edit carries the version of the latest read: after a conflict, " +
+        "read it again.";
 
     /// <summary>
     /// Tells a model where Designer IDs come from and the two rules its edits and evidence depend on.
     /// </summary>
     internal const string Instructions =
-        Opening + "shared requirements, and evidence from Git repositories. " + Rules + " To record evidence, read " +
+        Opening + "shared requirements and Git evidence. " + Rules + " To record evidence, read " +
         DesignerTraceTools.ScenarioTraceName + ", take the branch head from " + DesignerSourceTools.GitSourceInspectName +
-        ", preview the code with " + DesignerEvidenceTools.GitCodeInspectName + " and pass its previewId to " +
+        " and pass the previewId of " + DesignerEvidenceTools.GitCodeInspectName + " to " +
         DesignerEvidenceTools.ImplementationUpdateRecordName + ".";
 
     /// <summary>
@@ -106,17 +107,48 @@ public sealed class DesignerModule : IMcpModule
     /// </summary>
     internal const string ModelInstructions = Opening + "and shared requirements. " + Rules;
 
+    /// <summary>
+    /// Tells a model of a PC that is connected to a host how a read picks between the models of the host and those of
+    /// this PC, and that a change stays on this PC, in the words the instructions of Index use for the same facts.
+    /// </summary>
+    /// <remarks>
+    /// The instructions of all modules share one budget, so this states only the two rules; the argument and the
+    /// tool descriptions say the rest.
+    /// </remarks>
+    internal const string ConnectedStorages =
+        " With a host, " + DesignerReadTools.CatalogName + " and " + DesignerReadTools.ReadName +
+        " read its models unless they pass storage local; " + DesignerRequestTools.ChangeName + " writes on this PC only.";
+
+    private RequestRegistry<DesignerRequestOperations>? _requests;
+
     private bool Providers => _storage.Ports.HasFlag(DesignerStoragePorts.Providers);
+
+    // The registry follows the kind of the storage. It is built on first use, as the module is composed, and stops the
+    // composition when a request type has no text.
+    private RequestRegistry<DesignerRequestOperations> Requests => _requests ??= DesignerRequestCatalog.Create(_storage.Kind);
 
     /// <inheritdoc />
     /// <remarks>
+    /// <para>
     /// What needs the provider connections of a PC is registered only when the installation serves them, so nothing
     /// asks for a provider service that is not there.
+    /// </para>
+    /// <para>
+    /// The pipeline of typed requests is registered here, once, as <see cref="RequestPipeline{TServices}"/> of
+    /// <see cref="DesignerRequestOperations"/>, for the kind of the storage and with the request log as its recorder.
+    /// <c>designer_change</c> runs on that instance, and a host that composes the module and maps the Designer API
+    /// resolves the same instance for its route of typed requests.
+    /// </para>
     /// </remarks>
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddServerInstructions(Providers ? Instructions : ModelInstructions);
+        string instructions = Providers ? Instructions : ModelInstructions;
+        services.AddServerInstructions(_storage.Kind == InstallationKind.Connected ? instructions + ConnectedStorages : instructions);
         _storage.ConfigureServices(services);
+        RequestRegistry<DesignerRequestOperations> requests = Requests;
+        services.AddRequestLog();
+        services.AddSingleton(provider => new RequestPipeline<DesignerRequestOperations>(requests, DesignerToolPolicy.Invocation,
+            provider.GetRequiredService<IRequestRecorder>()));
         services.AddSingleton(new DesignerInstallation(_storage.Kind));
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
@@ -147,18 +179,22 @@ public sealed class DesignerModule : IMcpModule
     /// <para>
     /// The reads by address and the typed requests are offered on every kind of installation. The registry of the
     /// request types follows the kind of the storage, and the operations a request runs on are resolved from the
-    /// services of the installation for each call.
+    /// services of the installation for each call: those without a key, so a change is made in the database of the
+    /// installation on every kind.
+    /// </para>
+    /// <para>
+    /// The reads by address take a storage. Their storages are composed here from the services the installation
+    /// registered: the local ones always, and those of a host under the key of the connected storage when there is one.
     /// </para>
     /// <para>The prompts name the evidence tools, so they are offered only with the provider ports.</para>
     /// </remarks>
     public void ConfigureMcp(IMcpServerBuilder server)
     {
-        RequestRegistry<DesignerRequestOperations> requests = DesignerRequestCatalog.Create(_storage.Kind);
-        server.Services.AddRequestLog();
-        server.Services.AddSingleton(provider => new DesignerChangePipeline(requests, provider.GetRequiredService<IRequestRecorder>()));
+        RequestRegistry<DesignerRequestOperations> requests = Requests;
         server.Services.AddSingleton<DesignerChangeContracts>();
+        server.Services.AddSingleton(DesignerStorages.Compose);
         server.Services.TryAddTransient(provider => ActivatorUtilities.CreateInstance<DesignerRequestOperations>(provider));
-        AddTool<DesignerReadTools>(server, nameof(DesignerReadTools.Catalog), _ => { });
+        AddTool<DesignerReadTools>(server, nameof(DesignerReadTools.Catalog), DesignerReadTools.DeclareCatalog);
         AddTool<DesignerReadTools>(server, nameof(DesignerReadTools.Read), DesignerReadTools.Declare);
         AddTool<DesignerRequestTools>(server, nameof(DesignerRequestTools.Change), tool => DesignerRequestTools.Declare(tool, requests));
         server

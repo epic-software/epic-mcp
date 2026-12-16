@@ -1,18 +1,16 @@
 using System.Collections.Concurrent;
+using System.IO.Pipelines;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using Epic.ContractTests.DesignerRequests;
 using Epic.Database.Migrations;
-using Epic.Designer;
 using Epic.Designer.Contracts;
 using Epic.Designer.Data.Remote;
-using Epic.Designer.Data.Sql;
-using Epic.Designer.Requests;
 using Epic.Infra.Hosted.Http;
 using Epic.Mcp;
 using Epic.Modules.Designer;
 using Epic.Modules.Designer.Api;
-using Epic.Modules.Designer.Requests;
 using Epic.Requests;
 using Epic.Testing;
 using Epic.Workspace;
@@ -26,14 +24,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using WorkspaceModel = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests.ConnectedMode;
 
 /// <summary>
-/// A shared host in the test process: the Designer API over the real local services, a database from the production
-/// migrator, the registry of a shared host and the real pipeline. A PC reaches it through the remote Designer services
-/// over the signed-in host connection.
+/// A shared host in the test process, composed as a host composes it: the Designer module on the database of the host,
+/// declared as a shared host, with its tools offered over MCP and the Designer API mapped. The API resolves the
+/// pipeline that the module registered. A PC reaches the host through the remote Designer services over the signed-in
+/// host connection.
 /// </summary>
 internal sealed class ConnectedDesignerHost : IAsyncDisposable
 {
@@ -60,15 +61,26 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
     private readonly ServiceProvider _client;
 
     private ConnectedDesignerHost(TemporaryDirectory directory, WebApplication app, HostTransport transport, ServiceProvider client,
-        HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands)
+        McpClient tools, HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands)
     {
         _directory = directory;
         _app = app;
         _transport = transport;
         _client = client;
+        Tools = tools;
         Granted = granted;
         Demands = demands;
     }
+
+    /// <summary>
+    /// Gets a client of the MCP tools of the host, which the host offers next to its API.
+    /// </summary>
+    internal McpClient Tools { get; }
+
+    /// <summary>
+    /// Gets the transport to the host, as a PC that is connected to it uses it.
+    /// </summary>
+    internal HostTransport Transport => _transport;
 
     /// <summary>
     /// Gets the policies that the signed-in person holds. A test removes one to take it away.
@@ -91,9 +103,9 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
     internal T Local<T>() where T : notnull => _app.Services.GetRequiredService<T>();
 
     /// <summary>
-    /// Gets a remote service of the PC, which calls the host.
+    /// Gets a remote service of the PC, which calls the host. It is registered under the key of the connected storage.
     /// </summary>
-    internal T Remote<T>() where T : notnull => _client.GetRequiredService<T>();
+    internal T Remote<T>() where T : notnull => _client.GetRequiredKeyedService<T>(DesignerStorage.Connected);
 
     /// <summary>
     /// Creates the database with the two workspaces, starts the host and connects a PC to it.
@@ -109,10 +121,14 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
 
         var granted = new HashSet<string>(StringComparer.Ordinal) { DesignerEndpoints.ReadPolicy, DesignerEndpoints.WritePolicy };
         var demands = new ConcurrentQueue<CapabilityCheck>();
-        WebApplication app = Host(file, granted, demands);
+        var input = new Pipe();
+        var output = new Pipe();
+        WebApplication app = Host(file, granted, demands, input, output);
         await app.StartAsync(cancellationToken);
+        McpClient tools = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
+            cancellationToken: cancellationToken);
         var transport = new HostTransport(new Loopback(new Uri(app.Urls.Single())), TimeSpan.FromSeconds(30));
-        return new(directory, app, transport, Client(transport), granted, demands);
+        return new(directory, app, transport, Client(transport), tools, granted, demands);
     }
 
     /// <summary>
@@ -166,6 +182,7 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        await Tools.DisposeAsync();
         await _client.DisposeAsync();
         _transport.Dispose();
         await _app.StopAsync();
@@ -191,23 +208,21 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
         }
     }
 
-    private static WebApplication Host(string file, HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands)
+    // The module registers the services, the request log and the pipeline; the host adds what is its own: the workspaces
+    // a person may see, the authorization, the subject of the sign-in, and the transport of its MCP tools.
+    private static WebApplication Host(string file, HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands, Pipe input, Pipe output)
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddWorkspacePersistence(file, WorkspaceAccess.Only(Workspace));
         builder.Services.AddSingleton<TimeProvider>(Clock());
-        builder.Services.AddDesignerPersistence(file);
-        builder.Services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
-        builder.Services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
-        builder.Services.AddSingleton<IDesignerScenarioCreation, DesignerScenarioCreation>();
-        builder.Services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
-        builder.Services.AddRequestLog();
-        builder.Services.AddSingleton(provider => new RequestPipeline<DesignerRequestOperations>(DesignerRequestCatalog.Create(InstallationKind.Shared),
-            DesignerToolPolicy.Invocation, provider.GetRequiredService<IRequestRecorder>()));
+        var module = new DesignerModule(new DesignerKindStorage(file, InstallationKind.Shared));
+        module.ConfigureServices(builder.Services);
         builder.Services.AddSingleton<ICapabilityAuthorization>(new RecordingAuthorization(demands));
         builder.Services.AddDesignerApi(_ => Subject);
+        module.ConfigureMcp(builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
+            .WithToolBoundary());
         builder.Services.AddAuthentication(TestScheme).AddScheme<AuthenticationSchemeOptions, SignedIn>(TestScheme, null);
         builder.Services.AddAuthorization(options =>
         {
