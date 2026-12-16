@@ -99,6 +99,7 @@ public sealed class LayeringTests
     [Arguments("Epic.Designer.Data.EntityFramework")]
     [Arguments("Epic.Designer.Data.Sql")]
     [Arguments("Epic.Modules.Designer")]
+    [Arguments("Epic.Modules.Designer.Composition")]
     [Arguments("Epic.Backlog")]
     [Arguments("Epic.Backlog.Data.Sql")]
     [Arguments("Epic.Modules.Backlog")]
@@ -258,6 +259,7 @@ public sealed class LayeringTests
     [Arguments("Epic.Designer.Data.EntityFramework")]
     [Arguments("Epic.Designer.Data.Sql")]
     [Arguments("Epic.Modules.Designer")]
+    [Arguments("Epic.Modules.Designer.Composition")]
     public async Task Designer_LeavesProviderAccessToWorkspace(string project)
     {
         // Arrange
@@ -268,6 +270,42 @@ public sealed class LayeringTests
         // Assert
         await Assert.That(actual).DoesNotContain(dependency =>
             dependency.StartsWith("Epic.Connectors.", StringComparison.Ordinal) || dependency.EndsWith(".Data.Providers", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Keeps the Designer module free of every database: the process that composes it supplies the storage, and
+    /// nothing the module can reach opens the SQLite database.
+    /// </summary>
+    [Test]
+    [EpicRequirement("project-boundaries")]
+    public async Task DesignerModule_ReachesNoSqliteStorage()
+    {
+        // Arrange
+
+        // Act
+        string[] projects = [.. Reachable("Epic.Modules.Designer").Order(StringComparer.Ordinal)];
+        string[] packages = [.. projects.Append("Epic.Modules.Designer").SelectMany(project => Dependencies(project, "PackageReference")).Distinct()];
+
+        // Assert
+        await Assert.That(projects).DoesNotContain(project => project.Contains(".Data.Sql", StringComparison.Ordinal)
+            || project is "Epic.Infra.Sqlite" or "Epic.Database.Migrations");
+        await Assert.That(packages).DoesNotContain(package => package.Contains("Sqlite", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Keeps the SQLite storage of Designer in the composition project, which composes the module for a PC.
+    /// </summary>
+    [Test]
+    [EpicRequirement("project-boundaries")]
+    public async Task DesignerComposition_ComposesTheModuleOnItsSqliteStorage()
+    {
+        // Arrange
+
+        // Act
+        string[] actual = [.. ProjectDependencies("Epic.Modules.Designer.Composition").Order(StringComparer.Ordinal)];
+
+        // Assert
+        await Assert.That(actual).IsEquivalentTo(["Epic.Designer.Data.Sql", "Epic.Infra.Sqlite", "Epic.Modules.Designer"], CollectionOrdering.Matching);
     }
 
     /// <summary>
@@ -628,6 +666,49 @@ public sealed class LayeringTests
             || project is "Epic.Infra.Sqlite" or "Epic.Database.Migrations");
         await Assert.That(packages).DoesNotContain(package => package.Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase)
             || package.Contains("Sqlite", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Keeps the remote Designer adapter on the application interfaces and the host connection, and away from local
+    /// storage: nothing it can reach opens the local database.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C13")]
+    public async Task RemoteDesignerAdapter_ReachesNoLocalStorage()
+    {
+        // Arrange
+
+        // Act
+        string[] projects = [.. Reachable("Epic.Designer.Data.Remote").Order(StringComparer.Ordinal)];
+        string[] packages = [.. projects.Append("Epic.Designer.Data.Remote").SelectMany(project => Dependencies(project, "PackageReference")).Distinct()];
+
+        // Assert
+        await Assert.That(ProjectDependencies("Epic.Designer.Data.Remote")).IsEquivalentTo(["Epic.Designer", "Epic.Infra.Hosted"]);
+        await Assert.That(projects).DoesNotContain(project => project.Contains(".Data.", StringComparison.Ordinal)
+            || project is "Epic.Infra.Sqlite" or "Epic.Database.Migrations");
+        await Assert.That(packages).DoesNotContain(package => package.Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase)
+            || package.Contains("Sqlite", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Keeps the Designer API on the application and its contracts: it reaches no module, no storage and no MCP SDK, so
+    /// a host composes those.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C13")]
+    public async Task DesignerApi_ReachesNoModuleStorageOrMcp()
+    {
+        // Arrange
+
+        // Act
+        string[] projects = [.. Reachable("Epic.Modules.Designer.Api").Order(StringComparer.Ordinal)];
+        string[] packages = [.. projects.Append("Epic.Modules.Designer.Api").SelectMany(project => Dependencies(project, "PackageReference")).Distinct()];
+
+        // Assert
+        await Assert.That(projects).DoesNotContain(project => project.StartsWith("Epic.Modules.", StringComparison.Ordinal)
+            || project.Contains(".Data.", StringComparison.Ordinal) || project is "Epic.Infra.Sqlite" or "Epic.Database.Migrations" or "Epic.Mcp");
+        await Assert.That(packages).DoesNotContain(package => package.StartsWith("ModelContextProtocol", StringComparison.OrdinalIgnoreCase)
+            || package.Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase) || package.Contains("Sqlite", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

@@ -67,6 +67,58 @@ public sealed class RequestPipelineTests
     }
 
     /// <summary>
+    /// A shared host offers a type that states actions for it, demands those actions, and names the shared kind in
+    /// every capability check.
+    /// </summary>
+    [Test]
+    public async Task SharedRegistry_OffersATypeWithItsOwnActions_AndChecksThemAsShared()
+    {
+        // Arrange
+        var notes = new Notes();
+        var caller = new Caller("notes.share");
+        var type = new AddNote { OfferedIn = InstallationKind.Shared, Actions = ["notes.share"] };
+        var shared = new RequestRegistry<Notes>("notes", InstallationKind.Shared, [new(type, Text())]);
+        RequestPipeline<Notes> sut = Pipeline(registry: shared);
+
+        // Act
+        RequestReceipt receipt = await sut.RunAsync(Envelope(), new(RequestDoor.Http, "person-1"), caller, notes, CancellationToken.None);
+
+        // Assert
+        await Assert.That(shared.TypeNames).IsEquivalentTo(new[] { "notes.add_note" });
+        await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Applied);
+        await Assert.That(caller.Demanded).IsEquivalentTo(new[]
+        {
+            new CapabilityCheck("notes.share", Notebook, "notes.add_note", 1, InstallationKind.Shared, RequestDoor.Http)
+        });
+    }
+
+    /// <summary>
+    /// A shared host leaves out a type that states no actions for it, so a request for that type is refused as a
+    /// type the installation does not offer.
+    /// </summary>
+    [Test]
+    public async Task SharedRegistry_WithoutATypeThatSharedDoesNotOffer_RefusesItsRequestAsUnknown()
+    {
+        // Arrange
+        var notes = new Notes();
+        var caller = new Caller("notes.write");
+        var records = new Records();
+        var shared = new RequestRegistry<Notes>("notes", InstallationKind.Shared, [new(new AddNote { OfferedIn = InstallationKind.Standalone }, Text())]);
+        RequestPipeline<Notes> sut = Pipeline(records, shared);
+
+        // Act
+        RequestReceipt receipt = await sut.RunAsync(Envelope(), new(RequestDoor.Http, "person-1"), caller, notes, CancellationToken.None);
+
+        // Assert
+        await Assert.That(shared.Requests).IsEmpty();
+        await Assert.That(receipt.Code).IsEqualTo(RequestCode.UnknownType);
+        await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Rejected);
+        await Assert.That(caller.Demanded).IsEmpty();
+        await Assert.That(notes.Calls).IsEmpty();
+        await Assert.That(records.Taken.Single().Type).IsEqualTo(RequestRecord.UnknownType);
+    }
+
+    /// <summary>
     /// The registry keeps copies of the dictionaries that a registration hands over. A caller that changes its own
     /// afterwards changes neither the contract nor the text that the registry gives out.
     /// </summary>

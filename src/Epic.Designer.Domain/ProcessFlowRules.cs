@@ -25,8 +25,16 @@ public static class ProcessFlowRules
     /// <summary>
     /// Resolves the immediate parent and rejects a missing, foreign or cyclic ancestor before moving the flow.
     /// </summary>
-    public static ProcessFlow? ResolveParent(ProcessFlow candidate, Func<Guid, ProcessFlow?> findFlow)
+    /// <param name="candidate">The flow as it would be after the edit.</param>
+    /// <param name="findFlow">Finds a retained flow of the domain, or null. It is awaited once per ancestor, nearest first.</param>
+    /// <param name="cancellationToken">Ends the lookups.</param>
+    /// <returns>The direct parent, or null for a root.</returns>
+    /// <exception cref="DefinitionRuleException">An ancestor is missing, foreign or part of a cycle.</exception>
+    public static async Task<ProcessFlow?> ResolveParentAsync(ProcessFlow candidate,
+        Func<Guid, CancellationToken, Task<ProcessFlow?>> findFlow, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(findFlow);
         ProcessFlow? directParent = null;
         var visited = new HashSet<Guid> { candidate.Id };
         Guid? next = candidate.ParentFlowId;
@@ -37,7 +45,7 @@ public static class ProcessFlowRules
                 throw new DefinitionRuleException("A process flow cannot be its own ancestor.");
             }
 
-            ProcessFlow? parent = findFlow(id);
+            ProcessFlow? parent = await findFlow(id, cancellationToken).ConfigureAwait(false);
             if (parent is null || parent.Id != id || parent.WorkspaceId != candidate.WorkspaceId || parent.DomainId != candidate.DomainId)
             {
                 throw new DefinitionRuleException("The parent flow must belong to the same workspace and domain.");

@@ -5,6 +5,7 @@ using Epic.Database.Migrations;
 using Epic.Designer.Data.Sql;
 using Epic.Mcp;
 using Epic.Modules.Designer;
+using Epic.Modules.Designer.Composition;
 using Epic.Reviews;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Contracts.Git;
@@ -423,7 +424,7 @@ internal sealed class WireFixture : IAsyncDisposable
         {
             await Epic.Testing.TestDatabase.CreateAsync(path);
             builder.Services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
-            DesignerModule.ConfigureServices(builder.Services, path);
+            LocalDesignerModule.Create(path).ConfigureServices(builder.Services);
         }
         else
         {

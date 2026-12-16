@@ -13,6 +13,7 @@
     <ProjectReference Include="../Epic.Modules.Backlog.Composition/Epic.Modules.Backlog.Composition.csproj" />
     <ProjectReference Include="../Epic.Modules.Backlog/Epic.Modules.Backlog.csproj" />
     <ProjectReference Include="../Epic.Modules.Designer/Epic.Modules.Designer.csproj" />
+    <ProjectReference Include="../Epic.Modules.Designer.Composition/Epic.Modules.Designer.Composition.csproj" />
     <ProjectReference Include="../Epic.Modules.Reviews/Epic.Modules.Reviews.csproj" />
 
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />

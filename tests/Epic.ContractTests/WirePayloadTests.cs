@@ -4,6 +4,7 @@ using Epic.Designer.Contracts;
 using Epic.Infra.Git;
 using Epic.Mcp;
 using Epic.Modules.Designer;
+using Epic.Modules.Designer.Composition;
 using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
@@ -20,7 +21,7 @@ namespace Epic.ContractTests;
 [Property("Requirement", "frontend-wire-payloads")]
 public sealed class WirePayloadTests
 {
-    private static DesignerModule Sut => new(NoDatabase.Path);
+    private static DesignerModule Sut => LocalDesignerModule.Create(NoDatabase.Path);
 
     [Test]
     public async Task DesignerRead_EmptyDefinitionsAndProviders_UseTheFrontendWireContract(CancellationToken cancellationToken)

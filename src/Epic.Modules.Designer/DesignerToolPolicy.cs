@@ -10,7 +10,12 @@ namespace Epic.Modules.Designer;
 /// </summary>
 internal static class DesignerToolPolicy
 {
-    private static readonly ToolEnvelope s_envelope = new("Designer access is not authorized.", Classify);
+    /// <summary>
+    /// Shares the permission step and the classification of failures between the tools and the pipeline of typed requests.
+    /// </summary>
+    internal static ModuleInvocation Invocation { get; } = new("Designer access is not authorized.", Classify);
+
+    private static readonly ToolEnvelope s_envelope = new(Invocation);
 
     /// <summary>
     /// Applies the same authorization and errors to a local operation.

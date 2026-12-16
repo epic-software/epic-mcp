@@ -6,6 +6,7 @@ using Epic.Designer;
 using Epic.Designer.Contracts;
 using Epic.Mcp;
 using Epic.Modules.Designer;
+using Epic.Modules.Designer.Composition;
 using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
@@ -31,12 +32,12 @@ public sealed class DesignerScenarioCreationTests
     public async Task Create_LargerGraphsDoNotAddReads(CancellationToken cancellationToken)
     {
         using var queries = new DesignerQueryLog();
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path), configure: services =>
+        await using WireFixture app = await WireFixture.StartAsync(LocalDesignerModule.Create(NoDatabase.Path), configure: services =>
         {
             services.AddSingleton<IHostedGitSourceReader, DesignerTests.GitReader>();
             services.AddLogging(builder => builder.AddProvider(queries).AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Information));
         });
-        ScenarioCreationPlan seed = Plan(app, cancellationToken);
+        ScenarioCreationPlan seed = await PlanAsync(app, cancellationToken);
         IDesignerScenarioCreation creation = app.Services.GetRequiredService<IDesignerScenarioCreation>();
         int? baseline = null;
         foreach (int count in new[] { 1, 10, 100 })
@@ -51,7 +52,7 @@ public sealed class DesignerScenarioCreationTests
             };
 
             queries.Clear();
-            creation.Create(plan, Guid.NewGuid(), cancellationToken);
+            await creation.CreateAsync(plan, Guid.NewGuid(), cancellationToken);
             await Assert.That(queries.Predicates("DesignerScenarios")).IsNotEmpty();
             await Assert.That(queries.Predicates("DesignerProcessSteps")).IsEmpty();
             await Assert.That(queries.Predicates("DesignerProcessFlows")).IsEmpty();
@@ -67,9 +68,9 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task PreviewAndCreate_KeepTheCompletePlanAndReplayTheOriginalReceipt(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path),
+        await using WireFixture app = await WireFixture.StartAsync(LocalDesignerModule.Create(NoDatabase.Path),
             configure: services => services.AddSingleton<IHostedGitSourceReader, DesignerTests.GitReader>());
-        ScenarioCreationPlan plan = Plan(app, cancellationToken);
+        ScenarioCreationPlan plan = await PlanAsync(app, cancellationToken);
         var key = Guid.NewGuid();
 
         JsonElement preview = AssertSuccess(await Call(app, "designer_scenario_preview", plan, cancellationToken));
@@ -77,8 +78,8 @@ public sealed class DesignerScenarioCreationTests
         await Assert.That(preview.GetProperty("flows").EnumerateArray().Select(flow => flow.GetProperty("reference").GetString()!))
             .IsEquivalentTo(["root", "pricing", "discount"], CollectionOrdering.Matching);
         await Assert.That(preview.GetProperty("requirementLinks")[0].GetProperty("stepReference").GetString()).IsEqualTo("quote");
-        await Assert.That(Processes(app).ListScenarios(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
-        await Assert.That(Processes(app).ListFlows(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
+        await Assert.That(await Processes(app).ListScenariosAsync(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
+        await Assert.That(await Processes(app).ListFlowsAsync(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
 
         JsonElement created = AssertSuccess(await Call(app, "designer_scenario_create", plan, cancellationToken, key));
         Guid step = created.GetProperty("steps").EnumerateArray()
@@ -98,7 +99,7 @@ public sealed class DesignerScenarioCreationTests
         await Assert.That(link.GetProperty("stepId").GetGuid()).IsEqualTo(step);
         await Assert.That(link.GetProperty("requirement").GetProperty("id").GetString()).IsEqualTo("REQ-PRICE");
 
-        Processes(app).SaveScenario(new(plan.WorkspaceId, plan.DomainId, plan.Id, "Preserve later edit", plan.Narrative, ExpectedVersion: 0),
+        await Processes(app).SaveScenarioAsync(new(plan.WorkspaceId, plan.DomainId, plan.Id, "Preserve later edit", plan.Narrative, ExpectedVersion: 0),
             cancellationToken);
         JsonElement replay = AssertSuccess(await Call(app, "designer_scenario_create", plan, cancellationToken, key));
         await Assert.That(replay.GetRawText()).IsEqualTo(created.GetRawText());
@@ -107,7 +108,7 @@ public sealed class DesignerScenarioCreationTests
         await AssertRejected(changed, "different request");
         CallToolResult duplicate = await Call(app, "designer_scenario_create", plan, cancellationToken, Guid.NewGuid());
         await AssertRejected(duplicate, "already exists");
-        await Assert.That(Processes(app).ListScenarios(plan.WorkspaceId, plan.DomainId, cancellationToken).Single().Title)
+        await Assert.That((await Processes(app).ListScenariosAsync(plan.WorkspaceId, plan.DomainId, cancellationToken)).Single().Title)
             .IsEqualTo("Preserve later edit");
     }
 
@@ -118,8 +119,8 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task Create_RevalidatesPlacementAndRejectsBrokenReferences(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path));
-        ScenarioCreationPlan plan = Plan(app, cancellationToken);
+        await using WireFixture app = await WireFixture.StartAsync(LocalDesignerModule.Create(NoDatabase.Path));
+        ScenarioCreationPlan plan = await PlanAsync(app, cancellationToken);
         var key = Guid.NewGuid();
 
         ScenarioCreationPlan broken = plan with { RequirementLinks = [new("REQ-PRICE", "missing")] };
@@ -143,14 +144,14 @@ public sealed class DesignerScenarioCreationTests
         await AssertRejected(await Call(app, "designer_scenario_create", cyclic, cancellationToken, key), "cycle");
 
         AssertSuccess(await Call(app, "designer_scenario_preview", plan, cancellationToken));
-        Processes(app).SaveScenario(new(plan.WorkspaceId, plan.DomainId, "another-scenario", "Occupy the position", plan.Narrative),
+        await Processes(app).SaveScenarioAsync(new(plan.WorkspaceId, plan.DomainId, "another-scenario", "Occupy the position", plan.Narrative),
             cancellationToken);
         await AssertRejected(await Call(app, "designer_scenario_create", plan, cancellationToken, key), "Position 0 is taken");
-        await Assert.That(Processes(app).ListFlows(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
+        await Assert.That(await Processes(app).ListFlowsAsync(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
 
         ScenarioCreationPlan corrected = plan with { Narrative = plan.Narrative with { Placement = new("Sales", null, 0, 1) } };
         AssertSuccess(await Call(app, "designer_scenario_create", corrected, cancellationToken, key));
-        await Assert.That(Processes(app).ListScenarios(plan.WorkspaceId, plan.DomainId, cancellationToken).Select(scenario => scenario.Id))
+        await Assert.That((await Processes(app).ListScenariosAsync(plan.WorkspaceId, plan.DomainId, cancellationToken)).Select(scenario => scenario.Id))
             .IsEquivalentTo(["another-scenario", plan.Id], CollectionOrdering.Matching);
     }
 
@@ -161,8 +162,8 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task Create_RollsBackAfterReceiptInsertAndAllowsAnExactRetry(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path));
-        ScenarioCreationPlan plan = Plan(app, cancellationToken);
+        await using WireFixture app = await WireFixture.StartAsync(LocalDesignerModule.Create(NoDatabase.Path));
+        ScenarioCreationPlan plan = await PlanAsync(app, cancellationToken);
         var key = Guid.NewGuid();
         await using EpicDbContext database = EpicDbContextFactory.Create(app.DatabasePath);
         await database.Database.ExecuteSqlRawAsync("""
@@ -176,13 +177,13 @@ public sealed class DesignerScenarioCreationTests
 
         await Assert.That(failed.IsError is true).IsTrue();
         await Assert.That(ToolResults.WriteOutcomeOf(failed)).IsEqualTo(WriteOutcome.Rejected);
-        await Assert.That(Processes(app).ListScenarios(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
-        await Assert.That(Processes(app).ListFlows(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
+        await Assert.That(await Processes(app).ListScenariosAsync(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
+        await Assert.That(await Processes(app).ListFlowsAsync(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
         await database.Database.ExecuteSqlRawAsync("DROP TRIGGER ForceScenarioCreationFailure", cancellationToken);
 
         JsonElement committed = AssertSuccess(await Call(app, "designer_scenario_create", plan, cancellationToken, key));
         await Assert.That(committed.GetProperty("requirementLinks").GetArrayLength()).IsEqualTo(1);
-        await Assert.That(Processes(app).ListScenarios(plan.WorkspaceId, plan.DomainId, cancellationToken)).HasSingleItem();
+        await Assert.That(await Processes(app).ListScenariosAsync(plan.WorkspaceId, plan.DomainId, cancellationToken)).HasSingleItem();
     }
 
     /// <summary>
@@ -192,7 +193,7 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task AuthorPrompt_GatesWritesAndCarriesVersionsFromPreview(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path));
+        await using WireFixture app = await WireFixture.StartAsync(LocalDesignerModule.Create(NoDatabase.Path));
         GetPromptResult result = await app.Client.GetPromptAsync(DesignerPrompts.AuthorScenarioName,
             new Dictionary<string, object?> { ["description"] = "Preview a quote request" }, cancellationToken: cancellationToken);
         string instructions = string.Concat(result.Messages.Select(message => message.Content).OfType<TextContentBlock>().Select(block => block.Text));
@@ -209,8 +210,8 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task PreviewThenCreate_RejectsRequirementWordingChangedAfterReview(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path));
-        ScenarioCreationPlan plan = Plan(app, cancellationToken) with { RequirementLinks = [new("REQ-PRICE", "quote")] };
+        await using WireFixture app = await WireFixture.StartAsync(LocalDesignerModule.Create(NoDatabase.Path));
+        ScenarioCreationPlan plan = (await PlanAsync(app, cancellationToken)) with { RequirementLinks = [new("REQ-PRICE", "quote")] };
 
         JsonElement preview = AssertSuccess(await Call(app, "designer_scenario_preview", plan, cancellationToken));
         JsonElement binding = await Assert.That(preview.GetProperty("requirementLinks").EnumerateArray()).HasSingleItem();
@@ -221,13 +222,13 @@ public sealed class DesignerScenarioCreationTests
         {
             RequirementLinks = [new(requirementId, binding.GetProperty("stepReference").GetString()!, version)]
         };
-        app.Services.GetRequiredService<IDesignerRequirements>()
-            .EditRequirement(new(plan.WorkspaceId, requirementId, "Accept the revised price.", version), cancellationToken);
+        await app.Services.GetRequiredService<IDesignerRequirements>()
+            .EditRequirementAsync(new(plan.WorkspaceId, requirementId, "Accept the revised price.", version), cancellationToken);
 
         CallToolResult result = await Call(app, "designer_scenario_create", reviewed, cancellationToken, Guid.NewGuid());
 
         await AssertRejected(result, "wording changed");
-        await Assert.That(Processes(app).ListScenarios(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
+        await Assert.That(await Processes(app).ListScenariosAsync(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
     }
 
     /// <summary>
@@ -239,8 +240,8 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task Create_RejectsAMissingPosition(string collection, int index, CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path));
-        ScenarioCreationPlan plan = Plan(app, cancellationToken);
+        await using WireFixture app = await WireFixture.StartAsync(LocalDesignerModule.Create(NoDatabase.Path));
+        ScenarioCreationPlan plan = await PlanAsync(app, cancellationToken);
         ScenarioRootFlowInput root = plan.RootFlow!;
         plan = plan with { RootFlow = root with { Steps = [root.Steps![0] with { Position = 2 }] } };
         JsonObject wirePlan = JsonSerializer.SerializeToNode(plan, ModuleContract.Json)!.AsObject();
@@ -249,7 +250,7 @@ public sealed class DesignerScenarioCreationTests
         CallToolResult result = await Call(app, "designer_scenario_create", wirePlan, cancellationToken, Guid.NewGuid());
 
         await Assert.That(result.IsError is true).IsTrue();
-        await Assert.That(Processes(app).ListScenarios(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
+        await Assert.That(await Processes(app).ListScenariosAsync(plan.WorkspaceId, plan.DomainId, cancellationToken)).IsEmpty();
     }
 
     /// <summary>
@@ -259,7 +260,7 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task PreviewAndCreate_ReportNullPlanAsValidation(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path));
+        await using WireFixture app = await WireFixture.StartAsync(LocalDesignerModule.Create(NoDatabase.Path));
 
         CallToolResult preview = await Call(app, "designer_scenario_preview", null, cancellationToken);
         CallToolResult create = await Call(app, "designer_scenario_create", null, cancellationToken, Guid.NewGuid());
@@ -277,8 +278,8 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task Create_ReplaysAReceiptWrittenInTheOriginalFormat(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path));
-        ScenarioCreationPlan plan = Plan(app, cancellationToken) with
+        await using WireFixture app = await WireFixture.StartAsync(LocalDesignerModule.Create(NoDatabase.Path));
+        ScenarioCreationPlan plan = (await PlanAsync(app, cancellationToken)) with
         {
             RootFlow = new("root", "Quote request", [new("quote", "Set price", "Retain the quoted price", 0)],
                 [new("pricing", "root", "Pricing", 1)])
@@ -289,12 +290,12 @@ public sealed class DesignerScenarioCreationTests
         var quote = Guid.NewGuid();
         var key = Guid.NewGuid();
 
-        Processes(app).SaveScenario(new(plan.WorkspaceId, plan.DomainId, plan.Id, plan.Title, plan.Narrative, NewProcessFlowId: root),
+        await Processes(app).SaveScenarioAsync(new(plan.WorkspaceId, plan.DomainId, plan.Id, plan.Title, plan.Narrative, NewProcessFlowId: root),
             cancellationToken);
-        Processes(app).SaveFlow(new(plan.WorkspaceId, plan.DomainId, root, "Quote request", null, null, ExpectedVersion: 0,
+        await Processes(app).SaveFlowAsync(new(plan.WorkspaceId, plan.DomainId, root, "Quote request", null, null, ExpectedVersion: 0,
             Steps: [new(quote, "Set price", "Retain the quoted price", 0)]), cancellationToken);
-        Processes(app).SaveFlow(new(plan.WorkspaceId, plan.DomainId, pricing, "Pricing", root, 1, ExpectedParentVersion: 1), cancellationToken);
-        app.Services.GetRequiredService<IDesignerRequirements>().LinkRequirement(new(plan.WorkspaceId, quote, "REQ-PRICE"), cancellationToken);
+        await Processes(app).SaveFlowAsync(new(plan.WorkspaceId, plan.DomainId, pricing, "Pricing", root, 1, ExpectedParentVersion: 1), cancellationToken);
+        await app.Services.GetRequiredService<IDesignerRequirements>().LinkRequirementAsync(new(plan.WorkspaceId, quote, "REQ-PRICE"), cancellationToken);
 
         const string narrative = """
             {
@@ -352,7 +353,7 @@ public sealed class DesignerScenarioCreationTests
         await Assert.That(link.GetProperty("requirement").GetProperty("descriptionVersion").GetString()).IsEqualTo(wordingVersion);
     }
 
-    private static ScenarioCreationPlan Plan(WireFixture app, CancellationToken cancellationToken)
+    private static async Task<ScenarioCreationPlan> PlanAsync(WireFixture app, CancellationToken cancellationToken)
     {
         var workspaceId = Guid.NewGuid();
         var workspace = new WorkspaceModel(workspaceId, WorkspaceCatalogScope.OrganizationId, "scenario-create", "Scenario creation");
@@ -360,13 +361,13 @@ public sealed class DesignerScenarioCreationTests
             .TryRegister(workspace, new Dictionary<Guid, (string Path, string? ShortName)>(), cancellationToken);
 
         IDesignerDefinitions definitions = app.Services.GetRequiredService<IDesignerDefinitions>();
-        string shared = definitions.SaveDomain(workspaceId, null, new("Shared", "Shared controls", null, null, null, "Draft"), cancellationToken).Id;
-        string domain = definitions.SaveDomain(workspaceId, null, new("Sales", "Quote requests", null, null, null, "Draft"), cancellationToken).Id;
+        string shared = (await definitions.SaveDomainAsync(workspaceId, null, new("Shared", "Shared controls", null, null, null, "Draft"), cancellationToken)).Id;
+        string domain = (await definitions.SaveDomainAsync(workspaceId, null, new("Sales", "Quote requests", null, null, null, "Draft"), cancellationToken)).Id;
         var seedStep = Guid.NewGuid();
-        Processes(app).SaveFlow(new(workspaceId, shared, Guid.NewGuid(), "Retained control", null, null,
+        await Processes(app).SaveFlowAsync(new(workspaceId, shared, Guid.NewGuid(), "Retained control", null, null,
             Steps: [new(seedStep, "Check", "Retain the quoted price", 0)]), cancellationToken);
-        StepRequirementLinkReceipt seeded = app.Services.GetRequiredService<IDesignerRequirements>()
-            .LinkRequirement(new(workspaceId, seedStep, "REQ-PRICE", "Retain the quoted price."), cancellationToken);
+        StepRequirementLinkReceipt seeded = await app.Services.GetRequiredService<IDesignerRequirements>()
+            .LinkRequirementAsync(new(workspaceId, seedStep, "REQ-PRICE", "Retain the quoted price."), cancellationToken);
 
         var narrative = new ScenarioNarrative("Give the customer a quote", new([], []),
             new("Sales", "The customer requests a quote", [], ["Receive request", "Set a price", "Review discounts"]),

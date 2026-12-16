@@ -8,6 +8,7 @@ using Epic.Infra.Git;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Designer;
+using Epic.Modules.Designer.Composition;
 using Epic.Modules.Reviews;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
@@ -657,10 +658,10 @@ public sealed class WorkspaceAccessTests : IDisposable
         await using ServiceProvider limited = ComposeDesigner(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
         var input = new DomainInput("Pricing", "Prices energy contracts.", null, null, null, "Draft");
         var narrative = new ScenarioNarrative("Sell energy", new([], []), new("Sales", "A request arrives", [], []), [], [], [], "");
-        string hidden = open.GetRequiredService<IDesignerDefinitions>().SaveDomain(arranged.Hidden, null, input, default).Id;
-        open.GetRequiredService<IDesignerProcesses>().SaveScenario(new(arranged.Hidden, hidden, "sell", "Sell", narrative), default);
-        Guid connection = open.GetRequiredService<IDesignerSources>()
-            .RegisterProvider(new(arranged.Hidden, "github", new Uri("https://github.com")), default).Id;
+        string hidden = (await open.GetRequiredService<IDesignerDefinitions>().SaveDomainAsync(arranged.Hidden, null, input, default)).Id;
+        await open.GetRequiredService<IDesignerProcesses>().SaveScenarioAsync(new(arranged.Hidden, hidden, "sell", "Sell", narrative), default);
+        Guid connection = (await open.GetRequiredService<IDesignerSources>()
+            .RegisterProviderAsync(new(arranged.Hidden, "github", new Uri("https://github.com")), default)).Id;
         IDesignerDefinitions definitions = limited.GetRequiredService<IDesignerDefinitions>();
         IDesignerProcesses processes = limited.GetRequiredService<IDesignerProcesses>();
         IDesignerSources sources = limited.GetRequiredService<IDesignerSources>();
@@ -670,19 +671,19 @@ public sealed class WorkspaceAccessTests : IDisposable
 
         // Act
         // Every answer for a hidden workspace is the answer for a workspace that does not exist.
-        Func<DomainDetail[]> act = () => definitions.ListDomains(arranged.Hidden, default);
+        Func<Task> act = () => definitions.ListDomainsAsync(arranged.Hidden, default);
 
         // Assert
         await Assert.That(act).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => definitions.ReadDomain(arranged.Hidden, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => definitions.SaveDomain(arranged.Hidden, null, input, default)).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => definitions.SaveDomain(arranged.Hidden, hidden, input with { ExpectedVersion = 0 }, default)).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => processes.ListScenarios(arranged.Hidden, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => processes.SaveScenario(new(arranged.Hidden, hidden, "sell", "Changed", narrative, 0), default)).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => processes.ListFlows(arranged.Hidden, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => limited.GetRequiredService<IDesignerRequirements>().ListRequirements(arranged.Hidden, default)).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => sources.ListProviders(arranged.Hidden, default)).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => sources.RegisterProvider(new(arranged.Hidden, "github", new Uri("https://github.com")), default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => definitions.ReadDomainAsync(arranged.Hidden, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => definitions.SaveDomainAsync(arranged.Hidden, null, input, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => definitions.SaveDomainAsync(arranged.Hidden, hidden, input with { ExpectedVersion = 0 }, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => processes.ListScenariosAsync(arranged.Hidden, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => processes.SaveScenarioAsync(new(arranged.Hidden, hidden, "sell", "Changed", narrative, 0), default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => processes.ListFlowsAsync(arranged.Hidden, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => limited.GetRequiredService<IDesignerRequirements>().ListRequirementsAsync(arranged.Hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => sources.ListProvidersAsync(arranged.Hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => sources.RegisterProviderAsync(new(arranged.Hidden, "github", new Uri("https://github.com")), default)).ThrowsExactly<DesignerNotFoundException>();
         await Assert.That(() => sources.RegisterSourceAsync(new(arranged.Hidden, connection, "acme/billing"), default)).ThrowsExactly<DesignerNotFoundException>();
         await Assert.That(() => sources.ListSourcesAsync(arranged.Hidden, default)).ThrowsExactly<DesignerNotFoundException>();
         await Assert.That(() =>
@@ -694,15 +695,15 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(() => workItems.LinkScenarioAsync(arranged.Hidden, hidden, "sell", connection, "42", default)).ThrowsExactly<DesignerNotFoundException>();
 
         // A hidden domain is not reachable through a permitted workspace either.
-        await Assert.That(() => definitions.ReadDomain(arranged.Permitted, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => processes.ListScenarios(arranged.Permitted, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
-        await Assert.That(() => processes.SaveScenario(new(arranged.Permitted, hidden, "new", "New", narrative), default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => definitions.ReadDomainAsync(arranged.Permitted, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => processes.ListScenariosAsync(arranged.Permitted, hidden, default)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That(() => processes.SaveScenarioAsync(new(arranged.Permitted, hidden, "new", "New", narrative), default)).ThrowsExactly<DesignerNotFoundException>();
 
-        await Assert.That((open.GetRequiredService<IDesignerProcesses>().ListScenarios(arranged.Hidden, hidden, default).Single()).Title).IsEqualTo("Sell");
-        await Assert.That(open.GetRequiredService<IDesignerDefinitions>().ReadDomain(arranged.Hidden, hidden, default).Domain.Version).IsEqualTo(0);
-        string permitted = definitions.SaveDomain(arranged.Permitted, null, input, default).Id;
-        await Assert.That((definitions.ListDomains(arranged.Permitted, default).Single()).Id).IsEqualTo(permitted);
-        await Assert.That(processes.ListScenarios(arranged.Permitted, permitted, default)).IsEmpty();
+        await Assert.That(((await open.GetRequiredService<IDesignerProcesses>().ListScenariosAsync(arranged.Hidden, hidden, default)).Single()).Title).IsEqualTo("Sell");
+        await Assert.That((await open.GetRequiredService<IDesignerDefinitions>().ReadDomainAsync(arranged.Hidden, hidden, default)).Domain.Version).IsEqualTo(0);
+        string permitted = (await definitions.SaveDomainAsync(arranged.Permitted, null, input, default)).Id;
+        await Assert.That(((await definitions.ListDomainsAsync(arranged.Permitted, default)).Single()).Id).IsEqualTo(permitted);
+        await Assert.That(await processes.ListScenariosAsync(arranged.Permitted, permitted, default)).IsEmpty();
     }
 
     private static RegisterFindingRequest Request(string name, Guid repository) =>
@@ -756,7 +757,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         services.AddSingleton<IHostedGitSourceReader, UnreachableGitReader>();
         services.AddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
         services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
-        DesignerModule.ConfigureServices(services, path);
+        LocalDesignerModule.Create(path).ConfigureServices(services);
         return services.BuildServiceProvider();
     }
 

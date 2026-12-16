@@ -41,29 +41,32 @@ public sealed class DesignerProcessFlowTests
         ProcessFlow leaf = Flow(middle.Id, 0);
 
         // Act
-        ProcessFlow? actual = ProcessFlowRules.ResolveParent(root, _ => throw new InvalidOperationException("A root has no parent."));
+        ProcessFlow? actual = await ProcessFlowRules.ResolveParentAsync(root,
+            (_, _) => throw new InvalidOperationException("A root has no parent."), CancellationToken.None);
 
         // Assert
         await Assert.That(actual).IsNull();
-        await Assert.That(ProcessFlowRules.ResolveParent(leaf, Find(middle, root))).IsEqualTo(middle);
-        await Assert.That(() => ProcessFlowRules.ResolveParent(leaf, Find(middle))).ThrowsExactly<DefinitionRuleException>();
-        await Assert.That(() => ProcessFlowRules.ResolveParent(leaf, _ => root)).ThrowsExactly<DefinitionRuleException>();
-        await Assert.That(() =>
-            ProcessFlowRules.ResolveParent(leaf, Find(middle with { DomainId = "DOM-2" }, root))).ThrowsExactly<DefinitionRuleException>();
-        await Assert.That(() =>
-            ProcessFlowRules.ResolveParent(leaf, Find(middle with { WorkspaceId = Guid.NewGuid() }, root))).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(await ProcessFlowRules.ResolveParentAsync(leaf, Find(middle, root), CancellationToken.None)).IsEqualTo(middle);
+        await Assert.That(() => ProcessFlowRules.ResolveParentAsync(leaf, Find(middle), CancellationToken.None))
+            .ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ResolveParentAsync(leaf, (_, _) => Task.FromResult<ProcessFlow?>(root), CancellationToken.None))
+            .ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ResolveParentAsync(leaf, Find(middle with { DomainId = "DOM-2" }, root),
+            CancellationToken.None)).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(() => ProcessFlowRules.ResolveParentAsync(leaf, Find(middle with { WorkspaceId = Guid.NewGuid() }, root),
+            CancellationToken.None)).ThrowsExactly<DefinitionRuleException>();
 
         ProcessFlow looped = root with { ParentFlowId = leaf.Id, Position = 0 };
-        Func<Guid, ProcessFlow?> findLoop = Find(middle, looped);
+        Func<Guid, CancellationToken, Task<ProcessFlow?>> findLoop = Find(middle, looped);
         DefinitionRuleException cycle = (await Assert.That(() =>
-            ProcessFlowRules.ResolveParent(leaf, id => id == leaf.Id
+            ProcessFlowRules.ResolveParentAsync(leaf, (id, token) => id == leaf.Id
                 ? throw new InvalidOperationException("A cycle must fail before reading the candidate.")
-                : findLoop(id))).ThrowsExactly<DefinitionRuleException>())!;
+                : findLoop(id, token), CancellationToken.None)).ThrowsExactly<DefinitionRuleException>())!;
         await Assert.That(cycle.Message).Contains("own ancestor", StringComparison.Ordinal);
     }
 
-    private static Func<Guid, ProcessFlow?> Find(params ProcessFlow[] flows) =>
-        id => flows.SingleOrDefault(flow => flow.Id == id);
+    private static Func<Guid, CancellationToken, Task<ProcessFlow?>> Find(params ProcessFlow[] flows) =>
+        (id, _) => Task.FromResult(flows.SingleOrDefault(flow => flow.Id == id));
 
     [Test]
     public async Task ValidateOrder_SharesOnePositionSpaceBetweenActiveStepsAndChildFlows()
@@ -94,12 +97,14 @@ public sealed class DesignerProcessFlowTests
         ProcessFlow child = Flow(old.Id, 0);
         ProcessFlow[] flows = [old, parent, child];
         var edit = new ProcessFlowEdit(s_workspace, child.DomainId, child.Id, child.Name, parent.Id, 1, 0, 3, 2, [], []);
-        FlowRevision Apply(ProcessFlowEdit request) => request.Apply(id => flows.Single(flow => flow.Id == id),
-            _ => false, _ => new([], []), _ => null);
+        Task<FlowRevision> Apply(ProcessFlowEdit request) => request.ApplyAsync(
+            (id, _) => Task.FromResult<ProcessFlow?>(flows.Single(flow => flow.Id == id)),
+            (_, _) => Task.FromResult(false), (_, _) => Task.FromResult(new FlowContents([], [])),
+            (_, _) => Task.FromResult<ProcessStep?>(null), CancellationToken.None);
 
         await Assert.That(() => Apply(edit with { ExpectedPreviousParentVersion = 1 })).ThrowsExactly<FlowConflictException>();
         await Assert.That(() => Apply(edit with { ExpectedParentVersion = 2 })).ThrowsExactly<FlowConflictException>();
-        FlowRevision result = Apply(edit);
+        FlowRevision result = await Apply(edit);
         await Assert.That(result.Flow).IsEqualTo(child.Advance() with { ParentFlowId = parent.Id, Position = 1 });
         await Assert.That(result.RelatedChanges).IsEquivalentTo([old.Advance(), parent.Advance()]);
     }
@@ -112,8 +117,96 @@ public sealed class DesignerProcessFlowTests
         var edit = new ProcessFlowEdit(s_workspace, child.DomainId, child.Id, child.Name, parent.Id, 0,
             child.StructureVersion, parent.StructureVersion, 0, [], []);
 
-        await Assert.That(() => edit.Apply(Find(parent, child), _ => false, _ => new([], []), _ => null))
+        await Assert.That(() => edit.ApplyAsync(Find(parent, child), (_, _) => Task.FromResult(false),
+                (_, _) => Task.FromResult(new FlowContents([], [])), (_, _) => Task.FromResult<ProcessStep?>(null), CancellationToken.None))
             .ThrowsExactly<FlowConflictException>();
+    }
+
+    [Test]
+    public async Task ApplyAsync_AdmittedMoveUnderASibling_AsksEachFactOnceInRuleOrder()
+    {
+        // Arrange
+        var lookups = new RecordingFlowLookups(s_oldParent with { StructureVersion = 4 }, s_sibling with { StructureVersion = 6 },
+            s_moved with { StructureVersion = 2 });
+        var edit = new ProcessFlowEdit(s_workspace, "DOM-1", s_moved.Id, "Moved", s_sibling.Id, 0, 2, 6, 4,
+            [new StepEdit(s_newStep, "Check", "Checks the quote.", 1, null)], []);
+
+        // Act
+        FlowRevision revision = await lookups.ApplyAsync(edit);
+
+        // Assert
+        await Assert.That(revision.Flow.ParentFlowId).IsEqualTo(s_sibling.Id);
+        await Assert.That(lookups.Calls).IsEquivalentTo([
+            $"findFlow {s_moved.Id}",
+            $"findFlow {s_sibling.Id}",
+            $"findFlow {s_oldParent.Id}",
+            $"usedAsRoot {s_moved.Id}",
+            $"contents {s_moved.Id}",
+            $"findStep {s_newStep}",
+            $"contents {s_sibling.Id}",
+        ], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task ApplyAsync_RefusedMoveWithAStalePreviousParent_StopsAfterThePlacementLookups()
+    {
+        // Arrange
+        var lookups = new RecordingFlowLookups(s_oldParent with { StructureVersion = 4 }, s_sibling with { StructureVersion = 6 },
+            s_moved with { StructureVersion = 2 });
+        var edit = new ProcessFlowEdit(s_workspace, "DOM-1", s_moved.Id, "Moved", s_sibling.Id, 0, 2, 6, 3,
+            [new StepEdit(s_newStep, "Check", "Checks the quote.", 1, null)], []);
+
+        // Act
+        Func<Task> act = () => lookups.ApplyAsync(edit);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<FlowConflictException>();
+        await Assert.That(lookups.Calls).IsEquivalentTo([
+            $"findFlow {s_moved.Id}",
+            $"findFlow {s_sibling.Id}",
+            $"findFlow {s_oldParent.Id}",
+            $"usedAsRoot {s_moved.Id}",
+        ], CollectionOrdering.Matching);
+    }
+
+    private static readonly ProcessFlow s_oldParent = new(s_workspace, "DOM-1", new Guid("6f1c2a5e-0000-4000-8000-000000000001"),
+        "Old parent", null, null, 0);
+
+    private static readonly ProcessFlow s_sibling = new(s_workspace, "DOM-1", new Guid("6f1c2a5e-0000-4000-8000-000000000002"),
+        "Sibling", s_oldParent.Id, 0, 0);
+
+    private static readonly ProcessFlow s_moved = new(s_workspace, "DOM-1", new Guid("6f1c2a5e-0000-4000-8000-000000000003"),
+        "Moved", s_oldParent.Id, 1, 0);
+
+    private static readonly Guid s_newStep = new("6f1c2a5e-0000-4000-8000-000000000004");
+
+    // Answers the flow rules from fixed flows with empty contents and records every lookup in the order it is asked.
+    private sealed class RecordingFlowLookups(params ProcessFlow[] flows)
+    {
+        public List<string> Calls { get; } = [];
+
+        public Task<FlowRevision> ApplyAsync(ProcessFlowEdit edit) => edit.ApplyAsync(
+            (id, _) =>
+            {
+                Calls.Add($"findFlow {id}");
+                return Task.FromResult(flows.SingleOrDefault(flow => flow.Id == id));
+            },
+            (id, _) =>
+            {
+                Calls.Add($"usedAsRoot {id}");
+                return Task.FromResult(false);
+            },
+            (id, _) =>
+            {
+                Calls.Add($"contents {id}");
+                return Task.FromResult(new FlowContents([], []));
+            },
+            (id, _) =>
+            {
+                Calls.Add($"findStep {id}");
+                return Task.FromResult<ProcessStep?>(null);
+            },
+            CancellationToken.None);
     }
 
     [Test]

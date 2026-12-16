@@ -162,8 +162,12 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
                 : new StepEdit(input.Id, input.Label, input.Description, input.Position, input.Retire ? now : null))],
             [.. (request.ChildPositions ?? []).Select(input => input is null ? null
                 : new ChildPosition(input.Id, input.Position, input.ExpectedVersion))]);
-        FlowRevision revision = await new RetainedFlowFacts(writer, workspace, domain, request.Id).ApplyAsync(edit, cancellationToken)
-            .ConfigureAwait(false);
+        FlowRevision revision = await edit.ApplyAsync(
+            (id, token) => writer.FindFlowAsync(workspace, domain, id, token),
+            (id, token) => writer.UsesRootAsync(workspace, domain, id, token),
+            (id, token) => FlowContentsAsync(writer, workspace, domain, id, includeRetired: id == request.Id, token),
+            (id, token) => writer.FindStepAsync(workspace, id, token),
+            cancellationToken).ConfigureAwait(false);
 
         await writer.SaveAsync(revision.Flow, cancellationToken).ConfigureAwait(false);
         foreach (ProcessStep step in revision.EditedSteps)
@@ -177,6 +181,14 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
         }
 
         return MapStructure(revision.Flow, revision.Contents.Steps, revision.Contents.Children);
+    }
+
+    // Only the edited flow includes its retired steps, whose identities cannot be reused.
+    private static async Task<FlowContents> FlowContentsAsync(IDesignerProcessReader reader, Guid workspace, string domain, Guid flowId,
+        bool includeRetired, CancellationToken cancellationToken)
+    {
+        ProcessStep[] steps = await reader.StepsAsync(workspace, domain, [flowId], includeRetired, cancellationToken).ConfigureAwait(false);
+        return new(steps, await reader.ChildFlowsAsync(workspace, domain, [flowId], cancellationToken).ConfigureAwait(false));
     }
 
     private static ProcessFlowResult MapStructure(ProcessFlow flow, IEnumerable<ProcessStep> steps, IEnumerable<ProcessFlow> children) =>

@@ -1,0 +1,341 @@
+using Epic.Designer.Addresses;
+using Epic.Designer.Contracts;
+using Epic.Designer.Requests;
+using Epic.Modules.Designer.SchemaText;
+using Epic.Requests;
+using Scenario = Epic.Designer.Domain.Scenario;
+
+namespace Epic.Modules.Designer.Requests;
+
+/// <summary>
+/// Builds the registry of the request types of Designer for one kind of installation, with the text a model reads
+/// about each type.
+/// </summary>
+/// <remarks>
+/// The request types come from the application layer, which holds no text for a model. The text of a field is the
+/// text the Designer tools give the member of the same name, so a model reads the same rules at both doors. Each
+/// version of a request type has a text of its own; a version without text here stops the composition of the module.
+/// </remarks>
+internal static class DesignerRequestCatalog
+{
+    private const string ExampleWorkspace = "9a8d0e88-16d9-4a3c-8d7a-5bd6ff26b902";
+    private const string ExampleDomain = "DOM-6f1d2c3b-4a5e-4f60-8b7c-9d0e1f2a3b4c";
+    private const string ExampleConcept = "CON-1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d";
+    private const string ExampleLine = "CON-7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d";
+    private const string ExampleField = "FIELD-2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f";
+    private const string ExampleScenario = "accept-order";
+    private const string ExampleFlow = "3d4e5f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a";
+    private const string ExampleStep = "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b";
+    private const string ExampleRequirement = "REQ-01";
+    private const string ExampleWordingVersion = "5f2b51ca2fdc5baa31ec02e002f69aec4a3d1d3ef34e1a1b2c3d4e5f6a7b8c9d";
+    private const string Draft = "Draft";
+
+    private static readonly Guid s_workspace = new(ExampleWorkspace);
+
+    /// <summary>
+    /// Gets the text of each version of each request type of Designer, by the name and the version of the type.
+    /// </summary>
+    internal static IReadOnlyDictionary<(string Type, int Version), RequestText> Texts { get; } = new Dictionary<(string Type, int Version), RequestText>
+    {
+        [(SaveDomainRequest.TypeName, 1)] = new(
+            Phrase: "save a context definition",
+            Summary: "Creates a context definition (domain) in a workspace, or edits one at the version you read.",
+            Does: "Creates a context definition when the target is a workspace, and edits it when the target is the context. " +
+                "An edit is refused when the context changed since you read it.",
+            Target: "Address of the workspace to create the context in, or of the context to edit.",
+            Example: new(new("6a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d"), DesignerAddress.OfWorkspace(s_workspace),
+                new SaveDomainInput("Ordering", "Takes and fulfils customer orders.", Draft)))
+        {
+            Fields = Definitions().From(typeof(SaveDomainInput), typeof(DomainInput)).ToFields(),
+            Preconditions = new Dictionary<string, string>
+            {
+                [DesignerRequestTypes.ExpectedVersion] = "Version of the context as last read from designer_domain_list or designer_domain_read. " +
+                    "Required when editing; omit when creating."
+            }
+        },
+        [(SaveConceptRequest.TypeName, 1)] = new(
+            Phrase: "save a concept",
+            Summary: "Creates a concept in a context definition, or edits one at the version you read.",
+            Does: "Creates a concept when the target is a context, and edits it when the target is the concept. An edit is refused " +
+                "when the concept changed since you read it. To create a concept owned by another, use designer.create_member.",
+            Target: "Address of the context to create the concept in, or of the concept to edit.",
+            Example: new(new("7b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e"), DesignerAddress.OfDomain(s_workspace, ExampleDomain),
+                new SaveConceptInput("Order", "A customer's request to buy products.", Draft, "AggregateRoot")))
+        {
+            Fields = Definitions().From(typeof(SaveConceptInput), typeof(ConceptInput)).ToFields(),
+            Preconditions = new Dictionary<string, string>
+            {
+                [DesignerRequestTypes.ExpectedVersion] = "Version of the concept as last read from designer_domain_read. Required when editing; omit when creating."
+            }
+        },
+        [(CreateMemberRequest.TypeName, 1)] = new(
+            Phrase: "create a contained concept",
+            Summary: "Creates a concept and a Contains relationship from the target concept to it, in one step.",
+            Does: "Creates a new concept and a Contains relationship from the target concept to it, in one step. Refused when the " +
+                "role is taken on the target concept or the kinds do not allow the containment.",
+            Target: "Address of the classified concept that will contain the new one.",
+            Example: new(new("8c2d3e4f-5a6b-4c7d-8e8f-9a0b1c2d3e4f"), DesignerAddress.OfConcept(s_workspace, ExampleDomain, ExampleConcept),
+                new CreateMemberInput("lines", new SaveConceptInput("Order line", "One product and its quantity in an order.", Draft, "Entity"))))
+        {
+            Fields = Definitions().From(typeof(SaveConceptInput), typeof(ConceptInput), "concept")
+                .With("role", "Name of the containing role on the source concept, such as lines; at most 120 characters and not yet used on that concept.")
+                .With("concept", "The authored details of the new concept. Its kind must be Entity or ValueObject.")
+                .ToFields()
+        },
+        [(SaveFieldRequest.TypeName, 1)] = new(
+            Phrase: "save a field",
+            Summary: "Creates a field of a concept, or edits one at the version you read.",
+            Does: "Creates a field when the target is a concept, and edits it when the target is the field. An edit is refused when " +
+                "the field changed since you read it.",
+            Target: "Address of the concept to create the field in, or of the field to edit.",
+            Example: new(new("9d3e4f5a-6b7c-4d8e-9f0a-0b1c2d3e4f5a"), DesignerAddress.OfConcept(s_workspace, ExampleDomain, ExampleConcept),
+                new SaveFieldInput("Total", "Money", true)))
+        {
+            Fields = Definitions().From(typeof(SaveFieldInput), typeof(FieldInput)).ToFields(),
+            Preconditions = new Dictionary<string, string>
+            {
+                [DesignerRequestTypes.ExpectedVersion] = "Version of the field as last read from designer_domain_read. Required when editing; omit when creating."
+            }
+        },
+        [(RemoveFieldRequest.TypeName, 1)] = new(
+            Phrase: "remove a field",
+            Summary: "Removes a field of a concept at the version you read.",
+            Does: "Removes a field of a concept. Refused when the field changed since you read it.",
+            Target: "Address of the field.",
+            Example: new(new("0e4f5a6b-7c8d-4e9f-8a0b-1c2d3e4f5a6b"), DesignerAddress.OfField(s_workspace, ExampleDomain, ExampleConcept, ExampleField),
+                new RemoveFieldInput())
+            {
+                Preconditions = new Dictionary<string, string> { [DesignerRequestTypes.ExpectedVersion] = "3" }
+            })
+        {
+            Fields = new Dictionary<string, string> { ["reason"] = "Why the field goes, in one sentence, for the receipt. Omit for none." },
+            Preconditions = new Dictionary<string, string>
+            {
+                [DesignerRequestTypes.ExpectedVersion] = "Current version of the field, from designer_domain_read. A different version is refused as a stale edit."
+            }
+        },
+        [(SaveRelationshipRequest.TypeName, 1)] = new(
+            Phrase: "save a relationship",
+            Summary: "Saves the relationship at a role of a concept: takes a free role, or replaces the relationship at the version you read.",
+            Does: "Saves the relationship at a role of the source concept. Without expectedVersion the role must be free; with it, " +
+                "the relationship at the role is replaced when it still has that version.",
+            Target: "Address of the relationship: the context, the source concept and the role, at most 120 characters.",
+            Example: new(new("1f5a6b7c-8d9e-4f0a-9b1c-2d3e4f5a6b7c"), DesignerAddress.OfRelationship(s_workspace, ExampleDomain, ExampleConcept, "customer"),
+                new SaveRelationshipInput(ExampleLine, "References")))
+        {
+            Fields = new Dictionary<string, string>
+            {
+                ["targetId"] = "ID of the concept the role points to, from designer_domain_read.",
+                ["kind"] = "Contains when the source owns the target (both classified, target an Entity or ValueObject), References when it only points to it."
+            },
+            Preconditions = new Dictionary<string, string>
+            {
+                [DesignerRequestTypes.ExpectedVersion] = "Current version of the relationship at this role, from designer_domain_read. Omit when the role is free."
+            }
+        },
+        [(RemoveRelationshipRequest.TypeName, 1)] = new(
+            Phrase: "remove a relationship",
+            Summary: "Removes the relationship at a role of a concept at the version you read. Both concepts stay.",
+            Does: "Removes a role from the source concept. Both concepts stay. Refused when the relationship changed since you read it.",
+            Target: "Address of the relationship: the context, the source concept and the role.",
+            Example: new(new("2a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d"), DesignerAddress.OfRelationship(s_workspace, ExampleDomain, ExampleConcept, "customer"),
+                new RemoveRelationshipInput())
+            {
+                Preconditions = new Dictionary<string, string> { [DesignerRequestTypes.ExpectedVersion] = "2" }
+            })
+        {
+            Fields = new Dictionary<string, string> { ["reason"] = "Why the relationship goes, in one sentence, for the receipt. Omit for none." },
+            Preconditions = new Dictionary<string, string>
+            {
+                [DesignerRequestTypes.ExpectedVersion] = "Current version of the relationship, from designer_domain_read. A different version is refused as a stale edit."
+            }
+        },
+        [(CreateScenarioRequest.TypeName, 1)] = new(
+            Phrase: "create a scenario",
+            Summary: "Creates one catalogue scenario with its root flow, subprocesses, steps and links to existing requirements, or previews it.",
+            Does: "Creates exactly one new catalogue scenario with its supplied root flow, subprocesses, steps and links to existing " +
+                "requirements, together. An existing scenario ID is refused. With dryRun it checks the scenario and says what it " +
+                "would create, and stores nothing.",
+            Target: "Address of the context to create the scenario in.",
+            Example: new(new("3b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e"), DesignerAddress.OfDomain(s_workspace, ExampleDomain),
+                new CreateScenarioInput(ExampleScenario, "Accept an order", Narrative(),
+                    new CreateScenarioRootFlow("root", "Accept an order", [new ScenarioStepInput("check", "Check stock", "The clerk checks that every product is in stock.", 0)]))))
+        {
+            Fields = Processes().From(typeof(CreateScenarioInput), typeof(ScenarioCreationPlan))
+                .From(typeof(CreateScenarioRootFlow), typeof(ScenarioRootFlowInput), "rootFlow")
+                .From(typeof(CreateScenarioSubprocess), typeof(ScenarioSubprocessInput), "rootFlow.subprocesses[]")
+                .From(typeof(CreateScenarioSubprocessStep), typeof(ScenarioStepInput), "rootFlow.subprocesses[].steps[]")
+                .With("dryRun", "True checks the scenario and answers what would be created, without storing anything. Omit to create it.")
+                .ToFields()
+        },
+        [(SaveScenarioRequest.TypeName, 1)] = new(
+            Phrase: "save a scenario",
+            Summary: "Saves the title and narrative of one catalogue scenario: creates it, or edits it at the version you read.",
+            Does: "Saves the title and narrative of the scenario at the target. Without expectedVersion the scenario must be new; " +
+                "with it, the scenario is edited when it still has that version. For a new scenario with steps and requirement " +
+                "links, use designer.create_scenario. Supply an unused flow ID to create and attach an empty root.",
+            Target: $"Address of the scenario: the context and the stable scenario ID chosen by the author, such as accept-order, at most {Scenario.MaximumIdLength} characters.",
+            Example: new(new("4c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f"), DesignerAddress.OfScenario(s_workspace, ExampleDomain, ExampleScenario),
+                new SaveScenarioInput("Accept an order", Narrative()))
+            {
+                Preconditions = new Dictionary<string, string> { [DesignerRequestTypes.ExpectedVersion] = "4" }
+            })
+        {
+            Fields = Processes().From(typeof(SaveScenarioInput), typeof(SaveScenario)).ToFields(),
+            Preconditions = new Dictionary<string, string>
+            {
+                [DesignerRequestTypes.ExpectedVersion] = "Version of the scenario as last read from designer_scenario_list. Required when editing; omit when creating."
+            }
+        },
+        [(ReorderScenariosRequest.TypeName, 1)] = new(
+            Phrase: "reorder scenarios",
+            Summary: "Saves the scenario order of one section of the catalogue of a context.",
+            Does: "Saves the scenario order for one section. Give each scenario of the section with its current version, and keep " +
+                "grouped scenarios together. Refused when a scenario changed since you read it.",
+            Target: "Address of the context.",
+            Example: new(new("5d9e0f1a-2b3c-4d4e-9f5a-6b7c8d9e0f1a"), DesignerAddress.OfDomain(s_workspace, ExampleDomain),
+                new ReorderScenariosInput("Sales", [new ScenarioOrderItem("take-payment", 2), new ScenarioOrderItem(ExampleScenario, 4)])))
+        {
+            Fields = Processes().From(typeof(ReorderScenariosInput), typeof(ReorderScenarios)).ToFields()
+        },
+        [(SetScenarioFlowRequest.TypeName, 1)] = new(
+            Phrase: "set a scenario's root flow",
+            Summary: "Assigns an existing root flow to one scenario, or clears it, at the version you read.",
+            Does: "Assigns an existing parentless root in the same context to the scenario, or clears the root reference. Refused " +
+                "when the scenario changed since you read it. Use designer.save_flow to reparent a flow.",
+            Target: "Address of the scenario.",
+            Example: new(new("6e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b"), DesignerAddress.OfScenario(s_workspace, ExampleDomain, ExampleScenario),
+                new SetScenarioFlowInput(ExampleFlow))
+            {
+                Preconditions = new Dictionary<string, string> { [DesignerRequestTypes.ExpectedVersion] = "4" }
+            })
+        {
+            Fields = new Dictionary<string, string>
+            {
+                ["processFlowId"] = "ID of a root flow of the same context, from designer_flow_list. Omit to clear the scenario's flow."
+            },
+            Preconditions = new Dictionary<string, string>
+            {
+                [DesignerRequestTypes.ExpectedVersion] = "Version of the scenario as last read from designer_scenario_list."
+            }
+        },
+        [(SaveFlowRequest.TypeName, 1)] = new(
+            Phrase: "save a process flow",
+            Summary: "Creates or edits one flow and its supplied step and child-position edits.",
+            Does: "Saves the flow at the target and its supplied step and child-position edits. Omitted steps stay as they are. " +
+                "Active steps and direct child flows share the same positions. Without expectedVersion the flow must be new; with " +
+                "it, the flow is edited when it still has that structure version. Supply the latest structure versions of affected " +
+                "parents. This creates no catalogue scenario.",
+            Target: "Address of the flow: the context and the flow ID (a UUID). A new UUID creates a flow.",
+            Example: new(new("7f1a2b3c-4d5e-4f6a-9b7c-8d9e0f1a2b3c"), DesignerAddress.OfFlow(s_workspace, ExampleDomain, new(ExampleFlow)),
+                new SaveFlowInput("Accept an order", Steps: [new FlowStepInput(ExampleStep, "Check stock", "The clerk checks that every product is in stock.", 0)])))
+        {
+            Fields = Processes().From(typeof(SaveFlowInput), typeof(SaveProcessFlow))
+                .From(typeof(FlowStepInput), typeof(ProcessStepInput), "steps[]")
+                .From(typeof(FlowChildPositionInput), typeof(ChildFlowPositionInput), "childPositions[]")
+                .ToFields(),
+            Preconditions = new Dictionary<string, string>
+            {
+                [DesignerRequestTypes.ExpectedVersion] = "Structure version of the flow as last read from designer_flow_read. Required when editing; omit when creating."
+            }
+        },
+        [(EditRequirementRequest.TypeName, 1)] = new(
+            Phrase: "edit a requirement's wording",
+            Summary: "Edits the wording of a shared requirement at the wording version you read.",
+            Does: "Edits shared requirement wording using the current wording version. The change applies to every step that uses " +
+                "the requirement; earlier assessments are then marked as made against earlier wording. Refused when the wording " +
+                "changed since you read it.",
+            Target: "Address of the requirement: the workspace and the requirement ID from designer_requirement_list.",
+            Example: new(new("8a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"), DesignerAddress.OfRequirement(s_workspace, ExampleRequirement),
+                new EditRequirementInput("The clerk confirms the order within one working day."))
+            {
+                Preconditions = new Dictionary<string, string> { [DesignerRequestTypes.ExpectedVersion] = ExampleWordingVersion }
+            })
+        {
+            Fields = Requirements().From(typeof(EditRequirementInput), typeof(EditRequirement)).ToFields(),
+            Preconditions = new Dictionary<string, string>
+            {
+                [DesignerRequestTypes.ExpectedVersion] = "Wording version as last read, the descriptionVersion from designer_requirement_list."
+            }
+        },
+        [(LinkRequirementRequest.TypeName, 1)] = new(
+            Phrase: "link a requirement to a step",
+            Summary: "Applies a shared requirement to one active step, or reactivates an earlier link.",
+            Does: "Applies a shared requirement to one active step, or reactivates an earlier link. A new requirement ID with a " +
+                "description creates the requirement in the same step. Refused when an existing ID is given other wording.",
+            Target: "Address of the requirement: the workspace and the requirement ID, such as REQ-01, at most 200 characters; " +
+                "letter case is ignored. An ID from designer_requirement_list reuses that requirement.",
+            Example: new(new("9b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"), DesignerAddress.OfRequirement(s_workspace, ExampleRequirement),
+                new LinkRequirementInput(ExampleStep, "The clerk confirms the order within two working days.")))
+        {
+            Fields = Requirements().From(typeof(LinkRequirementInput), typeof(LinkStepRequirement)).ToFields()
+        },
+        [(UnlinkRequirementRequest.TypeName, 1)] = new(
+            Phrase: "unlink a requirement from a step",
+            Summary: "Unlinks a shared requirement from one step while its implementation history stays.",
+            Does: "Unlinks a requirement from one step while retaining its implementation history. The requirement stays. " +
+                "Unlinking a link that is not active changes nothing.",
+            Target: "Address of the requirement: the workspace and the requirement ID from designer_requirement_list.",
+            Example: new(new("0c4d5e6f-7a8b-4c9d-8e0f-2a3b4c5d6e7f"), DesignerAddress.OfRequirement(s_workspace, ExampleRequirement),
+                new UnlinkRequirementInput(ExampleStep)))
+        {
+            Fields = new Dictionary<string, string>
+            {
+                ["stepId"] = "ID of the step, from designer_scenario_trace or designer_flow_read.",
+                ["reason"] = "Why the link goes, in one sentence, for the receipt. Omit for none."
+            }
+        }
+    };
+
+    /// <summary>
+    /// Builds the registry for a kind of installation.
+    /// </summary>
+    /// <param name="kind">The kind of installation that the module is composed in.</param>
+    /// <returns>The request types that the kind offers, with their contracts.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A request type of Designer has no text here, its text does not fit it, or it does not complete in one commit.
+    /// </exception>
+    internal static RequestRegistry<DesignerRequestOperations> Create(InstallationKind kind) => Create(kind, DesignerRequestTypes.All, Texts);
+
+    /// <summary>
+    /// Builds the registry for a kind of installation from request types and their texts.
+    /// </summary>
+    /// <param name="kind">The kind of installation that the module is composed in.</param>
+    /// <param name="types">Every version of every request type that is served, in the order a caller reads them.</param>
+    /// <param name="texts">The text of each version, by the name and the version of the type.</param>
+    /// <returns>The request types that the kind offers, with their contracts.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A version has no text, its text does not fit it, or it does not complete in one commit.
+    /// </exception>
+    internal static RequestRegistry<DesignerRequestOperations> Create(InstallationKind kind,
+        IEnumerable<RequestType<DesignerRequestOperations>> types, IReadOnlyDictionary<(string Type, int Version), RequestText> texts) =>
+        new(DesignerRequestTypes.Module, kind,
+            types.Select(type => new RequestRegistration<DesignerRequestOperations>(InOneCommit(type), TextOf(type, texts))));
+
+    // A receipt says that a repeat is safe because each request commits once.
+    private static RequestType<DesignerRequestOperations> InOneCommit(RequestType<DesignerRequestOperations> type) =>
+        type.Completion == RequestCompletion.InOneCommit
+            ? type
+            : throw new InvalidOperationException($"The request type '{type.Name}' does not complete in one commit.");
+
+    private static RequestText TextOf(RequestType<DesignerRequestOperations> type, IReadOnlyDictionary<(string Type, int Version), RequestText> texts) =>
+        texts.TryGetValue((type.Name, type.Version), out RequestText? text)
+            ? text
+            : throw new InvalidOperationException($"Version {type.Version} of the request type '{type.Name}' has no text for a model.");
+
+    private static RequestFieldTexts Definitions() => new(DefinitionsSchemaText.Descriptions);
+
+    private static RequestFieldTexts Requirements() => new(RequirementsSchemaText.Descriptions);
+
+    private static RequestFieldTexts Processes() => new(WorkflowsSchemaText.Descriptions, ScenarioCreationSchemaText.Descriptions);
+
+    private static ScenarioNarrative Narrative() => new(
+        "Turns a customer's request into a confirmed order.",
+        new ScenarioStartingFacts(["The customer has an account."], []),
+        new ScenarioInteraction("Sales clerk", "A customer sends an order.", ["Product list"], ["Check stock", "Confirm the order"]),
+        ["The order is confirmed."],
+        [],
+        [],
+        "",
+        new ScenarioPlacement("Sales", "", 0, 1));
+}

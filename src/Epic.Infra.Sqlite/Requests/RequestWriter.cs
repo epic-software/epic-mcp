@@ -64,24 +64,74 @@ public sealed class RequestWriter<TContext>(SqliteUnitOfWork<TContext> work, Tim
                 return new(settled, HasWrite: false);
             }
 
-            return stage(db) switch
-            {
-                RequestStaging<TRefusal>.Refused refused => new(new RequestWrite<TRefusal>.Refused(refused.Reason), HasWrite: false),
-                RequestStaging<TRefusal>.Staged staged => new(Commit(db, staged.Made, served), HasWrite: true)
-            };
+            return Finish(db, request, budget, served, stage(db));
         }, translate, cancellationToken);
-
-        // The budget goes after the rules, so a refused request does not pay, and before the row, which is the last step.
-        RequestWrite<TRefusal>.Committed Commit(TContext db, RequestMade made, Guid? served)
-        {
-            budget.Draw();
-            RequestLedger.Add(db, request, served, made, clock.GetUtcNow());
-            return new(made, Repeated: false);
-        }
     }
 
-    // What an earlier use of the ID settles about this request, or null for a request that is new.
-    private static RequestWrite<TRefusal>? Earlier<TRefusal>(TContext db, RequestEntry request, RequestTrace trace)
+    /// <summary>
+    /// Commits the effect of one request with its row, or finds out why not, for a module whose rules are awaited.
+    /// </summary>
+    /// <remarks>
+    /// The steps and their order are those of <see cref="Write{TRefusal}"/>. Only the rules and the staging are awaited.
+    /// </remarks>
+    /// <typeparam name="TRefusal">The reasons of the module to refuse a request.</typeparam>
+    /// <param name="request">The request, as the record keeps it.</param>
+    /// <param name="budget">The budget of the effect.</param>
+    /// <param name="workspace">
+    /// Gives the workspace of the target when this installation serves it, and throws otherwise. Gives
+    /// <see langword="null"/> for a target outside any workspace.
+    /// </param>
+    /// <param name="trace">
+    /// Tells what the tables of the module know about the request ID, or is <see langword="null"/> for a module whose
+    /// tables keep no trace of it. Only the record of requests then tells whether the ID was used, and a repeat is
+    /// answered with the receipt that is kept there, as it is.
+    /// </param>
+    /// <param name="stage">
+    /// Applies the rules of the module and stages the effect in the context. It may save inside the transaction of the
+    /// write, and it commits nothing.
+    /// </param>
+    /// <param name="translate">Turns a failure of the storage into one of the module, or gives <see langword="null"/> to let it through.</param>
+    /// <param name="cancellationToken">Cancels the write before it commits.</param>
+    /// <returns>How the write ended.</returns>
+    public Task<RequestWrite<TRefusal>> WriteAsync<TRefusal>(RequestEntry request, RequestBudget budget, Func<Guid?> workspace,
+        Func<TContext, RequestTrace>? trace, Func<TContext, Task<RequestStaging<TRefusal>>> stage,
+        Func<Exception, SqliteOperationPhase, Exception?> translate, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(budget);
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(stage);
+        return work.WriteAsync<RequestWrite<TRefusal>>(async db =>
+        {
+            Guid? served = workspace();
+            if (Earlier<TRefusal>(db, request, trace?.Invoke(db)) is { } settled)
+            {
+                return new(settled, HasWrite: false);
+            }
+
+            return Finish(db, request, budget, served, await stage(db).ConfigureAwait(false));
+        }, translate, cancellationToken);
+    }
+
+    // The budget goes after the rules, so a refused request does not pay, and before the row, which is the last step.
+    private SqliteWrite<RequestWrite<TRefusal>> Finish<TRefusal>(TContext db, RequestEntry request, RequestBudget budget, Guid? served,
+        RequestStaging<TRefusal> staging) => staging switch
+        {
+            RequestStaging<TRefusal>.Refused refused => new(new RequestWrite<TRefusal>.Refused(refused.Reason), HasWrite: false),
+            RequestStaging<TRefusal>.Staged staged => new(Commit<TRefusal>(db, request, budget, served, staged.Made), HasWrite: true)
+        };
+
+    private RequestWrite<TRefusal>.Committed Commit<TRefusal>(TContext db, RequestEntry request, RequestBudget budget, Guid? served,
+        RequestMade made)
+    {
+        budget.Draw();
+        RequestLedger.Add(db, request, served, made, clock.GetUtcNow());
+        return new(made, Repeated: false);
+    }
+
+    // What an earlier use of the ID settles about this request, or null for a request that is new. A trace that is null
+    // belongs to a module whose tables keep nothing of the ID, so the kept receipt is answered as it is.
+    private static RequestWrite<TRefusal>? Earlier<TRefusal>(TContext db, RequestEntry request, RequestTrace? trace)
     {
         RequestLookup found;
         try
@@ -96,11 +146,11 @@ public sealed class RequestWriter<TContext>(SqliteUnitOfWork<TContext> work, Tim
 
         return found switch
         {
-            RequestLookup.Repeat repeat => Names(repeat.Made, trace.Made)
+            RequestLookup.Repeat repeat => trace is null || Names(repeat.Made, trace.Made)
                 ? new RequestWrite<TRefusal>.Committed(repeat.Made, Repeated: true)
                 : new RequestWrite<TRefusal>.Damaged(null),
             RequestLookup.Reused => new RequestWrite<TRefusal>.Reused(),
-            RequestLookup.Unused => trace.IsTaken ? new RequestWrite<TRefusal>.Reused() : null
+            RequestLookup.Unused => trace is { IsTaken: true } ? new RequestWrite<TRefusal>.Reused() : null
         };
     }
 

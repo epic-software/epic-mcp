@@ -18,5 +18,12 @@ public enum InstallationKind
     /// <summary>
     /// The PC also reaches a host. A request still writes to the database on the PC.
     /// </summary>
-    Connected
+    Connected,
+
+    /// <summary>
+    /// The installation is a host that several signed-in people share. A request writes to the database of that
+    /// host. The person who asks is one of many readers and writers, so a request there is recorded with the person
+    /// who asked.
+    /// </summary>
+    Shared
 }

@@ -35,7 +35,7 @@ public sealed class IndexChangeTypeNameTests : IDisposable
     /// </summary>
     /// <returns>The kind of installation and the name.</returns>
     public static IEnumerable<(InstallationKind Kind, string Name)> NamesNotOffered() =>
-        from kind in Enum.GetValues<InstallationKind>()
+        from kind in IndexRequestConformanceTests.Kinds()
         from name in new[] { "index.absent", "INDEX.CREATE_INDEX", " index.create_index ", "0" }
         select (kind, name);
 

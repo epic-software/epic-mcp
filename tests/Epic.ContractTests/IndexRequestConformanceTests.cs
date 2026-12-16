@@ -76,7 +76,7 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// <param name="types">Every version of every request type.</param>
     /// <returns>The kind of installation, and the name and the version of the request type.</returns>
     internal static IEnumerable<(InstallationKind Kind, string Type, int Version)> OfferedOf(IEnumerable<RequestType<IndexRequestOperations>> types) =>
-        from kind in Enum.GetValues<InstallationKind>()
+        from kind in Kinds()
         from type in types
         where type.ActionsIn(kind) is not null
         select (kind, type.Name, type.Version);
@@ -92,10 +92,11 @@ public sealed class IndexRequestConformanceTests : IDisposable
         types.Single(candidate => candidate.Name == type && candidate.Version == version);
 
     /// <summary>
-    /// Lists the kinds of installation.
+    /// Lists the kinds of installation that the Index module is composed in. It is never composed as a shared host,
+    /// which offers no request type of Index yet.
     /// </summary>
     /// <returns>Each kind.</returns>
-    public static IEnumerable<InstallationKind> Kinds() => Enum.GetValues<InstallationKind>();
+    public static IEnumerable<InstallationKind> Kinds() => [InstallationKind.Standalone, InstallationKind.Connected];
 
     /// <summary>
     /// Lists the versions of the request types that a standalone installation offers.

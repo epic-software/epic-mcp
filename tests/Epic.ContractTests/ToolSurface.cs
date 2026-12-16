@@ -31,7 +31,7 @@ internal static class ToolSurface
     /// </summary>
     internal static readonly IReadOnlySet<string> TextOnly = new HashSet<string>(StringComparer.Ordinal)
     {
-        "index_change", "index_read", "index_fetch", "index_publish_preview", "index_publish"
+        "index_change", "index_read", "index_fetch", "index_publish_preview", "index_publish", "designer_change"
     };
 
     /// <summary>

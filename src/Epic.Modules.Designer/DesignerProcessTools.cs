@@ -62,8 +62,8 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
     [Description("Lists the scenarios of one context definition with their full narrative, catalogue placement, root flow and version.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> ListScenarios(Guid workspaceId, string domainId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            new ScenarioList(service.ListScenarios(workspaceId, domainId, cancellationToken)));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], async () =>
+            new ScenarioList(await service.ListScenariosAsync(workspaceId, domainId, cancellationToken).ConfigureAwait(false)));
 
     /// <summary>
     /// Saves a scenario using its stable ID and current version. Supply a new flow ID to create and attach its root flow in the same operation.
@@ -76,8 +76,8 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
     [Description("Saves the title and narrative of one catalogue scenario. Supply the current version for an existing scenario. For a new scenario with steps and requirement links, use designer_scenario_create. Supply an unused flow ID here to create and attach an empty root.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> SaveScenario(SaveScenario request, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.SaveScenario(request, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+            service.SaveScenarioAsync(request, cancellationToken));
 
     /// <summary>
     /// Saves a section's complete versioned order while preserving scenario groups.
@@ -90,8 +90,8 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
     [Description("Saves the scenario order for one section. Supply each scenario ID and its current version, and keep grouped scenarios together.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.App, McpUiToolVisibility.Model])]
     public partial Task<CallToolResult> ReorderScenarios(ReorderScenarios request, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            new ScenarioList(service.ReorderScenarios(request, cancellationToken)));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], async () =>
+            new ScenarioList(await service.ReorderScenariosAsync(request, cancellationToken).ConfigureAwait(false)));
 
     /// <summary>
     /// Assigns or clears a scenario's root flow.
@@ -103,8 +103,8 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ScenarioDetail))]
     [Description("Assigns an existing parentless root in the same context to one scenario, or clears the root reference. Use designer_flow_save to reparent a flow.")]
     public partial Task<CallToolResult> SetScenarioFlow(SetScenarioFlow request, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.SetScenarioFlow(request, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+            service.SetScenarioFlowAsync(request, cancellationToken));
 
     /// <summary>
     /// Lists process flows in the selected workspace and domain.
@@ -117,8 +117,8 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(FlowList))]
     [Description("Lists every process flow of one context definition, without steps. Use it to find a root flow or a parent flow by ID.")]
     public partial Task<CallToolResult> ListFlows(Guid workspaceId, string domainId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            new FlowList(service.ListFlows(workspaceId, domainId, cancellationToken)));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], async () =>
+            new FlowList(await service.ListFlowsAsync(workspaceId, domainId, cancellationToken).ConfigureAwait(false)));
 
     /// <summary>
     /// Reads one process flow and its directly owned steps.
@@ -133,8 +133,8 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
     [Description("Reads one process flow, its own steps (retired ones included) and the positions its child flows take.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> ReadFlow(Guid workspaceId, string domainId, Guid flowId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            service.ReadFlow(workspaceId, domainId, flowId, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
+            service.ReadFlowAsync(workspaceId, domainId, flowId, cancellationToken));
 
     /// <summary>
     /// Creates or edits one flow and its supplied step changes. Supply current structure versions when editing.
@@ -147,6 +147,6 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
     [Description("Saves one existing or new flow and its supplied step and child-position edits. Omitted steps stay as they are. Active steps and direct child flows share the same positions. Supply the latest structure versions for the flow and affected parents. This operation creates no catalogue scenario.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> SaveFlow(SaveProcessFlow request, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.SaveFlow(request, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+            service.SaveFlowAsync(request, cancellationToken));
 }

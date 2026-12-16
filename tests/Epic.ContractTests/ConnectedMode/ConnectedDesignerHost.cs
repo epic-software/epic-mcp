@@ -1,0 +1,274 @@
+using System.Collections.Concurrent;
+using System.Net.Http.Headers;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Epic.Database.Migrations;
+using Epic.Designer;
+using Epic.Designer.Contracts;
+using Epic.Designer.Data.Remote;
+using Epic.Designer.Data.Sql;
+using Epic.Designer.Requests;
+using Epic.Infra.Hosted.Http;
+using Epic.Mcp;
+using Epic.Modules.Designer;
+using Epic.Modules.Designer.Api;
+using Epic.Modules.Designer.Requests;
+using Epic.Requests;
+using Epic.Testing;
+using Epic.Workspace;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
+using WorkspaceModel = Epic.Workspace.Domain.Workspace;
+
+namespace Epic.ContractTests.ConnectedMode;
+
+/// <summary>
+/// A shared host in the test process: the Designer API over the real local services, a database from the production
+/// migrator, the registry of a shared host and the real pipeline. A PC reaches it through the remote Designer services
+/// over the signed-in host connection.
+/// </summary>
+internal sealed class ConnectedDesignerHost : IAsyncDisposable
+{
+    /// <summary>
+    /// The workspace that the signed-in person may see.
+    /// </summary>
+    internal static readonly Guid Workspace = new("70000000-0000-0000-0000-000000000001");
+
+    /// <summary>
+    /// A workspace of the database that the signed-in person may not see.
+    /// </summary>
+    internal static readonly Guid Hidden = new("70000000-0000-0000-0000-000000000002");
+
+    /// <summary>
+    /// The subject of the signed-in person, as the host knows the person.
+    /// </summary>
+    internal const string Subject = "person-one";
+
+    private const string TestScheme = "Test";
+
+    private readonly TemporaryDirectory _directory;
+    private readonly WebApplication _app;
+    private readonly HostTransport _transport;
+    private readonly ServiceProvider _client;
+
+    private ConnectedDesignerHost(TemporaryDirectory directory, WebApplication app, HostTransport transport, ServiceProvider client,
+        HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands)
+    {
+        _directory = directory;
+        _app = app;
+        _transport = transport;
+        _client = client;
+        Granted = granted;
+        Demands = demands;
+    }
+
+    /// <summary>
+    /// Gets the policies that the signed-in person holds. A test removes one to take it away.
+    /// </summary>
+    internal HashSet<string> Granted { get; }
+
+    /// <summary>
+    /// Gets every check that the pipeline of the host demanded.
+    /// </summary>
+    internal ConcurrentQueue<CapabilityCheck> Demands { get; }
+
+    /// <summary>
+    /// Gets the address of the host.
+    /// </summary>
+    internal Uri Origin => new(_app.Urls.Single());
+
+    /// <summary>
+    /// Gets a local service of the host, as the API resolves it.
+    /// </summary>
+    internal T Local<T>() where T : notnull => _app.Services.GetRequiredService<T>();
+
+    /// <summary>
+    /// Gets a remote service of the PC, which calls the host.
+    /// </summary>
+    internal T Remote<T>() where T : notnull => _client.GetRequiredService<T>();
+
+    /// <summary>
+    /// Creates the database with the two workspaces, starts the host and connects a PC to it.
+    /// </summary>
+    /// <param name="cancellationToken">Ends the setup.</param>
+    /// <returns>The host.</returns>
+    internal static async Task<ConnectedDesignerHost> StartAsync(CancellationToken cancellationToken)
+    {
+        var directory = new TemporaryDirectory();
+        string file = Path.Combine(directory.Path, "shared.db");
+        await EpicDatabaseMigrator.ApplyAsync(file, cancellationToken);
+        await RegisterWorkspacesAsync(file, cancellationToken);
+
+        var granted = new HashSet<string>(StringComparer.Ordinal) { DesignerEndpoints.ReadPolicy, DesignerEndpoints.WritePolicy };
+        var demands = new ConcurrentQueue<CapabilityCheck>();
+        WebApplication app = Host(file, granted, demands);
+        await app.StartAsync(cancellationToken);
+        var transport = new HostTransport(new Loopback(new Uri(app.Urls.Single())), TimeSpan.FromSeconds(30));
+        return new(directory, app, transport, Client(transport), granted, demands);
+    }
+
+    /// <summary>
+    /// Connects the remote Designer services of a PC to a host, as production registers them.
+    /// </summary>
+    /// <param name="transport">The HTTP transport to the host.</param>
+    /// <returns>The services of the PC.</returns>
+    internal static ServiceProvider Client(HostTransport transport)
+    {
+        var services = new ServiceCollection();
+        ConnectedIndex.Register(services, transport, new FixedHostTokens(ConnectedIndex.Token));
+        services.AddHostConnection(ConnectedIndex.Settings);
+        services.AddRemoteDesignerServices(RequestDoor.ViewTool);
+        return services.BuildServiceProvider();
+    }
+
+    /// <summary>
+    /// Sends one request to the host as the signed-in person, outside the remote services.
+    /// </summary>
+    /// <param name="request">The request, with a path relative to the host.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The status and the body of the answer.</returns>
+    internal async Task<(int Status, string Body)> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        using var http = new HttpClient { BaseAddress = Origin };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ConnectedIndex.Token);
+        using HttpResponseMessage response = await http.SendAsync(request, cancellationToken);
+        return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// Reads the rows of the record of requests of the host.
+    /// </summary>
+    /// <returns>Type, door and asker of every row.</returns>
+    internal (string Type, string Door, string? Asker)[] Rows()
+    {
+        using var connection = new SqliteConnection($"Data Source={Path.Combine(_directory.Path, "shared.db")};Pooling=False");
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT Type, Door, Asker FROM Requests";
+        using SqliteDataReader reader = command.ExecuteReader();
+        var rows = new List<(string, string, string?)>();
+        while (reader.Read())
+        {
+            rows.Add((reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
+        }
+
+        return [.. rows];
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        await _client.DisposeAsync();
+        _transport.Dispose();
+        await _app.StopAsync();
+        await _app.DisposeAsync();
+        SqliteConnection.ClearAllPools();
+        _directory.Dispose();
+    }
+
+    private static async Task RegisterWorkspacesAsync(string file, CancellationToken cancellationToken)
+    {
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(file, WorkspaceAccess.Unrestricted);
+        services.AddSingleton<TimeProvider>(Clock());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IWorkspaceRegistrationStorageService registration = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
+        foreach ((Guid id, string key) in new[] { (Workspace, "shared"), (Hidden, "hidden") })
+        {
+            if (!registration.TryRegister(new WorkspaceModel(id, WorkspaceCatalogScope.OrganizationId, key, key), new Dictionary<Guid, (string, string?)>(),
+                cancellationToken))
+            {
+                throw new InvalidOperationException("A workspace of the host was not registered.");
+            }
+        }
+    }
+
+    private static WebApplication Host(string file, HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddWorkspacePersistence(file, WorkspaceAccess.Only(Workspace));
+        builder.Services.AddSingleton<TimeProvider>(Clock());
+        builder.Services.AddDesignerPersistence(file);
+        builder.Services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
+        builder.Services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
+        builder.Services.AddSingleton<IDesignerScenarioCreation, DesignerScenarioCreation>();
+        builder.Services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
+        builder.Services.AddRequestLog();
+        builder.Services.AddSingleton(provider => new RequestPipeline<DesignerRequestOperations>(DesignerRequestCatalog.Create(InstallationKind.Shared),
+            DesignerToolPolicy.Invocation, provider.GetRequiredService<IRequestRecorder>()));
+        builder.Services.AddSingleton<ICapabilityAuthorization>(new RecordingAuthorization(demands));
+        builder.Services.AddDesignerApi(_ => Subject);
+        builder.Services.AddAuthentication(TestScheme).AddScheme<AuthenticationSchemeOptions, SignedIn>(TestScheme, null);
+        builder.Services.AddAuthorization(options =>
+        {
+            foreach (string policy in new[] { DesignerEndpoints.ReadPolicy, DesignerEndpoints.WritePolicy })
+            {
+                options.AddPolicy(policy, rule => rule.RequireAuthenticatedUser().RequireAssertion(_ => granted.Contains(policy)));
+            }
+        });
+        WebApplication app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapDesignerApi();
+        return app;
+    }
+
+    private static FakeTimeProvider Clock() => new(new DateTimeOffset(2026, 12, 16, 8, 0, 0, TimeSpan.Zero));
+
+    /// <summary>
+    /// Signs in the request that carries the token of the test person.
+    /// </summary>
+    private sealed class SignedIn(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
+            Task.FromResult(Request.Headers.Authorization == "Bearer " + ConnectedIndex.Token
+                ? AuthenticateResult.Success(new AuthenticationTicket(
+                    new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Name, Subject)], Scheme.Name)), Scheme.Name))
+                : AuthenticateResult.NoResult());
+    }
+
+    /// <summary>
+    /// Allows every action and keeps every check that the pipeline demanded.
+    /// </summary>
+    private sealed class RecordingAuthorization(ConcurrentQueue<CapabilityCheck> demands) : ICapabilityAuthorization
+    {
+        public bool Allows(string action) => true;
+
+        public void Demand(string action)
+        {
+        }
+
+        public void Demand(CapabilityCheck check) => demands.Enqueue(check);
+    }
+
+    /// <summary>
+    /// Sends every request of the transport to the host in the test process.
+    /// </summary>
+    private sealed class Loopback(Uri origin) : DelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Uri requested = request.RequestUri!;
+            request.RequestUri = new Uri(origin, requested.PathAndQuery);
+            try
+            {
+                return await base.SendAsync(request, cancellationToken);
+            }
+            finally
+            {
+                request.RequestUri = requested;
+            }
+        }
+    }
+}

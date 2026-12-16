@@ -2,10 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Index;
 using Epic.Index.Data.Sql;
+using Epic.Index.Requests;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
 using Epic.Modules.Index.Composition;
+using Epic.Modules.Index.Requests;
 using Epic.Requests;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -40,6 +42,24 @@ public sealed class IndexRequestTypeTests : IDisposable
     /// Releases the database directory.
     /// </summary>
     public void Dispose() => _directory.Dispose();
+
+    /// <summary>
+    /// A shared host offers neither request type of Index yet, so the registry of Index for that kind is empty.
+    /// </summary>
+    [Test]
+    public async Task IndexTypes_OnASharedHost_AreNotOffered()
+    {
+        // Arrange
+
+        // Act
+        RequestRegistry<IndexRequestOperations> shared = IndexRequestCatalog.Create(InstallationKind.Shared);
+
+        // Assert
+        await Assert.That(new CreateIndexRequest().ActionsIn(InstallationKind.Shared)).IsNull();
+        await Assert.That(new AddDocumentRequest().ActionsIn(InstallationKind.Shared)).IsNull();
+        await Assert.That(shared.Requests).IsEmpty();
+        await Assert.That(shared.TypeNames).IsEmpty();
+    }
 
     /// <summary>
     /// A document for a folder that the index does not have is stored with that folder, and the receipt names the

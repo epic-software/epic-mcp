@@ -32,14 +32,38 @@ public sealed record ProcessFlowEdit(Guid WorkspaceId, string DomainId, Guid Id,
     /// Resolves ancestors and affected siblings from one consistent workspace and domain view.
     /// The step lookup spans the workspace because a step identity cannot move between domains.
     /// </summary>
-    public FlowRevision Apply(Func<Guid, ProcessFlow?> findFlow, Func<Guid, bool> usedAsRoot,
-        Func<Guid, FlowContents> contents, Func<Guid, ProcessStep?> findStep)
+    /// <remarks>
+    /// The lookups are awaited one at a time, in the order the rules need them, and each flow is asked for once.
+    /// </remarks>
+    /// <param name="findFlow">Finds a retained flow of the domain, or null.</param>
+    /// <param name="usedAsRoot">Tells whether a scenario uses a flow as its root.</param>
+    /// <param name="contents">Gives the direct steps and child flows of a flow.</param>
+    /// <param name="findStep">Finds a retained step of the workspace, or null.</param>
+    /// <param name="cancellationToken">Ends the lookups.</param>
+    /// <returns>The revision the rules admit.</returns>
+    /// <exception cref="FlowConflictException">The retained structure differs from the one the author saw.</exception>
+    /// <exception cref="DefinitionRuleException">The edit breaks a rule of the flow structure.</exception>
+    public async Task<FlowRevision> ApplyAsync(Func<Guid, CancellationToken, Task<ProcessFlow?>> findFlow,
+        Func<Guid, CancellationToken, Task<bool>> usedAsRoot, Func<Guid, CancellationToken, Task<FlowContents>> contents,
+        Func<Guid, CancellationToken, Task<ProcessStep?>> findStep, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(findFlow);
         ArgumentNullException.ThrowIfNull(usedAsRoot);
         ArgumentNullException.ThrowIfNull(contents);
         ArgumentNullException.ThrowIfNull(findStep);
-        ProcessFlow? previous = findFlow(Id);
+        var found = new Dictionary<Guid, ProcessFlow?>();
+        async Task<ProcessFlow?> FindFlowOnceAsync(Guid id, CancellationToken token)
+        {
+            if (!found.TryGetValue(id, out ProcessFlow? flow))
+            {
+                flow = await findFlow(id, token).ConfigureAwait(false);
+                found[id] = flow;
+            }
+
+            return flow;
+        }
+
+        ProcessFlow? previous = await FindFlowOnceAsync(Id, cancellationToken).ConfigureAwait(false);
         RequireVersion(ExpectedVersion, previous?.StructureVersion);
         if (string.IsNullOrWhiteSpace(Name))
         {
@@ -48,14 +72,16 @@ public sealed record ProcessFlowEdit(Guid WorkspaceId, string DomainId, Guid Id,
 
         var candidate = new ProcessFlow(WorkspaceId, DomainId, Id, Name.Trim(), ParentId, Position,
             previous is null ? 0 : checked(previous.StructureVersion + 1));
-        ProcessFlow? parent = ProcessFlowRules.ResolveParent(candidate, findFlow);
-        ProcessFlowRules.ValidatePlacement(candidate, parent is not null && usedAsRoot(Id));
+        ProcessFlow? parent = await ProcessFlowRules.ResolveParentAsync(candidate, FindFlowOnceAsync, cancellationToken).ConfigureAwait(false);
+        ProcessFlowRules.ValidatePlacement(candidate,
+            parent is not null && await usedAsRoot(Id, cancellationToken).ConfigureAwait(false));
 
         var related = new List<ProcessFlow>();
         bool moved = previous?.ParentFlowId != ParentId;
         if (moved && previous?.ParentFlowId is { } before)
         {
-            ProcessFlow old = findFlow(before) ?? throw new FlowConflictException("The previous parent is unavailable.");
+            ProcessFlow old = await FindFlowOnceAsync(before, cancellationToken).ConfigureAwait(false)
+                ?? throw new FlowConflictException("The previous parent is unavailable.");
             RequireVersion(ExpectedPreviousParentVersion, old.StructureVersion);
             related.Add(old.Advance());
         }
@@ -67,7 +93,7 @@ public sealed record ProcessFlowEdit(Guid WorkspaceId, string DomainId, Guid Id,
             related.Add(parent.Advance());
         }
 
-        FlowContents retained = contents(Id);
+        FlowContents retained = await contents(Id, cancellationToken).ConfigureAwait(false);
         var steps = retained.Steps.ToDictionary(step => step.Id);
         var children = retained.Children.ToDictionary(child => child.Id);
         var edits = new List<ProcessStep>();
@@ -84,7 +110,7 @@ public sealed record ProcessFlowEdit(Guid WorkspaceId, string DomainId, Guid Id,
                 throw new DefinitionRuleException("A step can be edited once per request.");
             }
 
-            ProcessStep? stored = steps.GetValueOrDefault(input.Id) ?? findStep(input.Id);
+            ProcessStep? stored = steps.GetValueOrDefault(input.Id) ?? await findStep(input.Id, cancellationToken).ConfigureAwait(false);
             var updated = ProcessStep.Change(candidate, stored, input.Id, input.Label, input.Description, input.Position, input.RetireAt);
             steps[updated.Id] = updated;
             edits.Add(updated);
@@ -120,7 +146,7 @@ public sealed record ProcessFlowEdit(Guid WorkspaceId, string DomainId, Guid Id,
         ProcessFlowRules.ValidateOrder(children.Values, steps.Values);
         if (parent is not null && changedPosition)
         {
-            FlowContents siblings = contents(parent.Id);
+            FlowContents siblings = await contents(parent.Id, cancellationToken).ConfigureAwait(false);
             ProcessFlowRules.ValidateOrder(siblings.Children.Where(sibling => sibling.Id != Id).Append(candidate), siblings.Steps);
         }
 

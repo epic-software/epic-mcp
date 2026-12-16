@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Composes the Designer module of an installation on a PC on its SQLite storage.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Modules.Designer/Epic.Modules.Designer.csproj" />
+    <ProjectReference Include="../Epic.Designer.Data.Sql/Epic.Designer.Data.Sql.csproj" />
+    <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+  </ItemGroup>
+</Project>

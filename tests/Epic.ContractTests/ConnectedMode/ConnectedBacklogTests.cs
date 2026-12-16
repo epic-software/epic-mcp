@@ -16,6 +16,7 @@ using Epic.Modules.Backlog;
 using Epic.Modules.Backlog.Api;
 using Epic.Modules.Backlog.Composition;
 using Epic.Modules.Designer;
+using Epic.Modules.Designer.Composition;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -61,7 +62,7 @@ public sealed class ConnectedBacklogTests : IDisposable
         IBacklogOperations writer = writerScope.ServiceProvider.GetRequiredService<IBacklogOperations>();
         IDesignerDefinitions definitions = host.Services.GetRequiredService<IDesignerDefinitions>();
         IDesignerProcesses processes = host.Services.GetRequiredService<IDesignerProcesses>();
-        string domain = definitions.SaveDomain(Workspace, null, new("Orders", "Track customer orders.", null, null, null, "Draft"), cancellationToken).Id;
+        string domain = (await definitions.SaveDomainAsync(Workspace, null, new("Orders", "Track customer orders.", null, null, null, "Draft"), cancellationToken)).Id;
         _ = await writer.RequirementAsync(Workspace, new(Guid.NewGuid(), "R1", "Before"), cancellationToken);
         BacklogView before = await reader.ReadAsync(Workspace, cancellationToken);
 
@@ -98,7 +99,7 @@ public sealed class ConnectedBacklogTests : IDisposable
             admission = [.. commands.Skip(start)];
             _ = await writer.RequirementAsync(Workspace, new(Guid.NewGuid(), "R1", "After",
                 before.Requirements.Single().DescriptionVersion), cancellationToken);
-            _ = processes.SaveScenario(new(Workspace, domain, "new-order", "New order",
+            _ = await processes.SaveScenarioAsync(new(Workspace, domain, "new-order", "New order",
                 new("Acquire an order", new(["Customer exists"], []), new("Sales", "Customer requests a quote",
                     ["Customer reference"], ["Read an incoming order"]), ["Order placed"], [], [], "Acquisition")), cancellationToken);
         }
@@ -349,7 +350,7 @@ public sealed class ConnectedBacklogTests : IDisposable
     public async Task BacklogAlone_RequiresTheMappedWordingColumns(CancellationToken cancellationToken)
     {
         await Prepare(Local, cancellationToken);
-        BacklogModule module = LocalBacklogModule.Create(Local, DesignerModule.AddCatalogue);
+        BacklogModule module = LocalBacklogModule.Create(Local, LocalDesignerModule.AddCatalogue);
         var services = new ServiceCollection();
         module.ConfigureServices(services);
         await using ServiceProvider provider = services.BuildServiceProvider();
@@ -636,13 +637,13 @@ public sealed class ConnectedBacklogTests : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton(clock ?? TimeProvider.System);
         ConnectedIndex.Register(services, transport, new FixedHostTokens(ConnectedIndex.Token));
-        LocalBacklogModule.Create(Local, DesignerModule.AddCatalogue, ConnectedIndex.Settings).ConfigureServices(services);
+        LocalBacklogModule.Create(Local, LocalDesignerModule.AddCatalogue, ConnectedIndex.Settings).ConfigureServices(services);
         return services.BuildServiceProvider();
     }
 
     private Task<CallToolResult> Invoke(HostTransport transport, string name, object args, CancellationToken token, string? allowed = null)
     {
-        BacklogModule module = LocalBacklogModule.Create(Local, DesignerModule.AddCatalogue, ConnectedIndex.Settings);
+        BacklogModule module = LocalBacklogModule.Create(Local, LocalDesignerModule.AddCatalogue, ConnectedIndex.Settings);
         return RegisteredTools.InvokeAsync(module, services =>
         {
             ConnectedIndex.Register(services, transport, new FixedHostTokens(ConnectedIndex.Token));
@@ -667,11 +668,11 @@ public sealed class ConnectedBacklogTests : IDisposable
         builder.Services.AddSingleton(TimeProvider.System);
         if (designer)
         {
-            new DesignerModule(path).ConfigureServices(builder.Services);
+            LocalDesignerModule.Create(path).ConfigureServices(builder.Services);
         }
         else
         {
-            DesignerModule.AddCatalogue(builder.Services, path);
+            LocalDesignerModule.AddCatalogue(builder.Services, path);
         }
         builder.Services.AddBacklogPersistence(path);
         builder.Services.AddBacklogApi(_ => "reviewer");

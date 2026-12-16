@@ -71,7 +71,10 @@ internal static class IndexRequestCatalog
     /// Builds the registry for a kind of installation.
     /// </summary>
     /// <param name="kind">The kind of installation that the module is composed in.</param>
-    /// <returns>The request types that the kind offers, with their contracts.</returns>
+    /// <returns>
+    /// The request types that the kind offers, with their contracts. A shared host offers none of them yet, so its
+    /// registry is empty: its list of request types is empty and every request is refused as an unknown type.
+    /// </returns>
     /// <exception cref="InvalidOperationException">
     /// A request type of Index has no text here, its text does not fit it, or it does not complete in one commit.
     /// </exception>

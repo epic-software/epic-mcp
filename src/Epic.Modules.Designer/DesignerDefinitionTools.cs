@@ -81,8 +81,8 @@ internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions servi
     [Description("Lists the context definitions (domains) of one workspace, without their concepts. Use an ID from it as domainId.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> ListDomains(Guid workspaceId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            new DomainList(service.ListDomains(workspaceId, cancellationToken)));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], async () =>
+            new DomainList(await service.ListDomainsAsync(workspaceId, cancellationToken).ConfigureAwait(false)));
 
     /// <summary>
     /// Reads a workspace's context definition and its concept graph.
@@ -95,8 +95,8 @@ internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions servi
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DomainModel))]
     [Description("Reads one context definition with all its concepts, fields and relationships, and the version of each for edits.")]
     public partial Task<CallToolResult> ReadDomain(Guid workspaceId, string domainId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            service.ReadDomain(workspaceId, domainId, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
+            service.ReadDomainAsync(workspaceId, domainId, cancellationToken));
 
     /// <summary>
     /// Creates or edits a workspace's context definition. Supply the current version when editing.
@@ -110,8 +110,8 @@ internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions servi
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DomainDetail))]
     [Description("Creates or edits a workspace's context definition. Supply the current version when editing.")]
     public partial Task<CallToolResult> SaveDomain(Guid workspaceId, DomainInput input, string? domainId = null, CancellationToken cancellationToken = default) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.SaveDomain(workspaceId, domainId, input, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+            service.SaveDomainAsync(workspaceId, domainId, input, cancellationToken));
 
     /// <summary>
     /// Creates or edits a concept in a domain.
@@ -126,8 +126,8 @@ internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions servi
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ConceptDetail))]
     [Description("Creates or edits a concept in a context definition. Supply the concept's current version when editing. To create a concept owned by another, use designer_member_create.")]
     public partial Task<CallToolResult> SaveConcept(Guid workspaceId, string domainId, ConceptInput input, string? conceptId = null, CancellationToken cancellationToken = default) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.SaveConcept(workspaceId, domainId, conceptId, input, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+            service.SaveConceptAsync(workspaceId, domainId, conceptId, input, cancellationToken));
 
     /// <summary>
     /// Creates a contained concept and its ownership together.
@@ -143,8 +143,8 @@ internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions servi
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ConceptDetail))]
     [Description("Creates a new concept and a Contains relationship from an existing concept to it, in one step.")]
     public partial Task<CallToolResult> CreateMember(Guid workspaceId, string domainId, string sourceId, string role, ConceptInput input, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.CreateMember(workspaceId, domainId, sourceId, role, input, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+            service.CreateMemberAsync(workspaceId, domainId, sourceId, role, input, cancellationToken));
 
     /// <summary>
     /// Creates or edits an owned field.
@@ -161,8 +161,8 @@ internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions servi
     [Description("Creates or edits a field of a concept. Supply the field's current version when editing.")]
     public partial Task<CallToolResult> SaveField(Guid workspaceId, string domainId, string conceptId, FieldInput input, string? fieldId = null,
         CancellationToken cancellationToken = default) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.SaveField(workspaceId, domainId, conceptId, fieldId, input, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+            service.SaveFieldAsync(workspaceId, domainId, conceptId, fieldId, input, cancellationToken));
 
     /// <summary>
     /// Removes an owned field.
@@ -179,9 +179,9 @@ internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions servi
     [Description("Removes an owned field. Supply the field's current version.")]
     public partial Task<CallToolResult> RemoveField(Guid workspaceId, string domainId, string conceptId, string fieldId, long expectedVersion,
         CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], async () =>
         {
-            service.RemoveField(workspaceId, domainId, conceptId, fieldId, expectedVersion, cancellationToken);
+            await service.RemoveFieldAsync(workspaceId, domainId, conceptId, fieldId, expectedVersion, cancellationToken).ConfigureAwait(false);
             return DesignerRemoved.Instance;
         });
 
@@ -202,8 +202,8 @@ internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions servi
     [Description("Saves the concept relationship at the source role. Omit expectedVersion for a free role. Supply the relationship's current version to replace it.")]
     public partial Task<CallToolResult> SaveRelationship(Guid workspaceId, string domainId, string sourceId, string role, string targetId,
         [AllowedValues("Contains", "References")] string kind, long? expectedVersion = null, CancellationToken cancellationToken = default) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.SaveRelationship(workspaceId, domainId, sourceId, role, targetId, kind, expectedVersion, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+            service.SaveRelationshipAsync(workspaceId, domainId, sourceId, role, targetId, kind, expectedVersion, cancellationToken));
 
     /// <summary>
     /// Removes a role from the source concept.
@@ -220,9 +220,9 @@ internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions servi
     [Description("Removes a role from the source concept. Both concepts stay. Supply the relationship's current version.")]
     public partial Task<CallToolResult> RemoveRelationship(Guid workspaceId, string domainId, string sourceId, string role, long expectedVersion,
         CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], async () =>
         {
-            service.RemoveRelationship(workspaceId, domainId, sourceId, role, expectedVersion, cancellationToken);
+            await service.RemoveRelationshipAsync(workspaceId, domainId, sourceId, role, expectedVersion, cancellationToken).ConfigureAwait(false);
             return DesignerRemoved.Instance;
         });
 }

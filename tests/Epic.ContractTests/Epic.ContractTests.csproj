@@ -4,6 +4,8 @@
   <ItemGroup>
     <Compile Include="../Fixtures/BacklogRequirementCoverageTests.cs" Link="Fixtures/BacklogRequirementCoverageTests.cs" />
     <ProjectReference Include="../../src/Epic.Modules.Backlog.Api/Epic.Modules.Backlog.Api.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Designer.Api/Epic.Modules.Designer.Api.csproj" />
+    <ProjectReference Include="../../src/Epic.Designer.Data.Remote/Epic.Designer.Data.Remote.csproj" />
     <Compile Include="../Fixtures/FixedProviderCredentials.cs" Link="Fixtures/FixedProviderCredentials.cs" />
     <Compile Include="../Fixtures/NoDatabase.cs" Link="Fixtures/NoDatabase.cs" />
     <Compile Include="../Fixtures/ScriptedProviderEndpoints.cs" Link="Fixtures/ScriptedProviderEndpoints.cs" />
@@ -22,6 +24,7 @@
     <Compile Include="../Epic.UnitTests/FailureLogCapture.cs" Link="Fixtures/FailureLogCapture.cs" />
     <Compile Include="../Fixtures/CatalogSeed.cs" Link="Fixtures/CatalogSeed.cs" />
     <ProjectReference Include="../../src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Designer.Composition/Epic.Modules.Designer.Composition.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />

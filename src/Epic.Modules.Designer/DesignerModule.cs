@@ -1,17 +1,22 @@
+using System.Reflection;
 using Epic.Designer;
 using Epic.Designer.Contracts;
-using Epic.Designer.Data.Sql;
-using Epic.Infra.Sqlite;
+using Epic.Designer.Requests;
 using Epic.Mcp;
+using Epic.Modules.Designer.Reading;
+using Epic.Modules.Designer.Requests;
 using Epic.Modules.Designer.SchemaText;
+using Epic.Requests;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 
 namespace Epic.Modules.Designer;
 
 /// <summary>
-/// Owns Designer's feature registration, the wiring of its adapters and its readiness checks.
+/// Owns Designer's feature registration, the wiring of its adapters and its readiness checks, on the storage that the
+/// composing process supplies.
 /// </summary>
 public sealed class DesignerModule : IMcpModule
 {
@@ -20,62 +25,110 @@ public sealed class DesignerModule : IMcpModule
     /// </summary>
     public const string ModuleId = "designer";
 
-    private readonly string _databasePath;
+    private readonly IDesignerStorageProvider _storage;
 
     /// <summary>
-    /// Creates the Designer module on the database it is given.
+    /// Creates the module on the storage that the process that composes it supplies.
     /// </summary>
-    /// <param name="databasePath">
-    /// The absolute path of the database. The host that composes the module supplies it: the module reads
-    /// nothing from the process and has no default.
+    /// <param name="storage">
+    /// The storage of the Designer models. The module offers the tools that this installation serves, see
+    /// <see cref="IDesignerStorageProvider.Ports"/>.
     /// </param>
-    /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
-    public DesignerModule(string databasePath) => _databasePath = EpicDatabase.RequirePath(databasePath);
+    /// <exception cref="ArgumentNullException"><paramref name="storage"/> is <see langword="null"/>.</exception>
+    public DesignerModule(IDesignerStorageProvider storage)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        _storage = storage;
+    }
 
     /// <inheritdoc />
     public string Id => ModuleId;
 
     /// <inheritdoc />
-    public IReadOnlyCollection<McpFeature> Features =>
-    [
-        .. DesignerDefinitionTools.Features,
-        .. DesignerProcessTools.Features,
-        .. DesignerScenarioCreationTools.Features,
-        .. DesignerRequirementTools.Features,
-        .. DesignerSourceTools.Features,
-        .. DesignerEvidenceTools.Features,
-        .. DesignerTraceTools.Features,
-        .. DesignerWorkItemTools.Features,
-        .. DesignerPrompts.Features
-    ];
+    /// <remarks>
+    /// The tools that read by address and take typed requests are features on every kind of installation. A tool that
+    /// needs a port the installation does not serve is not a feature of the module.
+    /// </remarks>
+    public IReadOnlyCollection<McpFeature> Features => Providers
+        ?
+        [
+            .. DesignerReadTools.Features,
+            new("tool", DesignerRequestTools.ChangeName),
+            .. DesignerDefinitionTools.Features,
+            .. DesignerProcessTools.Features,
+            .. DesignerScenarioCreationTools.Features,
+            .. DesignerRequirementTools.Features,
+            .. DesignerSourceTools.Features,
+            .. DesignerEvidenceTools.Features,
+            .. DesignerTraceTools.Features,
+            .. DesignerWorkItemTools.Features,
+            .. DesignerPrompts.Features
+        ]
+        :
+        [
+            .. DesignerReadTools.Features,
+            new("tool", DesignerRequestTools.ChangeName),
+            .. DesignerDefinitionTools.Features,
+            .. DesignerProcessTools.Features,
+            .. DesignerScenarioCreationTools.Features,
+            .. DesignerRequirementTools.Features
+        ];
 
     /// <inheritdoc />
+    /// <remarks>Reading starts at the catalogue of a workspace and writing goes through typed requests, on every kind of installation.</remarks>
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
-        [new(DesignerActions.Read, DesignerTraceTools.ScenarioTraceName), new(DesignerActions.Write, DesignerProcessTools.FlowSaveName)];
+    [
+        new(DesignerActions.Read, DesignerReadTools.CatalogName),
+        new(DesignerActions.Write, DesignerRequestTools.ChangeName)
+    ];
+
+    private const string Opening =
+        "Designer models business processes in an Epic workspace: contexts with concepts, scenarios with flows and steps, ";
+
+    private const string Rules =
+        "Start with " + DesignerReadTools.CatalogName + " for a workspace from " + DesignerDefinitionTools.WorkspaceListName +
+        ", and read the addresses it returns with " + DesignerReadTools.ReadName + ". Change the model with " +
+        DesignerRequestTools.ChangeName + " after you read the contract of the request type. A catalogue scenario and a child " +
+        "process flow are different records. An edit carries the version of the latest read: when the model changed, read it again.";
 
     /// <summary>
     /// Tells a model where Designer IDs come from and the two rules its edits and evidence depend on.
     /// </summary>
     internal const string Instructions =
-        "Designer models business processes in an Epic workspace: contexts with concepts, scenarios with flows and steps, shared " +
-        "requirements, and evidence from Git repositories. Start with " + DesignerDefinitionTools.WorkspaceListName + " and " +
-        DesignerDefinitionTools.DomainListName + ". A catalogue scenario and a child process flow are different records. An edit carries " +
-        "the version of the latest read: when the model changed, read it again. To record evidence, read " +
+        Opening + "shared requirements, and evidence from Git repositories. " + Rules + " To record evidence, read " +
         DesignerTraceTools.ScenarioTraceName + ", take the branch head from " + DesignerSourceTools.GitSourceInspectName +
         ", preview the code with " + DesignerEvidenceTools.GitCodeInspectName + " and pass its previewId to " +
         DesignerEvidenceTools.ImplementationUpdateRecordName + ".";
 
-    /// <inheritdoc />
-    public void ConfigureServices(IServiceCollection services) => ConfigureServices(services, _databasePath);
-
     /// <summary>
-    /// Lets the host and isolated fixtures share the same registrations against their own database.
+    /// Tells a model of an installation without the provider ports where Designer IDs come from and the rule its edits
+    /// depend on. It names no tool that the installation does not offer.
     /// </summary>
-    internal static void ConfigureServices(IServiceCollection services, string databasePath)
+    internal const string ModelInstructions = Opening + "and shared requirements. " + Rules;
+
+    private bool Providers => _storage.Ports.HasFlag(DesignerStoragePorts.Providers);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// What needs the provider connections of a PC is registered only when the installation serves them, so nothing
+    /// asks for a provider service that is not there.
+    /// </remarks>
+    public void ConfigureServices(IServiceCollection services)
     {
-        services.AddServerInstructions(Instructions);
-        services.AddDesignerPersistence(databasePath);
+        services.AddServerInstructions(Providers ? Instructions : ModelInstructions);
+        _storage.ConfigureServices(services);
+        services.AddSingleton(new DesignerInstallation(_storage.Kind));
         services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
+        services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
+        services.AddSingleton<IDesignerScenarioCreation, DesignerScenarioCreation>();
+        services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
+        services.TryAddSingleton<IRequirementCatalogue, DesignerRequirements>();
+        if (!Providers)
+        {
+            return;
+        }
+
         services.TryAddSingleton<InspectionPreviews>();
         services.AddHostActor();
         services.TryAddSingleton<IDesignerDiagnostics, LoggedDesignerDiagnostics>();
@@ -83,43 +136,64 @@ public sealed class DesignerModule : IMcpModule
         services.TryAddSingleton<IHostedGitSourceReader, HostedGitSource>();
         services.AddSingleton<HostedSourceAccess>();
         services.AddSingleton<WorkItemMetadata>();
-        services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
-        services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
-        services.AddSingleton<IDesignerScenarioCreation, DesignerScenarioCreation>();
-        services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
-        services.TryAddSingleton<IRequirementCatalogue, DesignerRequirements>();
         services.AddSingleton<IDesignerSources, DesignerSources>();
         services.AddSingleton<IDesignerEvidence, DesignerEvidence>();
         services.AddSingleton<IDesignerWorkItems, DesignerWorkItems>();
         services.AddSingleton<IDesignerTraces, DesignerTraces>();
     }
 
-    /// <summary>
-    /// Lets the composition root supply the catalogue when no Designer UI has been selected.
-    /// </summary>
-    public static void AddCatalogue(IServiceCollection services, string databasePath)
-    {
-        if (!services.Any(service => service.ServiceType == typeof(IRequirementCatalogue)))
-        {
-            services.AddRequirementPersistence(databasePath);
-            services.AddSingleton<IRequirementCatalogue, DesignerRequirements>();
-        }
-    }
-
     /// <inheritdoc />
-    public void ConfigureMcp(IMcpServerBuilder server) =>
+    /// <remarks>
+    /// <para>
+    /// The reads by address and the typed requests are offered on every kind of installation. The registry of the
+    /// request types follows the kind of the storage, and the operations a request runs on are resolved from the
+    /// services of the installation for each call.
+    /// </para>
+    /// <para>The prompts name the evidence tools, so they are offered only with the provider ports.</para>
+    /// </remarks>
+    public void ConfigureMcp(IMcpServerBuilder server)
+    {
+        RequestRegistry<DesignerRequestOperations> requests = DesignerRequestCatalog.Create(_storage.Kind);
+        server.Services.AddRequestLog();
+        server.Services.AddSingleton(provider => new DesignerChangePipeline(requests, provider.GetRequiredService<IRequestRecorder>()));
+        server.Services.AddSingleton<DesignerChangeContracts>();
+        server.Services.TryAddTransient(provider => ActivatorUtilities.CreateInstance<DesignerRequestOperations>(provider));
+        AddTool<DesignerReadTools>(server, nameof(DesignerReadTools.Catalog), _ => { });
+        AddTool<DesignerReadTools>(server, nameof(DesignerReadTools.Read), DesignerReadTools.Declare);
+        AddTool<DesignerRequestTools>(server, nameof(DesignerRequestTools.Change), tool => DesignerRequestTools.Declare(tool, requests));
         server
             .WithDescribedTools<DesignerDefinitionTools>(DesignerSchemaText.Descriptions)
             .WithDescribedTools<DesignerProcessTools>(DesignerSchemaText.Descriptions)
             .WithDescribedTools<DesignerScenarioCreationTools>(DesignerSchemaText.Descriptions)
-            .WithDescribedTools<DesignerRequirementTools>(DesignerSchemaText.Descriptions)
-            .WithDescribedTools<DesignerSourceTools>(DesignerSchemaText.Descriptions)
-            .WithDescribedTools<DesignerEvidenceTools>(DesignerSchemaText.Descriptions)
-            .WithDescribedTools<DesignerTraceTools>(DesignerSchemaText.Descriptions)
-            .WithDescribedTools<DesignerWorkItemTools>(DesignerSchemaText.Descriptions)
-            .WithPrompts<DesignerPrompts>();
+            .WithDescribedTools<DesignerRequirementTools>(DesignerSchemaText.Descriptions);
+        if (Providers)
+        {
+            server
+                .WithDescribedTools<DesignerSourceTools>(DesignerSchemaText.Descriptions)
+                .WithDescribedTools<DesignerEvidenceTools>(DesignerSchemaText.Descriptions)
+                .WithDescribedTools<DesignerTraceTools>(DesignerSchemaText.Descriptions)
+                .WithDescribedTools<DesignerWorkItemTools>(DesignerSchemaText.Descriptions)
+                .WithPrompts<DesignerPrompts>();
+        }
+    }
+
+    // Registers one tool method as WithDescribedTools does, and completes its protocol definition with what the
+    // attributes of the method cannot state.
+    private static void AddTool<TTools>(IMcpServerBuilder server, string methodName, Action<Tool> declare)
+        where TTools : class
+    {
+        MethodInfo method = typeof(TTools).GetMethod(methodName)
+            ?? throw new InvalidOperationException($"Missing Designer tool method '{methodName}'.");
+        server.Services.AddSingleton(services =>
+        {
+            var tool = McpServerTool.Create(method, context => ActivatorUtilities.CreateInstance<TTools>(context.Services!),
+                new McpServerToolCreateOptions { Services = services, SchemaCreateOptions = DesignerSchemaText.Descriptions.SchemaOptions });
+            declare(tool.ProtocolTool);
+            return tool;
+        });
+    }
 
     /// <inheritdoc />
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        DesignerPersistence.VerifySchemaAsync(_databasePath, services.GetService<ILogger<DesignerModule>>(), cancellationToken);
+        _storage.InitializeAsync(services, cancellationToken);
 }

@@ -4,6 +4,7 @@
     <ProjectReference Include="../Epic.Designer.Domain/Epic.Designer.Domain.csproj" />
     <ProjectReference Include="../Epic.Designer.Contracts/Epic.Designer.Contracts.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Requests/Epic.Requests.csproj" />
 
   </ItemGroup>
 </Project>

@@ -1,5 +1,6 @@
 using Epic.Designer.Contracts;
 using Epic.Designer.Data.EntityFramework.Sessions;
+using Epic.Designer.Data.Sql.Requests;
 using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -29,6 +30,7 @@ public static class DesignerPersistence
         Register<IDesignerWorkItemReader, IDesignerWorkItemWriter>(services, db => new DesignerWorkItemSession(db));
         services.AddSingleton<IDesignerReadStore<IDesignerTraceReader>>(provider =>
             new SqliteDesignerReadStore<IDesignerTraceReader>(provider.GetRequiredService<DesignerUnitOfWork>(), db => new DesignerTraceSession(db)));
+        services.AddSingleton<IDesignerRequestStore>(provider => new SqliteDesignerRequestStore(provider.GetRequiredService<DesignerUnitOfWork>()));
     }
 
     /// <summary>
@@ -37,7 +39,8 @@ public static class DesignerPersistence
     public static void AddRequirementPersistence(this IServiceCollection services, string path)
     {
         services.AddDbContextFactory<DesignerDbContext>(options => EpicDatabase.Configure(options, path));
-        services.AddSingleton<DesignerUnitOfWork>();
+        services.AddSingleton(provider => new DesignerUnitOfWork(provider.GetRequiredService<IDbContextFactory<DesignerDbContext>>(),
+            provider.GetService<ILogger<DesignerUnitOfWork>>(), provider.GetService<TimeProvider>()));
         services.AddSingleton<SqliteSnapshotReader<PlanningQuery, PlanningCatalogue>>(provider =>
             new DesignerPlanningReader(provider.GetRequiredService<IDbContextFactory<DesignerDbContext>>(),
                 provider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IDesignerProcesses))).Read);

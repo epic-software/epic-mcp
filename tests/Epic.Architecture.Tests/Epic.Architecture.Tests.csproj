@@ -4,6 +4,8 @@
   <ItemGroup>
     <Compile Include="../Fixtures/BacklogRequirementCoverageTests.cs" Link="Fixtures/BacklogRequirementCoverageTests.cs" />
     <ProjectReference Include="../../src/Epic.Modules.Backlog.Api/Epic.Modules.Backlog.Api.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Designer.Api/Epic.Modules.Designer.Api.csproj" />
+    <ProjectReference Include="../../src/Epic.Designer.Data.Remote/Epic.Designer.Data.Remote.csproj" />
     <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
     <Compile Include="../Fixtures/NoDatabase.cs" Link="Fixtures/NoDatabase.cs" />
     <ProjectReference Include="../../src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />

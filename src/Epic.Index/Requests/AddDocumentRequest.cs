@@ -54,8 +54,17 @@ public sealed class AddDocumentRequest() : RequestType<IndexRequestOperations, I
     };
 
     /// <inheritdoc/>
-    /// <remarks>Every kind of installation offers the type and demands <see cref="IndexActions.Write"/>.</remarks>
-    public override IReadOnlyList<string>? ActionsIn(InstallationKind kind) => s_actions;
+    /// <remarks>
+    /// A standalone and a connected installation offer the type and demand <see cref="IndexActions.Write"/>. A shared
+    /// host does not offer it yet.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a known kind.</exception>
+    public override IReadOnlyList<string>? ActionsIn(InstallationKind kind) => kind switch
+    {
+        InstallationKind.Standalone or InstallationKind.Connected => s_actions,
+        InstallationKind.Shared => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
 
     /// <inheritdoc/>
     protected override IndexDestination? ReadTarget(string address) => IndexAddress.ReadIndex(address);

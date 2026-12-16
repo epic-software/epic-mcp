@@ -34,7 +34,7 @@ public sealed class DesignerEntityFrameworkLibraryTests
             .IsEquivalentTo(["Epic.Designer", "Epic.Designer.Contracts", "Epic.Designer.Domain"], CollectionOrdering.Matching);
         await Assert.That(references).DoesNotContain(reference => reference is "Microsoft.EntityFrameworkCore.Sqlite"
             or "Microsoft.Data.Sqlite" or "Microsoft.EntityFrameworkCore.SqlServer" or "Npgsql.EntityFrameworkCore.PostgreSQL"
-            or "Epic.Infra.Sqlite" or SqliteAdapter or "Epic.Modules.Designer");
+            or "Epic.Infra.Sqlite" or SqliteAdapter or "Epic.Modules.Designer" or "Epic.Modules.Designer.Composition");
     }
 
     /// <summary>

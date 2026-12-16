@@ -38,8 +38,8 @@ internal sealed partial class DesignerScenarioCreationTools(IDesignerScenarioCre
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ScenarioCreationPreview))]
     [Description("Validates one new catalogue scenario and shows its placement, proposed flows, steps and requirement bindings. Use this read-only operation when the person asks to review an outline before saving. For each reviewed binding, copy the preview's requirement descriptionVersion to expectedDescriptionVersion in the creation plan.")]
     public partial Task<CallToolResult> PreviewScenario(ScenarioCreationPlan plan, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            service.Preview(RequirePlan(plan), cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
+            service.PreviewAsync(RequirePlan(plan), cancellationToken));
 
     /// <summary>
     /// Creates a scenario and its supplied process and requirement links in one commit.
@@ -52,8 +52,8 @@ internal sealed partial class DesignerScenarioCreationTools(IDesignerScenarioCre
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ScenarioCreationReceipt))]
     [Description("Creates exactly one new catalogue scenario after the person asks to save. Saves its supplied root flow, subprocesses, steps and links to existing requirements together. An existing scenario ID is a conflict. For a correction, read the existing scenario and use its versioned edit tools.")]
     public partial Task<CallToolResult> CreateScenario(ScenarioCreationPlan plan, Guid idempotencyKey, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.Create(RequirePlan(plan), idempotencyKey, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+            service.CreateAsync(RequirePlan(plan), idempotencyKey, cancellationToken));
 
     private static ScenarioCreationPlan RequirePlan(ScenarioCreationPlan? plan) =>
         plan ?? throw new DesignerValidationException("A scenario creation plan is required.");

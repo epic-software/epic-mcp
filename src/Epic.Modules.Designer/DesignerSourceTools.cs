@@ -56,8 +56,8 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ProviderList))]
     [Description("Lists the hosted Git provider endpoints registered for a workspace. Use an ID from it as providerConnectionId to register a Git source.")]
     public partial Task<CallToolResult> ListProviders(Guid workspaceId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            new ProviderList(service.ListProviders(workspaceId, cancellationToken)));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], async () =>
+            new ProviderList(await service.ListProvidersAsync(workspaceId, cancellationToken).ConfigureAwait(false)));
 
     /// <summary>
     /// Registers a provider endpoint for the workspace. Other workspaces do not get it.
@@ -69,8 +69,8 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerProvider))]
     [Description("Registers a hosted Git provider endpoint (GitHub or Azure DevOps) for the selected workspace. The provider is not contacted.")]
     public partial Task<CallToolResult> RegisterProvider(RegisterDesignerProvider request, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.RegisterProvider(request, cancellationToken));
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
+            service.RegisterProviderAsync(request, cancellationToken));
 
     /// <summary>
     /// Verifies and registers a hosted repository by its stable provider identity.

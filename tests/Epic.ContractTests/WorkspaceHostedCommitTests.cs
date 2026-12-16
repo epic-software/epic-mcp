@@ -7,6 +7,7 @@ using Epic.Infra.Git;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Designer;
+using Epic.Modules.Designer.Composition;
 using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
 using Epic.Providers.Http;
@@ -532,7 +533,7 @@ public sealed class WorkspaceHostedCommitTests
         codeAvailable = false;
         int setupRequests = arranged.Requests.Count;
 
-        CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(NoDatabase.Path), arranged.ConfigureDesigner, "designer_checkout_bind",
+        CallToolResult result = await RegisteredTools.InvokeAsync(LocalDesignerModule.Create(NoDatabase.Path), arranged.ConfigureDesigner, "designer_checkout_bind",
             new { WorkspaceId = CatalogSeed.Workspace, RepositoryId = CatalogSeed.Repository, SourceId = sourceId }, token);
 
         await Assert.That(result.IsError).IsTrue();
@@ -563,7 +564,7 @@ public sealed class WorkspaceHostedCommitTests
         Guid sourceId = await RegisterHostedSourceAsync(arranged, token);
         origin = arranged.Origin;
 
-        CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(NoDatabase.Path), arranged.ConfigureDesigner, "designer_checkout_bind",
+        CallToolResult result = await RegisteredTools.InvokeAsync(LocalDesignerModule.Create(NoDatabase.Path), arranged.ConfigureDesigner, "designer_checkout_bind",
             new { WorkspaceId = CatalogSeed.Workspace, RepositoryId = CatalogSeed.Repository, SourceId = sourceId }, token);
 
         await Assert.That(result.IsError).IsTrue();
@@ -900,7 +901,7 @@ public sealed class WorkspaceHostedCommitTests
 
     private static async Task<Guid> RegisterHostedSourceAsync(Arrangement arranged, CancellationToken token)
     {
-        var designer = new DesignerModule(NoDatabase.Path);
+        DesignerModule designer = LocalDesignerModule.Create(NoDatabase.Path);
         JsonElement provider = await InvokeToolAsync(designer, arranged.ConfigureDesigner, "designer_provider_register",
             new { request = new { WorkspaceId = CatalogSeed.Workspace, Provider = "github", ServiceUrl = s_gitHubEndpoint } }, token);
         JsonElement source = await InvokeToolAsync(designer, arranged.ConfigureDesigner, "designer_git_source_register",
@@ -919,7 +920,7 @@ public sealed class WorkspaceHostedCommitTests
     private static async Task BindAndRaiseAsync(Arrangement arranged, CancellationToken token)
     {
         Guid sourceId = await RegisterHostedSourceAsync(arranged, token);
-        JsonElement bound = await InvokeToolAsync(new DesignerModule(NoDatabase.Path), arranged.ConfigureDesigner, "designer_checkout_bind",
+        JsonElement bound = await InvokeToolAsync(LocalDesignerModule.Create(NoDatabase.Path), arranged.ConfigureDesigner, "designer_checkout_bind",
             new { WorkspaceId = CatalogSeed.Workspace, RepositoryId = CatalogSeed.Repository, SourceId = sourceId }, token);
         await Assert.That(bound.GetProperty("saved").GetBoolean()).IsTrue();
         await Assert.That(arranged.ReadPinnedIdentity()).IsEqualTo(s_pinned);
@@ -1234,7 +1235,7 @@ public sealed class WorkspaceHostedCommitTests
         /// </summary>
         internal void ConfigureDesigner(IServiceCollection services)
         {
-            DesignerModule.ConfigureServices(services, database);
+            LocalDesignerModule.Create(database).ConfigureServices(services);
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
             services.AddSingleton(Catalog);
             services.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnections>());

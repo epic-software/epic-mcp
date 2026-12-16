@@ -105,6 +105,32 @@ public sealed class IndexRequestVersionTests : IDisposable
     }
 
     /// <summary>
+    /// Over the registry of a shared host, which offers no request type of Index yet, <c>index_change</c> lists no
+    /// names, says that no type is offered, and its list of request types is empty.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task ChangeTool_OverTheRegistryOfASharedHost_OffersNoTypeAndSaysSo(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await IndexRequestDoor.CreateWorldAsync(Database, s_workspace, cancellationToken);
+        await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(InstallationKind.Standalone, Database, new CapabilityAuthorization(null),
+            cancellationToken, module: new TypedRequests(IndexRequestCatalog.Create(InstallationKind.Shared)));
+
+        // Act
+        Tool change = (await door.Client.ListToolsAsync(cancellationToken: cancellationToken))
+            .Single(tool => tool.Name == IndexRequestDoor.ChangeTool).ProtocolTool;
+        JsonObject catalogue = await door.ReadAsync(Catalogue, cancellationToken);
+
+        // Assert
+        await Assert.That(change.Description).IsEqualTo(
+            "This installation offers no typed request to change Epic Index. epic://contracts/index lists none.");
+        await Assert.That(change.InputSchema.GetProperty("properties").GetProperty("type").GetRawText())
+            .IsEqualTo("""{"type":"string","description":"Name of the request type."}""");
+        await Assert.That(catalogue.ToJsonString()).IsEqualTo("""{"address":"epic://contracts/index","tool":"index_change","requestTypes":[]}""");
+    }
+
+    /// <summary>
     /// A version without a text stops the composition, also when another version of the type has one: the example of
     /// another version does not have the input of this one.
     /// </summary>
@@ -136,7 +162,7 @@ public sealed class IndexRequestVersionTests : IDisposable
 
         // Assert
         await Assert.That(offered).IsEquivalentTo(
-            from kind in Enum.GetValues<InstallationKind>()
+            from kind in new[] { InstallationKind.Standalone, InstallationKind.Connected }
             from type in new[] { (CreateIndexRequest.TypeName, 1), (AddDocumentRequest.TypeName, 1), (CreateIndexRequest.TypeName, 2) }
             select (kind, type.Item1, type.Item2));
         await Assert.That(found).IsSameReferenceAs(s_types[^1]);

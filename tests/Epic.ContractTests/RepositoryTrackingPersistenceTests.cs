@@ -3,6 +3,7 @@ using Epic.Designer;
 using Epic.Designer.Contracts;
 using Epic.Infra.Git;
 using Epic.Modules.Designer;
+using Epic.Modules.Designer.Composition;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
@@ -240,7 +241,7 @@ public sealed class RepositoryTrackingPersistenceTests : IDisposable
         await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted, withDesigner: true);
         (Guid workspace, WorkspaceLayout layout) = Register(host, "one", cancellation);
         IDesignerSources sources = host.GetRequiredService<IDesignerSources>();
-        Guid connection = sources.RegisterProvider(new(workspace, "github", new("https://github.com")), cancellation).Id;
+        Guid connection = (await sources.RegisterProviderAsync(new(workspace, "github", new("https://github.com")), cancellation)).Id;
         GitSourceDetail source = await sources.RegisterSourceAsync(new(workspace, connection, Locator), cancellation);
         RepositoryTracking tracking = Tracking(host);
         IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
@@ -358,7 +359,7 @@ public sealed class RepositoryTrackingPersistenceTests : IDisposable
             services.AddSingleton<IWorkspaceHostedRepositoryResolver>(git);
             services.AddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
             services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
-            DesignerModule.ConfigureServices(services, path);
+            LocalDesignerModule.Create(path).ConfigureServices(services);
         }
 
         return services.BuildServiceProvider();
@@ -452,13 +453,13 @@ public sealed class RepositoryTrackingPersistenceTests : IDisposable
     private static async Task<ImplementationUpdateDetail> RecordDesignerAsync(ServiceProvider host, Guid workspace, Guid source,
         CancellationToken cancellation)
     {
-        string domain = host.GetRequiredService<IDesignerDefinitions>().SaveDomain(workspace, null,
-            new("Pricing", "Price new quotes.", null, null, null, "Draft"), cancellation).Id;
+        string domain = (await host.GetRequiredService<IDesignerDefinitions>().SaveDomainAsync(workspace, null,
+            new("Pricing", "Price new quotes.", null, null, null, "Draft"), cancellation)).Id;
         var step = Guid.NewGuid();
-        ProcessFlowResult flow = host.GetRequiredService<IDesignerProcesses>().SaveFlow(new(workspace, domain, Guid.NewGuid(), "Quote orders", null, null,
+        ProcessFlowResult flow = await host.GetRequiredService<IDesignerProcesses>().SaveFlowAsync(new(workspace, domain, Guid.NewGuid(), "Quote orders", null, null,
             Steps: [new(step, "Price", "Price the quote.", 0)]), cancellation);
-        StepRequirementLinkReceipt requirement = host.GetRequiredService<IDesignerRequirements>()
-            .LinkRequirement(new(workspace, step, "quote-price", "Retain the price."), cancellation);
+        StepRequirementLinkReceipt requirement = await host.GetRequiredService<IDesignerRequirements>()
+            .LinkRequirementAsync(new(workspace, step, "quote-price", "Retain the price."), cancellation);
         var location = new CodeLocationInput("src/Pricing.cs", 1, 2, "Saves the quote.");
         return await host.GetRequiredService<IDesignerEvidence>().RecordUpdateAsync(new(workspace, step, requirement.Requirement.Id, source,
             Branch, Head, requirement.Requirement.DescriptionVersion, flow.Steps.Single().DescriptionVersion, null, Guid.NewGuid(),

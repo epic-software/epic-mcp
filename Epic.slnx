@@ -40,7 +40,10 @@
     <Project Path="src/Epic.Designer.Contracts/Epic.Designer.Contracts.csproj" />
     <Project Path="src/Epic.Designer.Data.EntityFramework/Epic.Designer.Data.EntityFramework.csproj" />
     <Project Path="src/Epic.Designer.Data.Sql/Epic.Designer.Data.Sql.csproj" />
+    <Project Path="src/Epic.Designer.Data.Remote/Epic.Designer.Data.Remote.csproj" />
     <Project Path="src/Epic.Modules.Designer/Epic.Modules.Designer.csproj" />
+    <Project Path="src/Epic.Modules.Designer.Api/Epic.Modules.Designer.Api.csproj" />
+    <Project Path="src/Epic.Modules.Designer.Composition/Epic.Modules.Designer.Composition.csproj" />
   </Folder>
   <Folder Name="/src/modules/reviews/">
     <Project Path="src/Epic.Reviews/Epic.Reviews.csproj" />
