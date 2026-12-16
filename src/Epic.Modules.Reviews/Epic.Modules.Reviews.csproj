@@ -4,6 +4,11 @@
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Epic.ContractTests" />
+    <ProjectReference Include="../Epic.Infra.Hosted/Epic.Infra.Hosted.csproj" />
+    <ProjectReference Include="../Epic.Index/Epic.Index.csproj" />
+    <ProjectReference Include="../Epic.Backlog/Epic.Backlog.csproj" />
+    <ProjectReference Include="../Epic.Designer.Contracts/Epic.Designer.Contracts.csproj" />
     <ProjectReference Include="../Epic.Reviews.Data.Sql/Epic.Reviews.Data.Sql.csproj" />
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
     <ProjectReference Include="../Epic.Infra.Git/Epic.Infra.Git.csproj" />
@@ -12,6 +17,7 @@
     <ProjectReference Include="../Epic.Reviews.Composition/Epic.Reviews.Composition.csproj" />
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
   </ItemGroup>

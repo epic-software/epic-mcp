@@ -38,7 +38,7 @@ export function reviewPages(render: (location: ReviewLocation, context: PageCont
       ({ repositoryId, provider, organization, nativeRepositoryId, reference }): ReviewLocation => ({
         page: "pull-request", repositoryId, identity: { repository: { provider, organization, nativeRepositoryId }, reference },
       })),
-    page(collectionRoutes.findings, { ...options, nav: { label: "Reviews", href: reviewHref, order: 20 }, workspaceDestination: reviewHref }, render,
+    page(collectionRoutes.findings, { ...options, nav: { label: "Findings", href: reviewHref, order: 20 }, workspaceDestination: reviewHref }, render,
       (): ReviewLocation => ({ page: "review", collection: "findings", record: null })),
     page(checkoutReviewRoute, { ...options, workspaceDestination: reviewHref }, render,
       (checkout): ReviewLocation => ({ page: "review", collection: "findings", record: null, checkout })),

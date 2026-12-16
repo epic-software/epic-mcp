@@ -2,6 +2,7 @@ import { backlogParsers } from "../src/features/backlog/gateway.ts"
 import { designerParsers } from "../src/features/designer/designer-payloads.ts"
 import { indexToolParsers } from "../src/features/index/gateway.ts"
 import { localCopyParsers } from "../src/features/index/local-copy/local-copy-tools.ts"
+import { liveParsers } from "../src/features/reviews/live-tools.ts"
 import { reviewParsers } from "../src/features/reviews/review-tools.ts"
 import { settingsParsers } from "../src/features/workspace/settings-tools.ts"
 import { workspaceParsers } from "../src/features/workspace/workspace-tools.ts"
@@ -18,6 +19,7 @@ export const callers: Record<string, Registry> = {
   "features/workspace/workspace-tools.ts": workspaceParsers,
   "features/workspace/settings-tools.ts": settingsParsers,
   "features/reviews/review-tools.ts": reviewParsers,
+  "features/reviews/live-tools.ts": liveParsers,
   "shell/workspace-links.ts": workspaceLinkParsers,
   "shell/workspace-launch.ts": launchParsers,
 }

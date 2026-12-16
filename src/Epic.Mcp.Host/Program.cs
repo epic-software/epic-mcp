@@ -38,5 +38,7 @@ return await ModuleHost.RunAsync(args, () =>
     // The database path is read here, once, and handed to the modules. No module reads it from the process.
     string databasePath = LocalDatabase.ReadPath(Environment.GetEnvironmentVariable);
     return ModuleComposition.Create(backend, ModuleCatalog.ForApp(enabled, defaultModule, databasePath,
-        HostedMode.ReadForServer(Environment.GetEnvironmentVariable, program, backend)));
+        HostedMode.ReadForServer(Environment.GetEnvironmentVariable, program, backend),
+        Environment.GetEnvironmentVariable("OPENAI_API_KEY"), Environment.GetEnvironmentVariable("EPIC_REVIEW_MODEL"),
+        Environment.GetEnvironmentVariable("EPIC_REVIEW_CODEX")));
 });

@@ -32,7 +32,7 @@ test("Repositories opens Overview and Details keeps the chosen worktree", { tag:
   await expect(page.locator("html")).toHaveAttribute("data-include-outside", "true")
   const outside = worktrees.getByRole("listitem").filter({ hasText: "feature/outside" })
   await expect(outside.getByRole("button", { name: /Delete/ })).toHaveCount(0)
-  const reviews = outside.getByRole("link", { name: "Reviews" })
+  const reviews = outside.getByRole("link", { name: "Findings" })
   const details = outside.getByRole("link", { name: "Details" })
   await expect(reviews.locator("svg")).toHaveAttribute("aria-hidden", "true")
   await expect(reviews).toHaveAttribute("href", "#/workspace/review/checkout/repository/feature%2Foutside")

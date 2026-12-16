@@ -1,0 +1,131 @@
+{
+  "account": {
+    "workspaceId": "50000000-0000-0000-0000-000000000005",
+    "owner": "owner"
+  },
+  "repositories": [
+    {
+      "id": "20000000-0000-0000-0000-000000000002",
+      "name": "Orders"
+    }
+  ],
+  "model": "review-model",
+  "available": true,
+  "scans": [
+    {
+      "localWorkspace": "10000000-0000-0000-0000-000000000001",
+      "repositoryId": "20000000-0000-0000-0000-000000000002",
+      "account": {
+        "workspaceId": "50000000-0000-0000-0000-000000000005",
+        "owner": "owner"
+      },
+      "manifest": {
+        "scanId": "30000000-0000-0000-0000-000000000003",
+        "parentId": null,
+        "repository": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "branch": "main",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "digest": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+        "model": "review-model",
+        "agents": 2,
+        "publicKey": "test"
+      },
+      "intent": {
+        "question": "Can a dispatched order be cancelled?",
+        "checks": [
+          "Trace checkout",
+          "Check batch exceptions"
+        ],
+        "files": [
+          "Rules.cs"
+        ],
+        "context": [
+          {
+            "source": "Designer",
+            "key": "sales/orders",
+            "revision": "1",
+            "title": "Order cancellation",
+            "text": "Role: Support. Trigger: Cancel. Expected: Preserve dispatched orders."
+          }
+        ]
+      },
+      "queuedAt": "2026-12-15T14:00:00+00:00",
+      "step": {
+        "sequence": 5,
+        "phase": "Completed",
+        "completed": 2,
+        "projectionHash": "45BEEA871E282A7003F54E4A59584191E31753574AF4BF52FE7C59ECA4B82C73"
+      },
+      "assignments": [
+        {
+          "responseId": "first",
+          "model": "review-model",
+          "started": "2026-12-15T14:00:00+00:00",
+          "finished": "2026-12-15T14:00:12+00:00",
+          "verdict": "flag",
+          "title": "Dispatch is ignored",
+          "impact": "Cancellation after dispatch",
+          "file": "Rules.cs",
+          "line": 1,
+          "evidence": "No state guard.",
+          "control": ""
+        },
+        {
+          "responseId": "second",
+          "model": "review-model",
+          "started": "2026-12-15T14:00:00+00:00",
+          "finished": "2026-12-15T14:00:07+00:00",
+          "verdict": "none",
+          "title": "Batch path checked",
+          "impact": "Cancellation after dispatch",
+          "file": "Rules.cs",
+          "line": 1,
+          "evidence": "No state guard.",
+          "control": ""
+        }
+      ],
+      "verification": {
+        "flagId": "3bd276b2-cd1c-1d2b-938e-8bb145e1e399",
+        "branch": "main",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tree": "tree",
+        "inputHash": "input",
+        "result": {
+          "responseId": "third",
+          "model": "review-model",
+          "started": "2026-12-15T14:00:12+00:00",
+          "finished": "2026-12-15T14:00:22+00:00",
+          "verdict": "confirmed",
+          "title": "Dispatch is ignored",
+          "impact": "Cancellation after dispatch",
+          "file": "Rules.cs",
+          "line": 1,
+          "evidence": "No state guard.",
+          "control": "Pending orders can still be cancelled."
+        }
+      },
+      "finding": {
+        "workspaceId": "50000000-0000-0000-0000-000000000005",
+        "owner": "owner",
+        "scanId": "30000000-0000-0000-0000-000000000003",
+        "findingId": "40000000-0000-0000-0000-000000000004",
+        "repository": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "branch": "main",
+        "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "digest": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+        "title": "Dispatch is ignored",
+        "impact": "Cancellation after dispatch",
+        "location": "Rules.cs:1",
+        "investigator": "review-model",
+        "verifier": "review-model",
+        "verifiedAt": "2026-12-15T14:00:22+00:00",
+        "proofHash": "C82FC0252A6AF447E5739046B07E2B824AD1E697D48681F183DB220FF6A5F7A0"
+      },
+      "publishedAt": null,
+      "notice": null
+    }
+  ],
+  "sources": null,
+  "preview": null,
+  "shared": null
+}

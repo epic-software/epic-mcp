@@ -2,6 +2,9 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using Epic.Index;
+using Epic.Modules.Reviews.Live;
+using Epic.Reviews.Live;
+using Microsoft.Extensions.DependencyInjection;
 using Epic.Testing;
 using Epic.Workspace.Data.Sql;
 using ModelContextProtocol;
@@ -145,6 +148,29 @@ public sealed class ConnectedDossierToolTests : IDisposable
         await Assert.That(notified.Select(static report => (report.GetProperty("progress").GetDouble(), report.TryGetProperty("total", out _),
                 report.GetProperty("message").GetString() ?? "")).OrderBy(static report => report.Item1))
             .IsEquivalentTo([(1d, false, "Read 1 entry of the list in 1 page."), (2d, false, "Read 2 entries of the list in 2 pages.")]);
+    }
+
+    /// <summary>Picking a connected subpage resolves only that revision into the brief.</summary>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    public async Task LiveReview_ResolvesSelectedSubpage(CancellationToken cancellationToken)
+    {
+        (ReferenceIndexHost host, IndexTestApplication onTheHost) = await HostAsync(cancellationToken);
+        (_, string documentId) = await EvidenceAsync(onTheHost, cancellationToken);
+        await using var remote = new ConnectedIndex(host);
+        await using ServiceProvider services = new ServiceCollection()
+            .AddKeyedSingleton(IndexStorage.Connected, remote.Operations).BuildServiceProvider();
+        var page = new DossierPageDraft(Guid.NewGuid(), "Exceptions", "Orders already dispatched stay open.");
+        var draft = new DossierDraft(s_dossier, s_revision, null, "Orders", "", "Dispatch", new(s_page, "Overview", "Orders"),
+            [new(page, "Read before cancellation")], [documentId], []);
+        await remote.Dossiers.SaveDossierAsync(CatalogSeed.Workspace, Key, draft, cancellationToken);
+        var sources = new ReviewSources(services);
+        ContextPin[] list = await sources.ResolveAsync("Index", Guid.Empty, CatalogSeed.Workspace, cancellationToken);
+        ContextPin choice = list.Single(x => x.Title.EndsWith("Exceptions", StringComparison.Ordinal));
+        ContextPin pin = (await sources.ResolveAsync("Index", Guid.Empty, CatalogSeed.Workspace, cancellationToken, [choice.Key])).Single();
+        await Assert.That(choice.Text).IsEmpty();
+        await Assert.That(pin.Revision).IsEqualTo(choice.Revision);
+        await Assert.That(pin.Text).IsEqualTo(page.Markdown);
     }
 
     private static string? StorageOf(CallToolResult result) =>

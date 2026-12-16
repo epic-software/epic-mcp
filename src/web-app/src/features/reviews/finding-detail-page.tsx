@@ -2,7 +2,7 @@ import { CopyButton } from "@epic/web-ui/components/copy-button"
 import { ChainDetails, CitationDetails, EvidenceVersionPicker, ReproductionDetails } from "./review-evidence"
 import { useId, useState } from "react"
 import {
-  FileCode2,
+  FileCode2, GitCommitHorizontal,
   GitBranch,
   GitPullRequest,
   ScrollText,
@@ -30,7 +30,7 @@ import type {
 function FindingSectionTitle({ number, children }: { number: string; children: string }) {
   return (
     <h2 className="flex items-center gap-3 text-lg font-semibold tracking-tight">
-      <span aria-hidden="true" className="font-mono text-[10px] font-normal text-muted-foreground">{number}</span>
+      <span aria-hidden="true" className="collection-number">{number}</span>
       {children}
     </h2>
   )
@@ -78,7 +78,7 @@ function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
   const { finding, content, remark } = detail
   return (
     <aside aria-label="Finding record" className="min-w-0 md:sticky md:top-[calc(var(--page-header-height)+1rem)]">
-      <Card className="min-w-0 gap-5 p-5 shadow-none">
+      <Card className="collection-record min-w-0 gap-5 p-5 shadow-none">
         <h2 className="flex items-center gap-2 text-xs font-semibold">
           <ScrollText aria-hidden="true" className="size-4 text-muted-foreground" />
           Finding record
@@ -91,7 +91,7 @@ function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
           </RecordField>
           <RecordField label="Current relative path">
             <span className="font-mono text-[11px]">
-              {remark?.path ?? primaryCodeExcerpt(content)?.path ?? "Not supplied"}
+              {remark?.path ?? primaryCodeExcerpt(content)?.path ?? content.location?.path ?? "Not supplied"}
             </span>
           </RecordField>
           <RecordField label="Category draft">
@@ -178,10 +178,10 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
   const content = isInitial ? initialContent : currentContent
   const primaryCode = primaryCodeExcerpt(content)
   return (
-    <article aria-labelledby="finding-title" className="mx-auto w-full min-w-0 max-w-7xl px-4 py-6 sm:px-6">
-      <header className="pb-8 sm:pb-10">
+    <article aria-labelledby="finding-title" className="reviews-collection reviews-detail mx-auto w-full min-w-0 max-w-7xl px-4 py-6 sm:px-6">
+      <header className="pb-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <p className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+          <p className="collection-kicker">
             <GitPullRequest className="size-4" aria-hidden="true" />
             Code review<span aria-hidden="true" className="px-1">/</span>
             <span className="min-w-0 wrap-anywhere font-mono text-foreground">{finding.displayId ?? finding.id}</span>
@@ -214,12 +214,13 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
           <h1 id="finding-title" className="wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">
             {currentContent.title}
           </h1>
-          <p className="mt-4 max-w-3xl wrap-anywhere text-sm leading-7 text-muted-foreground">
-            {currentContent.shortDescription}
-          </p>
+          {tab !== "overview" && <p className="mt-3 max-w-3xl wrap-anywhere text-sm leading-6 text-muted-foreground">{currentContent.shortDescription}</p>}
         </div>
         <div className="mt-5 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
           <SeverityBadge severity={currentContent.severity} />
+          {finding.owner.commit && <span className="collection-commit" title={finding.owner.commit}>
+            <GitCommitHorizontal size={15} aria-hidden="true" /><code>{finding.owner.commit.slice(0, 8)}</code>
+          </span>}
           <span className="flex min-w-0 items-center gap-1.5 wrap-anywhere text-xs text-muted-foreground">
             <FileCode2 className="size-3.5 shrink-0" aria-hidden="true" />
             {finding.owner.repositoryName}
@@ -233,7 +234,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
         </div>
       </header>
       {hasPreviousVersion && <div className="mb-4"><EvidenceVersionPicker isInitial={isInitial} hasPrevious onChange={setShowInitial} /></div>}
-      <Tabs value={tab} onValueChange={setTab} className="gap-8 sm:gap-10">
+      <Tabs value={tab} onValueChange={setTab} className="gap-5">
         <TabsList aria-label="Finding details" className={reviewTabListClass}>
           {[
             ["overview", "Overview"],
@@ -247,28 +248,29 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
             </TabsTrigger>
           ))}
         </TabsList>
-        <div className="grid min-w-0 items-start gap-10 md:grid-cols-[minmax(0,1fr)_15rem] lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-12 xl:gap-16">
-          <div className="min-w-0">
+        <div className="collection-layout grid min-w-0 items-start gap-5 md:grid-cols-[minmax(0,1fr)_16rem] lg:grid-cols-[minmax(0,1fr)_19rem]">
+          <div className="collection-evidence min-w-0">
             <TabsContent value="overview" className="space-y-8">
               <ConcernSummary content={content} />
+              {content.location && !primaryCode && <button type="button" className="collection-source" onClick={() => setTab("code")}>
+                <FileCode2 aria-hidden="true" size={18} /><code>{content.location.path}</code>
+                <span>{content.location.sourceLines ? `Lines ${content.location.sourceLines}` : "Whole file"}</span>
+              </button>}
               {finding.owner.hasPullRequest && !isInitial && <section className="space-y-5 border-t pt-7">
                 <h2 className="text-base font-semibold">Review comment</h2>
                 {primaryCode ? (
                   <>
                     <p className="break-all text-xs text-muted-foreground">
                       {primaryCode.firstLine === null ? "Source line numbers unknown" : <>Lines {primaryCode.firstLine} to {primaryCode.firstLine + primaryCode.lines.length - 1}</>}
-                      <span className="ml-3">Source (right)</span>
+                      <span className="ml-3">Reviewed source</span>
                       <span className="mt-1 block font-mono text-[11px]">
                         {primaryCode.path}
                       </span>
                     </p>
                     <CodeExcerpt excerpt={primaryCode} />
                   </>
-                ) : (
-                  <EmptyEvidence>
-                    No source excerpt supplied. A comment location alone does
-                    not establish captured code evidence.
-                  </EmptyEvidence>
+                ) : remark && (
+                  <EmptyEvidence>No source excerpt was captured for this comment.</EmptyEvidence>
                 )}
                 <ReviewComment
                   key={finding.id}
@@ -293,6 +295,8 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
                 </span>
                 .
               </p>
+              {!primaryCode && content.location && <p className="collection-commit"><FileCode2 size={16} aria-hidden="true" />
+                <code>{content.location.path}{content.location.sourceLines && ` · Lines ${content.location.sourceLines}`}</code></p>}
               {content.codeExcerpts === null ? (
                 <EmptyEvidence>No code excerpts supplied.</EmptyEvidence>
               ) : content.codeExcerpts.length === 0 ? (

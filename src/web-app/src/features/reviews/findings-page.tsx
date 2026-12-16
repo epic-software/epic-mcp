@@ -1,13 +1,14 @@
 import { DraftGuard, followPage, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { WorkspaceDialogSelect } from "@epic/web-ui/components/app-breadcrumbs"
 import { navigateHash } from "@epic/web-ui/router"
+import { WorkspaceFindingsAction } from "./live-review"
 import { FindingQuickviewComment } from "./finding-quickview-comment"
 import type { CommentAttempt } from "./comment-attempt"
 import type { FindingCommentReceipt, PostFindingComment } from "./review-contracts"
 import { useCallback, useContext, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { useQuickviewDetail } from "./use-quickview-detail"
 import {
-  ChevronDown,
+  Archive, BadgeCheck, Flag, GitBranch, Layers3, ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsDownUp,
@@ -238,25 +239,18 @@ export function FindingsPage({
     (item) => item.value === collection,
   )!.label
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[1600px] space-y-6 px-4 py-6 sm:px-8 lg:px-12">
+    <div className="reviews-collection reviews-overview mx-auto w-full min-w-0 max-w-[1600px] space-y-5 px-4 py-6 sm:px-8 lg:px-12">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
-          <h1 className="flex items-center gap-3 text-3xl leading-tight font-semibold tracking-tight">
-            {collectionLabel}
-            <Badge variant="secondary" className="rounded-md font-normal">
-              {rows.length}
-            </Badge>
-          </h1>
-          <p className="text-xs text-muted-foreground">
-            {repositories.length === 1
-              ? repositories[0].label
-              : "All repositories"}
-            <span className="px-2" aria-hidden="true">
-              /
-            </span>
-            Repository review
+          <p className="collection-kicker"><Layers3 size={14} aria-hidden="true" />
+            {repositories.length === 1 ? repositories[0].label : "All repositories"}
+            <span aria-hidden="true">/</span> Repository review
           </p>
+          <h1 className="flex items-center gap-3">
+            {collectionLabel}<Badge variant="secondary">{rows.length}</Badge>
+          </h1>
         </div>
+        <WorkspaceFindingsAction />
       </div>
       <Tabs
         value={collection}
@@ -277,6 +271,8 @@ export function FindingsPage({
               value={item.value}
               className={reviewTabClass}
             >
+              {item.value === "flags" ? <Flag aria-hidden="true" /> : item.value === "archive" ?
+                <Archive aria-hidden="true" /> : <BadgeCheck aria-hidden="true" />}
               {item.label}
               <span className={reviewTabCountClass}>
                 {reviewRows(model, item.value).length}
@@ -285,7 +281,7 @@ export function FindingsPage({
           ))}
         </TabsList>
         <TabsContent value={collection} className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="collection-tools flex flex-wrap items-center justify-between gap-3">
             <div className="relative w-full sm:max-w-sm">
               <Search
                 aria-hidden="true"
@@ -469,7 +465,7 @@ export function FindingsPage({
                 role: "region",
                 "aria-label": `${collectionLabel} table, scroll horizontally for all columns`,
                 tabIndex: 0,
-                className: "min-w-0 rounded-lg border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                className: "collection-table min-w-0 rounded-2xl border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring",
               }}
             >
                 <TableHeader>
@@ -494,7 +490,7 @@ export function FindingsPage({
                     <TableRow className="hover:bg-transparent">
                       <TableCell
                         colSpan={totalColumns}
-                        className="border-y bg-muted/40 px-0 py-0"
+                        className="collection-group border-y px-0 py-0"
                       >
                         <Button
                           variant="ghost"
@@ -556,15 +552,6 @@ export function FindingsPage({
                                 status={reviewPublicationStatus(row)}
                               />
                             )}
-                            <p className="text-[10px] text-muted-foreground">
-                              {formatReviewDate(row.date)}
-                            </p>
-                            <Badge
-                              variant="outline"
-                              className="rounded-sm px-1.5 text-[9px] font-normal text-muted-foreground"
-                            >
-                              {row.originLabel}
-                            </Badge>
                           </TableCell>
                           <TableCell className="space-y-2 py-5 align-top whitespace-normal">
                             <div className="flex flex-wrap items-center gap-2">
@@ -578,10 +565,10 @@ export function FindingsPage({
                                 </a>
                               </Button>
                             </div>
-                            <p className="text-xs leading-6 text-muted-foreground">
+                            <p className="line-clamp-2 text-[13px] leading-5 text-muted-foreground">
                               {row.content.shortDescription}
                             </p>
-                            <p className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                            <p className="collection-meta flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
                               <GitPullRequest
                                 className="size-3"
                                 aria-hidden="true"
@@ -590,7 +577,10 @@ export function FindingsPage({
                                 ? "Repository review"
                                 : `PR #${row.owner.pullRequestNumber}`}
                               <span aria-hidden="true">/</span>
+                              <GitBranch className="size-3" aria-hidden="true" />
                               {row.owner.branch ?? row.source?.branch ?? row.owner.repositoryName}
+                              <span aria-hidden="true">·</span>{row.originLabel}
+                              <span aria-hidden="true">·</span>{formatReviewDate(row.date)}
                               {row.owner.pullRequestObservedAt && <span>Last observed <time dateTime={row.owner.pullRequestObservedAt}>{new Date(row.owner.pullRequestObservedAt).toLocaleString()}</time></span>}
                             </p>
                           </TableCell>

@@ -117,6 +117,8 @@ public sealed class HostedModeTests
     [Arguments("index", "")]
     [Arguments("backlog", WorkspaceLimit)]
     [Arguments("backlog", "")]
+    [Arguments("reviews", WorkspaceLimit)]
+    [Arguments("reviews", "")]
     public async Task ReadForServer_ConnectedWhileTheWorkspaceLimitIsSet_StopsTheStartAndNamesBothSettings(string module, string limit)
     {
         // Act

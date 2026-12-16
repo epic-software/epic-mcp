@@ -13,7 +13,7 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 public static class ReviewsPersistence
 {
-    private const string RequiredMigration = "AddFlagHostedSource";
+    private const string RequiredMigration = "FlagVerificationHistory";
     private static readonly object s_assignmentSource = new();
 
     /// <summary>
@@ -38,6 +38,7 @@ public static class ReviewsPersistence
         services.TryAddSingleton(TimeProvider.System);
         services.AddDbContextFactory<ReviewsDbContext>(options => EpicDatabase.Configure(options, databasePath));
         services.AddSingleton<ReviewsUnitOfWork>();
+        services.AddSingleton<ScanJournal>();
         ScopeAssignments(services);
         services.AddSingleton<IPullRequestReviewStorageService, SqlitePullRequestReviewStorageService>();
         services.AddSingleton<SqliteFindingStorageService>();
