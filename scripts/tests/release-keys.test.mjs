@@ -6,7 +6,7 @@ import { test } from "node:test"
 const read = path => readFileSync(new URL("../../" + path, import.meta.url), "utf8").replaceAll("\r\n", "\n")
 const posix = read("scripts/install.sh")
 const windows = read("scripts/install.ps1")
-const macos = read("docs/macos-package.md")
+const macos = read("scripts/release/verify-macos-release.sh")
 
 function pins(source) {
   const block = source.match(/^ *# BEGIN EPIC RELEASE KEYS\n([\s\S]*?)^ *# END EPIC RELEASE KEYS$/m)
