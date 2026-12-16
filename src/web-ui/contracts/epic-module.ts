@@ -64,6 +64,8 @@ export interface PageContext {
   checkoutActions: readonly CheckoutAction[]
   checkoutDetails?: (repositoryId: string, worktreeId: string) => string
   leavePage: (apply: () => void) => void
+  /** Opens the page that was open before Settings. It asks first about an unsaved edit. */
+  leaveSettings: () => void
   services: { bridge: EpicBridge }
   /**
    * Where a feature keeps what must outlive its components. `launch` holds what belongs to no workspace and lives until
