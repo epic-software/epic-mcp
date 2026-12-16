@@ -89,13 +89,13 @@ internal sealed partial class DesignerReadTools(DesignerStorages storages, Desig
     /// <summary>
     /// Opens a workspace: its address, its domains with the addresses of their lists, and the address of its requirements.
     /// </summary>
-    /// <param name="workspaceId">ID of a workspace, from the workspace catalogue of this installation.</param>
-    /// <param name="storage">The storage that keeps the models, or null for the installation's own.</param>
+    /// <param name="workspaceId">ID of a workspace of the storage read, from a workspace catalogue of this installation. On a PC connected to a host, a workspace of the host is one that a catalogue lists for storage connected. Never invent one.</param>
+    /// <param name="storage">The storage that keeps the models. Omit it to read this PC.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The catalogue of the workspace with the storage that answered, or an error result.</returns>
     [McpServerTool(Name = CatalogName, Title = "Open a Designer workspace", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerCatalogResult))]
-    [Description("Opens one Designer workspace: the context definitions (domains) with their names and versions, and the addresses that read each domain, its scenarios, its flows and the shared requirements. Read those addresses with designer_read.")]
+    [Description("Opens one Designer workspace: the context definitions (domains) with their names and versions, and the addresses that read each domain, its scenarios, its flows and the shared requirements. Read those addresses with designer_read. The result names the storage it came from.")]
     public partial Task<CallToolResult> Catalog(Guid workspaceId, [Description(DesignerStorages.ArgumentDescription)] DesignerStorage? storage = null,
         CancellationToken cancellationToken = default) =>
         ReadAsync(storage, reads => reads.CatalogAsync(workspaceId, cancellationToken));
@@ -106,23 +106,25 @@ internal sealed partial class DesignerReadTools(DesignerStorages storages, Desig
     /// <param name="address">An address from the result of designer_catalog or of an earlier designer_read, such as epic://designer/{workspaceId}/domains, or a contract address of designer_change.</param>
     /// <param name="cursor">Only for the address of a list: the next of the previous page, to read the page that follows. Omit it to read the first page.</param>
     /// <param name="limit">Only for the address of a list: the most items a page holds, from 1 to 200. The default is 50.</param>
-    /// <param name="storage">The storage that keeps the models, or null for the installation's own.</param>
+    /// <param name="storage">The storage that keeps the models. Omit it to read this PC.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>What the address names, with its address, the storage that answered and, for a list, the cursor of the next page; or an error result.</returns>
     [McpServerTool(Name = ReadName, Title = "Read Designer by address", ReadOnly = true, Destructive = false, Idempotent = true,
-        OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(DesignerReadResult))]
-    [Description("Reads what one Designer address names: a workspace, a domain with its concepts, fields and relationships, a scenario, a flow with its steps, a requirement with the steps that use it, or a list of them. Take every address from the result of designer_catalog or of an earlier read, and never build one. Pass the storage of the result that gave the address. Every item in a result has its own address and version. A list comes in pages: when next is present, call again with the same address and cursor set to next. It also reads the contracts of designer_change: epic://contracts/designer lists the request types, and epic://contracts/{type}/{version} is one contract. " + ThirdPartyText.ToolDescription)]
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerReadResult))]
+    [Description("Reads what one Designer address names: a workspace, a domain with its concepts, fields and relationships, a scenario, a flow with its steps, a step, a requirement with its wording, or a list of them. Take every address from the result of designer_catalog or of an earlier read, and never build one. Pass the storage of the result that gave the address; the result names the storage it came from. Every item in a result has its own address and version. A list comes in pages: when next is present, call again with the same address and cursor set to next. Each page is cut from the list as it is at that call, so after a change read the list again from the start. It also reads the contracts of designer_change: epic://contracts/designer lists the request types, and epic://contracts/{type}/{version} is one contract. " + ThirdPartyText.ToolDescription)]
     public partial Task<CallToolResult> Read(string address, string? cursor = null,
         [Range(1, DesignerPage.MaxLimit)] int limit = Epic.Modules.Designer.Reading.DesignerPage.DefaultLimit,
         [Description(DesignerStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>
-        ReadAsync(storage, reads => reads.ReadAsync(address, cursor, limit, cancellationToken));
+        ReadAsync(storage, reads => reads.ReadAsync(address, cursor, limit, cancellationToken), Epic.Requests.ContractAddress.IsContractAddress(address));
 
     // The storage is named inside the envelope, after the permission, so a storage that the installation does not have
-    // is refused as invalid input, as Index and Backlog refuse it.
-    private Task<CallToolResult> ReadAsync<T>(DesignerStorage? storage, Func<DesignerReads, Task<T>> read) =>
+    // is refused as invalid input, as Index and Backlog refuse it. A contract is one of the request types of this
+    // installation, which designer_change sends on this PC, so its result names the local storage whatever was asked.
+    private Task<CallToolResult> ReadAsync<T>(DesignerStorage? storage, Func<DesignerReads, Task<T>> read, bool contract = false) =>
         DesignerToolPolicy.RunResultAsync(authorization, installation.Demands(writes: false), async () =>
         {
             DesignerStorage named = storages.OfRead(storage);
-            return DesignerStorageNamedResult.Ok(await read(storages.For(named)).ConfigureAwait(false), named);
+            DesignerStorage answered = contract ? DesignerStorage.Local : named;
+            return DesignerStorageNamedResult.Ok(await read(storages.For(answered)).ConfigureAwait(false), answered);
         });
 }

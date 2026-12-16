@@ -1,25 +1,19 @@
-using System.Net.Http.Headers;
-using System.Text;
-using Epic.Designer.Addresses;
 using Epic.Designer.Contracts;
-using Epic.Designer.Requests;
 using Epic.Infra.Hosted.Http;
-using Epic.Mcp;
-using Epic.Requests;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.ContractTests.ConnectedMode;
 
 /// <summary>
-/// Works on the Designer models of a shared host from a connected PC: the remote services call the Designer API, which
-/// runs the real local services and the pipeline of typed requests on the host's database.
+/// Reads the Designer models of a shared host from a connected PC: the remote services call the Designer API, which
+/// runs the real local services on the host's database. The remote services change nothing.
 /// </summary>
 [Property("Boundary", "Contract")]
 public sealed class ConnectedDesignerTests
 {
     private const string Requirement = "designer-connected-storage";
-    private const string NotAvailable = "This change is not available on a shared host.";
+    private const string NotOffered = "A connected Designer model is not changed from this PC; change the models on this PC instead.";
 
     private static readonly Guid s_workspace = ConnectedDesignerHost.Workspace;
 
@@ -34,96 +28,60 @@ public sealed class ConnectedDesignerTests
         await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
         ConnectedDesignerModel model = await ConnectedDesignerModel.ArrangeAsync(host, cancellationToken);
         string[] expected = await model.ReadAsync(host.Local<IDesignerDefinitions>(), host.Local<IDesignerProcesses>(),
-            host.Local<IDesignerRequirements>(), host.Local<IDesignerScenarioCreation>(), cancellationToken);
+            host.Local<IDesignerRequirements>(), cancellationToken);
 
         // Act
         string[] actual = await model.ReadAsync(host.Remote<IDesignerDefinitions>(), host.Remote<IDesignerProcesses>(),
-            host.Remote<IDesignerRequirements>(), host.Remote<IDesignerScenarioCreation>(), cancellationToken);
+            host.Remote<IDesignerRequirements>(), cancellationToken);
 
         // Assert
         await Assert.That(string.Join('\n', actual)).IsEqualTo(string.Join('\n', expected));
     }
 
     /// <summary>
-    /// A change from the PC returns the record that the host's service then reads for the thing that changed.
+    /// A domain read on the PC carries each text the host keeps in the member it was saved to, so that no two members
+    /// are swapped on the way.
     /// </summary>
     [Test]
     [EpicRequirement(Requirement)]
-    public async Task Changes_FromThePc_ReturnWhatTheHostThenReads(CancellationToken cancellationToken)
-    {
-        // Arrange
-        await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
-
-        // Act
-        IReadOnlyList<(string Type, string Returned, string Expected)> changes = await ConnectedDesignerChanges.ApplyAsync(host, cancellationToken);
-
-        // Assert
-        await Assert.That(string.Join('\n', changes.Select(change => change.Returned)))
-            .IsEqualTo(string.Join('\n', changes.Select(change => change.Expected)));
-    }
-
-    /// <summary>
-    /// The host records one request for each change, with the signed-in subject as its asker and the door of the PC.
-    /// </summary>
-    [Test]
-    [EpicRequirement(Requirement)]
-    public async Task Changes_FromThePc_RecordOneRequestEachWithTheAskerAndTheDoor(CancellationToken cancellationToken)
-    {
-        // Arrange
-        await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
-        IReadOnlyList<(string Type, string Returned, string Expected)> changes = await ConnectedDesignerChanges.ApplyAsync(host, cancellationToken);
-
-        // Act
-        (string Type, string Door, string? Asker)[] rows = host.Rows();
-
-        // Assert
-        await Assert.That(rows).IsEquivalentTo(changes.Select(change => (change.Type, "view_tool", (string?)ConnectedDesignerHost.Subject)),
-            CollectionOrdering.Any);
-    }
-
-    /// <summary>
-    /// The pipeline of the host demands the write action of Designer as a shared host, with the target as the request
-    /// type writes it and the door of the PC, and no action of Workspace.
-    /// </summary>
-    [Test]
-    [EpicRequirement(Requirement)]
-    public async Task SaveDomain_ThroughTheHost_DemandsOnlyTheDesignerWriteAction(CancellationToken cancellationToken)
-    {
-        // Arrange
-        await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
-
-        // Act
-        _ = await host.Remote<IDesignerDefinitions>().SaveDomainAsync(s_workspace, null, new("Billing", "Bills customers.", null, null, null, "Draft"),
-            cancellationToken);
-
-        // Assert
-        await Assert.That(host.Demands.Select(check => (check.Action, check.Target, check.RequestType, check.Version, check.Installation, check.Door)))
-            .IsEquivalentTo([(DesignerRequestActions.Write, DesignerAddress.OfWorkspace(s_workspace), SaveDomainRequest.TypeName, 1,
-                InstallationKind.Shared, RequestDoor.ViewTool)]);
-    }
-
-    /// <summary>
-    /// An edit with a version that is no longer current is a conflict, and the host keeps what it had.
-    /// </summary>
-    [Test]
-    [EpicRequirement(Requirement)]
-    public async Task SaveDomain_OldVersion_ThrowsConflictAndLeavesTheHostUnchanged(CancellationToken cancellationToken)
+    public async Task ReadDomain_ArrangedModel_CarriesEachTextInItsOwnMember(CancellationToken cancellationToken)
     {
         // Arrange
         await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
         ConnectedDesignerModel model = await ConnectedDesignerModel.ArrangeAsync(host, cancellationToken);
-        IDesignerDefinitions local = host.Local<IDesignerDefinitions>();
-        DomainDetail read = (await local.ReadDomainAsync(s_workspace, model.DomainId, cancellationToken)).Domain;
-        DomainDetail current = await local.SaveDomainAsync(s_workspace, model.DomainId,
-            new(read.Name, read.Purpose, "Orders and returns", null, null, read.ReviewStatus, read.Version), cancellationToken);
 
         // Act
-        Task Stale() => host.Remote<IDesignerDefinitions>().SaveDomainAsync(s_workspace, model.DomainId,
-            new("Renamed", read.Purpose, null, null, null, read.ReviewStatus, read.Version), cancellationToken);
+        DomainModel read = await host.Remote<IDesignerDefinitions>().ReadDomainAsync(s_workspace, model.DomainId, cancellationToken);
 
         // Assert
-        await Assert.That(Stale).ThrowsExactly<DesignerConflictException>();
-        await Assert.That((await local.ReadDomainAsync(s_workspace, model.DomainId, cancellationToken)).Domain).IsEqualTo(current);
+        ConceptDetail order = read.Concepts.Single(concept => concept.Name == "Order");
+        FieldDetail total = read.Fields.Single();
+        await Assert.That((read.Domain.Name, read.Domain.Purpose, read.Domain.Scope, read.Domain.Exclusions, read.Domain.Notes, order.Definition,
+                order.Kind, order.Notes, total.Name, total.DataType, total.Notes))
+            .IsEqualTo(("Ordering", "Takes customer orders.", "Orders", "Returns", "Kept for a year", "A customer's request to buy.",
+                (string?)"AggregateRoot", "Placed by a customer", "Total", "Money", "Includes tax"));
+    }
+
+    /// <summary>
+    /// A flow read on the PC carries the label and the description of each step in their own members, and the parent of
+    /// a child flow.
+    /// </summary>
+    [Test]
+    [EpicRequirement(Requirement)]
+    public async Task ReadFlow_ArrangedModel_CarriesEachTextInItsOwnMember(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
+        ConnectedDesignerModel model = await ConnectedDesignerModel.ArrangeAsync(host, cancellationToken);
+        Guid root = model.Scenario.Flows.Single(flow => flow.Reference == "root").Id;
+        Guid pricing = model.Scenario.Flows.Single(flow => flow.Reference == "pricing").Id;
+
+        // Act
+        ProcessFlowResult read = await host.Remote<IDesignerProcesses>().ReadFlowAsync(s_workspace, model.DomainId, pricing, cancellationToken);
+
+        // Assert
+        await Assert.That((read.Flow.Name, read.Flow.ParentFlowId, read.Flow.Position, read.Steps.Single().Label, read.Steps.Single().Description))
+            .IsEqualTo(("Pricing", (Guid?)root, (int?)1, "Set price", "Retain the quoted price"));
     }
 
     /// <summary>
@@ -141,45 +99,6 @@ public sealed class ConnectedDesignerTests
 
         // Assert
         await Assert.That(Read).ThrowsExactly<DesignerNotFoundException>();
-    }
-
-    /// <summary>
-    /// A change in a domain that does not exist is refused by the host as not found.
-    /// </summary>
-    [Test]
-    [EpicRequirement(Requirement)]
-    public async Task SaveConcept_UnknownDomain_ThrowsNotFound(CancellationToken cancellationToken)
-    {
-        // Arrange
-        await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
-
-        // Act
-        Task Save() => host.Remote<IDesignerDefinitions>().SaveConceptAsync(s_workspace, "DOM-missing", null,
-            new("Order", "A customer's request to buy.", "AggregateRoot", null, "Draft"), cancellationToken);
-
-        // Assert
-        await Assert.That(Save).ThrowsExactly<DesignerNotFoundException>();
-    }
-
-    /// <summary>
-    /// A change that breaks a rule of the domain is a validation failure with the words of the host.
-    /// </summary>
-    [Test]
-    [EpicRequirement(Requirement)]
-    public async Task SaveDomain_NameTooLong_ThrowsValidationWithTheMessageOfTheHost(CancellationToken cancellationToken)
-    {
-        // Arrange
-        await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
-        var input = new DomainInput(new string('n', 201), "Bills customers.", null, null, null, "Draft");
-        DesignerValidationException? local = await Assert.That(() => host.Local<IDesignerDefinitions>().SaveDomainAsync(s_workspace, null, input,
-            cancellationToken)).ThrowsExactly<DesignerValidationException>();
-
-        // Act
-        Task Save() => host.Remote<IDesignerDefinitions>().SaveDomainAsync(s_workspace, null, input, cancellationToken);
-
-        // Assert
-        DesignerValidationException? remote = await Assert.That(Save).ThrowsExactly<DesignerValidationException>();
-        await Assert.That(remote!.Message).IsEqualTo(local!.Message);
     }
 
     /// <summary>
@@ -204,39 +123,12 @@ public sealed class ConnectedDesignerTests
     }
 
     /// <summary>
-    /// A caller without the write policy changes nothing.
+    /// A workspace that the catalogue of the installation does not serve answers as one that does not exist. The
+    /// catalogue is the same for every signed-in person: this is no isolation between people.
     /// </summary>
     [Test]
     [EpicRequirement(Requirement)]
-    public async Task Requests_WithoutTheWritePolicy_IsForbiddenAndChangesNothing(CancellationToken cancellationToken)
-    {
-        // Arrange
-        await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
-        _ = host.Granted.Remove("designer.write");
-        string body = $$"""
-            {"type":"designer.save_domain","version":1,"requestId":"73000000-0000-0000-0000-000000000001",
-             "target":"{{DesignerAddress.OfWorkspace(s_workspace)}}","input":{"name":"Billing","purpose":"Bills customers.","reviewStatus":"Draft"},
-             "door":"view_tool"}
-            """;
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/designer/v1/requests")
-        {
-            Content = new StringContent(body, Encoding.UTF8, new MediaTypeHeaderValue("application/json"))
-        };
-
-        // Act
-        (int Status, string Body) answer = await host.SendAsync(request, cancellationToken);
-
-        // Assert
-        await Assert.That((answer.Status, host.Rows().Length, (await host.Local<IDesignerDefinitions>().ListDomainsAsync(s_workspace, cancellationToken)).Length))
-            .IsEqualTo((403, 0, 0));
-    }
-
-    /// <summary>
-    /// A workspace that the caller may not see and one that does not exist get the same answer.
-    /// </summary>
-    [Test]
-    [EpicRequirement(Requirement)]
-    public async Task ListDomains_HiddenAndUnknownWorkspace_AnswerTheSameNotFound(CancellationToken cancellationToken)
+    public async Task ListDomains_WorkspaceTheCatalogueDoesNotServe_AnswersAsAnUnknownOne(CancellationToken cancellationToken)
     {
         // Arrange
         await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
@@ -268,36 +160,65 @@ public sealed class ConnectedDesignerTests
 
         // Assert
         DesignerStorageException? failure = await Assert.That(Read).ThrowsExactly<DesignerStorageException>();
-        await Assert.That(failure!.OutcomeUnknown).IsFalse();
+        await Assert.That((failure!.Message, failure.OutcomeUnknown))
+            .IsEqualTo(("The connected Designer is unavailable. Check your connection and sign-in.", false));
     }
 
     /// <summary>
-    /// A removal is not offered on a shared host, and nothing is sent for it.
+    /// The remote services change nothing on the host: every change is refused with one sentence, and nothing is sent.
     /// </summary>
     [Test]
     [EpicRequirement(Requirement)]
-    [Arguments("field")]
-    [Arguments("relationship")]
-    [Arguments("requirement link")]
-    public async Task Removal_OnASharedHost_IsNotAvailableAndSendsNothing(string removal, CancellationToken cancellationToken)
+    [Arguments("save domain")]
+    [Arguments("save concept")]
+    [Arguments("create member")]
+    [Arguments("save field")]
+    [Arguments("remove field")]
+    [Arguments("save relationship")]
+    [Arguments("remove relationship")]
+    [Arguments("save scenario")]
+    [Arguments("reorder scenarios")]
+    [Arguments("set scenario flow")]
+    [Arguments("save flow")]
+    [Arguments("link requirement")]
+    [Arguments("unlink requirement")]
+    [Arguments("edit requirement")]
+    public async Task Change_ThroughARemoteService_IsRefusedAndSendsNothing(string change, CancellationToken cancellationToken)
     {
         // Arrange
         var host = new ScriptedHost();
         using var transport = new HostTransport(host, TimeSpan.FromSeconds(10));
         await using ServiceProvider client = ConnectedDesignerHost.Client(transport);
         IDesignerDefinitions definitions = client.GetRequiredKeyedService<IDesignerDefinitions>(DesignerStorage.Connected);
+        IDesignerProcesses processes = client.GetRequiredKeyedService<IDesignerProcesses>(DesignerStorage.Connected);
         IDesignerRequirements requirements = client.GetRequiredKeyedService<IDesignerRequirements>(DesignerStorage.Connected);
+        var flow = new Guid("73000000-0000-0000-0000-000000000001");
+        var step = new Guid("73000000-0000-0000-0000-000000000002");
+        var concept = new ConceptInput("Order", "A customer's request to buy.", "AggregateRoot", null, "Draft");
 
         // Act
-        Task Remove() => removal switch
+        Task Change() => change switch
         {
-            "field" => definitions.RemoveFieldAsync(s_workspace, "DOM-1", "CON-1", "FIELD-1", 1, cancellationToken),
-            "relationship" => definitions.RemoveRelationshipAsync(s_workspace, "DOM-1", "CON-1", "customer", 1, cancellationToken),
-            _ => requirements.UnlinkRequirementAsync(s_workspace, new Guid("73000000-0000-0000-0000-000000000002"), "REQ-1", cancellationToken)
+            "save domain" => definitions.SaveDomainAsync(s_workspace, null, new("Billing", "Bills customers.", null, null, null, "Draft"), cancellationToken),
+            "save concept" => definitions.SaveConceptAsync(s_workspace, "DOM-1", null, concept, cancellationToken),
+            "create member" => definitions.CreateMemberAsync(s_workspace, "DOM-1", "CON-1", "lines", concept, cancellationToken),
+            "save field" => definitions.SaveFieldAsync(s_workspace, "DOM-1", "CON-1", null, new("Total", "Money", true, null), cancellationToken),
+            "remove field" => definitions.RemoveFieldAsync(s_workspace, "DOM-1", "CON-1", "FIELD-1", 1, cancellationToken),
+            "save relationship" => definitions.SaveRelationshipAsync(s_workspace, "DOM-1", "CON-1", "customer", "CON-2", "References", null,
+                cancellationToken),
+            "remove relationship" => definitions.RemoveRelationshipAsync(s_workspace, "DOM-1", "CON-1", "customer", 1, cancellationToken),
+            "save scenario" => processes.SaveScenarioAsync(new(s_workspace, "DOM-1", "chase-payment", "Chase a payment",
+                ConnectedDesignerModel.Narrative(0, null)), cancellationToken),
+            "reorder scenarios" => processes.ReorderScenariosAsync(new(s_workspace, "DOM-1", "Sales", [new("chase-payment", 1)]), cancellationToken),
+            "set scenario flow" => processes.SetScenarioFlowAsync(new(s_workspace, "DOM-1", "chase-payment", flow, 1), cancellationToken),
+            "save flow" => processes.SaveFlowAsync(new(s_workspace, "DOM-1", flow, "Send an invoice", null, null), cancellationToken),
+            "link requirement" => requirements.LinkRequirementAsync(new(s_workspace, step, "REQ-1", "Send every invoice."), cancellationToken),
+            "unlink requirement" => requirements.UnlinkRequirementAsync(s_workspace, step, "REQ-1", cancellationToken),
+            _ => requirements.EditRequirementAsync(new(s_workspace, "REQ-1", "Send every invoice on the day.", "v1"), cancellationToken)
         };
 
         // Assert
-        DesignerValidationException? refused = await Assert.That(Remove).ThrowsExactly<DesignerValidationException>();
-        await Assert.That((refused!.Message, host.Requests.Count)).IsEqualTo((NotAvailable, 0));
+        DesignerValidationException? refused = await Assert.That(Change).ThrowsExactly<DesignerValidationException>();
+        await Assert.That((refused!.Message, host.Requests.Count)).IsEqualTo((NotOffered, 0));
     }
 }

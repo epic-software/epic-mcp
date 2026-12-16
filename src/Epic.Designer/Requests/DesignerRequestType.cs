@@ -60,11 +60,12 @@ public abstract class DesignerRequestType<TTarget, TInput> : RequestType<Designe
     /// On a PC the type demands <see cref="WorkspaceActions.Write"/> and <see cref="DesignerRequestActions.Write"/>;
     /// on a shared host only <see cref="DesignerRequestActions.Write"/>, or nothing when it is not offered there.
     /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a known kind.</exception>
     public sealed override IReadOnlyList<string>? ActionsIn(InstallationKind kind) => kind switch
     {
         InstallationKind.Standalone or InstallationKind.Connected => s_local,
         InstallationKind.Shared => OfferedOnSharedHost ? s_shared : null,
-        _ => null
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 
     /// <summary>
@@ -162,9 +163,14 @@ public abstract class DesignerRequestType<TTarget, TInput> : RequestType<Designe
     /// <param name="operation">Calls the one operation.</param>
     /// <param name="made">Names what the request made from what the operation returned.</param>
     /// <param name="cancellationToken">Ends the request before its commit.</param>
+    /// <param name="refusal">
+    /// What a refusal may say beyond the failure: the address of what exists for a request that creates, and the field
+    /// that names a step. <see langword="null"/> for neither.
+    /// </param>
     /// <returns>That the request is applied, or the refusal that a Designer failure becomes.</returns>
-    private protected static async ValueTask<RequestResult> RecordAsync<T>(DesignerRequestOperations services, RequestCall<TTarget, TInput> request,
-        Guid workspaceId, Func<CancellationToken, Task<T>> operation, Func<T, RequestMade> made, CancellationToken cancellationToken)
+    private protected async ValueTask<RequestResult> RecordAsync<T>(DesignerRequestOperations services, RequestCall<TTarget, TInput> request,
+        Guid workspaceId, Func<CancellationToken, Task<T>> operation, Func<T, RequestMade> made, CancellationToken cancellationToken,
+        DesignerRefusalContext? refusal = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(request);
@@ -182,9 +188,20 @@ public abstract class DesignerRequestType<TTarget, TInput> : RequestType<Designe
         }
         catch (Exception error) when (DesignerRefusals.Refuses(error))
         {
-            return DesignerRefusals.Of(error);
+            return DesignerRefusals.Of(error, Refusal(refusal));
         }
     }
+
+    /// <summary>
+    /// Completes what a refusal may say with whether the type takes <c>expectedVersion</c>.
+    /// </summary>
+    /// <param name="refusal">What the handler adds, or <see langword="null"/> for nothing.</param>
+    /// <returns>The context of a refusal of this type.</returns>
+    private protected DesignerRefusalContext Refusal(DesignerRefusalContext? refusal = null) =>
+        (refusal ?? new DesignerRefusalContext(false)) with
+        {
+            ChecksVersion = Preconditions.Any(precondition => precondition.Name == ExpectedVersion)
+        };
 
     /// <summary>
     /// Writes a version as the revision that an effect carries.

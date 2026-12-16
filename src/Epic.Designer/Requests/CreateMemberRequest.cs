@@ -39,17 +39,23 @@ public sealed class CreateMemberRequest() : DesignerRequestType<DesignerConceptT
         var concept = new ConceptInput(input.Concept.Name, input.Concept.Definition, input.Concept.Kind, input.Concept.Notes,
             input.Concept.ReviewStatus);
         return RecordAsync(services, request, source.WorkspaceId,
-            token => services.Definitions.CreateMemberAsync(source.WorkspaceId, source.DomainId, source.ConceptId, input.Role, concept, token),
-            created =>
+            async token =>
             {
-                // The domain keeps the role trimmed, and the service admitted it, so the trimmed role is not blank.
+                ConceptDetail created = await services.Definitions.CreateMemberAsync(source.WorkspaceId, source.DomainId, source.ConceptId, input.Role,
+                    concept, token).ConfigureAwait(false);
+                // The domain keeps the role trimmed, and the service admitted it, so the trimmed role is not blank. The
+                // relationship is read in the same unit, so its version is the one that the creation stored.
                 string role = input.Role.Trim();
-                return new RequestMade(
-                [
-                    Created(DesignerAddress.OfConcept(source.WorkspaceId, created.DomainId, created.Id), created.Version),
-                    Created(DesignerAddress.OfRelationship(source.WorkspaceId, source.DomainId, source.ConceptId, role))
-                ], $"Concept {created.Name} created and contained at the role {role}.");
+                DomainModel model = await services.Definitions.ReadDomainAsync(source.WorkspaceId, source.DomainId, token).ConfigureAwait(false);
+                RelationshipDetail relationship = model.Relationships.Single(item => item.SourceId == source.ConceptId && item.Role == role);
+                return (Concept: created, Relationship: relationship);
             },
+            made => new RequestMade(
+            [
+                Created(DesignerAddress.OfConcept(source.WorkspaceId, made.Concept.DomainId, made.Concept.Id), made.Concept.Version),
+                Created(DesignerAddress.OfRelationship(source.WorkspaceId, source.DomainId, source.ConceptId, made.Relationship.Role),
+                    made.Relationship.Version)
+            ], $"Concept {made.Concept.Name} created and contained at the role {made.Relationship.Role}."),
             cancellationToken);
     }
 }

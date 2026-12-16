@@ -55,15 +55,31 @@ public sealed class SaveFlowRequest() : DesignerRequestType<DesignerFlowTarget, 
         var save = new SaveProcessFlow(target.WorkspaceId, target.DomainId, target.FlowId, input.Name, parentId, input.Position, version,
             input.ExpectedParentVersion, input.ExpectedPreviousParentVersion, steps, children);
         return RecordAsync(services, request, target.WorkspaceId,
-            token => services.Processes.SaveFlowAsync(save, token),
-            saved =>
+            async token =>
             {
-                string address = DesignerAddress.OfFlow(target.WorkspaceId, target.DomainId, saved.Flow.Id);
-                return version is null
-                    ? new RequestMade([Created(address, saved.Flow.StructureVersion)], $"Flow {saved.Flow.Name} created.")
-                    : new RequestMade([Revised(address, version, saved.Flow.StructureVersion)], $"Flow {saved.Flow.Name} changed.");
+                // A save also advances the parent it joins, the parent it leaves and each child it moves. The flows of the
+                // domain are read before and after in the same unit, and every flow whose version changed is named.
+                ProcessFlowDetail[] before = await services.Processes.ListFlowsAsync(target.WorkspaceId, target.DomainId, token).ConfigureAwait(false);
+                ProcessFlowResult saved = await services.Processes.SaveFlowAsync(save, token).ConfigureAwait(false);
+                ProcessFlowDetail[] after = await services.Processes.ListFlowsAsync(target.WorkspaceId, target.DomainId, token).ConfigureAwait(false);
+                return (Saved: saved, Before: before, After: after);
             },
-            cancellationToken);
+            made =>
+            {
+                ProcessFlowDetail flow = made.Saved.Flow;
+                RequestEffect own = version is null
+                    ? Created(DesignerAddress.OfFlow(target.WorkspaceId, target.DomainId, flow.Id), flow.StructureVersion)
+                    : Revised(DesignerAddress.OfFlow(target.WorkspaceId, target.DomainId, flow.Id), version, flow.StructureVersion);
+                Dictionary<Guid, long> previous = made.Before.ToDictionary(item => item.Id, item => item.StructureVersion);
+                RequestEffect[] related =
+                [
+                    .. made.After.Where(item => item.Id != flow.Id && previous.TryGetValue(item.Id, out long read) && read != item.StructureVersion)
+                        .OrderBy(item => item.Id)
+                        .Select(item => Revised(DesignerAddress.OfFlow(target.WorkspaceId, target.DomainId, item.Id), previous[item.Id], item.StructureVersion))
+                ];
+                return new RequestMade([own, .. related], version is null ? $"Flow {flow.Name} created." : $"Flow {flow.Name} changed.");
+            },
+            cancellationToken, new DesignerRefusalContext(false, StepField: $"{RequestEnvelope.Names.Input}.steps"));
     }
 
     private static RequestResult.Refused? ReadSteps(FlowStepInput[]? input, out ProcessStepInput[]? steps)

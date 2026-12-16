@@ -101,6 +101,21 @@ public sealed class DesignerAddressTests
 
     [Test]
     [EpicRequirement("designer-typed-requests")]
+    public async Task OfStep_ReadBack_GivesTheStepOfItsFlow()
+    {
+        // Arrange
+        var step = new Guid("8e3b2c4d-5f6a-4b7c-9d8e-9f0a1b2c3d4e");
+
+        // Act
+        string address = DesignerAddress.OfStep(s_workspace, "DOM-1", s_flow, step);
+
+        // Assert
+        await Assert.That(address).IsEqualTo(Domain + "/flows/0f8fad5b-d9cb-469f-a165-70867728950e/steps/8e3b2c4d-5f6a-4b7c-9d8e-9f0a1b2c3d4e");
+        await Assert.That(DesignerAddress.ReadStep(address)).IsEqualTo(new DesignerStepTarget(s_workspace, "DOM-1", s_flow, step));
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
     public async Task OfRequirement_IdWithReservedCharacters_IsEscapedAndReadBack()
     {
         // Act

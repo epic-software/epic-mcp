@@ -15,6 +15,11 @@ internal sealed class RecordingRequestStore : IDesignerRequestStore
     internal List<(Guid RequestId, Guid WorkspaceId)> Runs { get; } = [];
 
     /// <summary>
+    /// Gets the entry of each run, as the store would keep it, in their order.
+    /// </summary>
+    internal List<RequestEntry> Entries { get; } = [];
+
+    /// <summary>
     /// Gets or sets whether the request ID is kept for another request.
     /// </summary>
     internal bool Reused { get; set; }
@@ -28,6 +33,7 @@ internal sealed class RecordingRequestStore : IDesignerRequestStore
         Func<CancellationToken, Task<T>> operation, Func<T, RequestMade> made, CancellationToken cancellationToken)
     {
         Runs.Add((request.RequestId, workspaceId));
+        Entries.Add(request);
         if (Reused)
         {
             return new DesignerRequestWrite<T>.Reused();

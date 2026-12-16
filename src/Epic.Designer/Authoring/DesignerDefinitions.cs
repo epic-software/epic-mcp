@@ -63,18 +63,18 @@ public sealed class DesignerDefinitions(IDesignerStore<IDesignerDefinitionReader
 
     /// <inheritdoc />
     public Task<ConceptDetail> CreateMemberAsync(Guid workspaceId, string domainId, string sourceId, string role, ConceptInput input, CancellationToken cancellationToken) =>
-        EditModelAsync(workspaceId, domainId, model => Map(model.CreateMember(sourceId, input.Name, input.Definition, input.Kind, input.Notes,
-            input.ReviewStatus, role).ConceptDefinition), cancellationToken);
+        EditModelAsync(workspaceId, domainId, model =>
+        {
+            RequireConcept(model, sourceId, "The concept is unavailable.");
+            return Map(model.CreateMember(sourceId, input.Name, input.Definition, input.Kind, input.Notes, input.ReviewStatus, role).ConceptDefinition);
+        }, cancellationToken);
 
     /// <inheritdoc />
     public Task<FieldDetail> SaveFieldAsync(Guid workspaceId, string domainId, string conceptId, string? fieldId, FieldInput input, CancellationToken cancellationToken) =>
         EditModelAsync(workspaceId, domainId, model =>
         {
-            if (fieldId is not null && !model.Fields.Any(item => item.Id == fieldId && item.ConceptId == conceptId))
-            {
-                throw new DesignerNotFoundException("The field is unavailable.");
-            }
-
+            RequireConcept(model, conceptId, "The concept is unavailable.");
+            RequireField(model, conceptId, fieldId);
             return Map(model.SaveField(conceptId, fieldId, input.Name, input.DataType, input.Required, input.Notes,
                 input.ExpectedVersion));
         }, cancellationToken);
@@ -82,17 +82,55 @@ public sealed class DesignerDefinitions(IDesignerStore<IDesignerDefinitionReader
     /// <inheritdoc />
     public Task RemoveFieldAsync(Guid workspaceId, string domainId, string conceptId, string fieldId, long expectedVersion,
         CancellationToken cancellationToken) =>
-        EditModelAsync(workspaceId, domainId, model => { model.RemoveField(conceptId, fieldId, expectedVersion); return true; }, cancellationToken);
+        EditModelAsync(workspaceId, domainId, model =>
+        {
+            RequireField(model, conceptId, fieldId);
+            model.RemoveField(conceptId, fieldId, expectedVersion);
+            return true;
+        }, cancellationToken);
 
     /// <inheritdoc />
     public Task<RelationshipDetail> SaveRelationshipAsync(Guid workspaceId, string domainId, string sourceId, string role, string targetId, string kind,
         long? expectedVersion, CancellationToken cancellationToken) =>
-        EditModelAsync(workspaceId, domainId, model => Map(model.SaveRelationship(sourceId, role, targetId, kind, expectedVersion)), cancellationToken);
+        EditModelAsync(workspaceId, domainId, model =>
+        {
+            RequireConcept(model, sourceId, "The concept is unavailable.");
+            RequireConcept(model, targetId, "The target concept is unavailable.");
+            return Map(model.SaveRelationship(sourceId, role, targetId, kind, expectedVersion));
+        }, cancellationToken);
 
     /// <inheritdoc />
     public Task RemoveRelationshipAsync(Guid workspaceId, string domainId, string sourceId, string role, long expectedVersion,
         CancellationToken cancellationToken) =>
-        EditModelAsync(workspaceId, domainId, model => { model.RemoveRelationship(sourceId, role, expectedVersion); return true; }, cancellationToken);
+        EditModelAsync(workspaceId, domainId, model =>
+        {
+            // The domain keeps a role trimmed, so a role that names no relationship once trimmed names nothing.
+            string? slot = role?.Trim();
+            if (!model.Relationships.Any(item => item.SourceId == sourceId && item.Role == slot))
+            {
+                throw new DesignerNotFoundException("The relationship is unavailable.");
+            }
+
+            model.RemoveRelationship(sourceId, role, expectedVersion);
+            return true;
+        }, cancellationToken);
+
+    // A missing thing is not found, also when the domain would refuse it as a broken rule.
+    private static void RequireConcept(Model model, string? conceptId, string message)
+    {
+        if (conceptId is not null && model.Concepts.All(item => item.Id != conceptId))
+        {
+            throw new DesignerNotFoundException(message);
+        }
+    }
+
+    private static void RequireField(Model model, string conceptId, string? fieldId)
+    {
+        if (fieldId is not null && !model.Fields.Any(item => item.Id == fieldId && item.ConceptId == conceptId))
+        {
+            throw new DesignerNotFoundException("The field is unavailable.");
+        }
+    }
 
     private async Task<T> EditModelAsync<T>(Guid workspaceId, string id, Func<Model, T> edit, CancellationToken cancellationToken)
     {

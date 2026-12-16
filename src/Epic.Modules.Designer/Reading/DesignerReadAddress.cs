@@ -80,6 +80,7 @@ internal static class DesignerReadAddress
             : DesignerAddress.ReadScenario(address) is { } scenario
                 ? new DesignerReadTarget.Scenario(scenario.WorkspaceId, scenario.DomainId, scenario.ScenarioId)
             : DesignerAddress.ReadFlow(address) is { } flow ? new DesignerReadTarget.Flow(flow.WorkspaceId, flow.DomainId, flow.FlowId)
+            : DesignerAddress.ReadStep(address) is { } step ? new DesignerReadTarget.Step(step.WorkspaceId, step.DomainId, step.FlowId, step.StepId)
             : DesignerAddress.ReadRequirement(address) is { } requirement
                 ? new DesignerReadTarget.Requirement(requirement.WorkspaceId, requirement.RequirementId)
             : ReadList(address);

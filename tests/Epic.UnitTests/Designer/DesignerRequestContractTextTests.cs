@@ -47,4 +47,31 @@ public sealed class DesignerRequestContractTextTests
         await Assert.That(otherTools.Where(tool => texts.Any(text => Regex.IsMatch(text, $@"\b{tool}\b", RegexOptions.CultureInvariant))))
             .IsEmpty();
     }
+
+    /// <summary>
+    /// No text of a field or a precondition of any contract of any kind tells a model to send null: the contract has
+    /// no null, and a field that may be left out is omitted.
+    /// </summary>
+    /// <param name="kind">The kind of installation whose registry is read.</param>
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    [Arguments(InstallationKind.Standalone)]
+    [Arguments(InstallationKind.Connected)]
+    [Arguments(InstallationKind.Shared)]
+    public async Task Contracts_EveryKind_TellNoFieldToBeNull(InstallationKind kind)
+    {
+        // Arrange
+        RequestRegistry<DesignerRequestOperations> registry = DesignerRequestCatalog.Create(kind);
+
+        // Act
+        string[] mentions =
+        [
+            .. registry.Requests.SelectMany(request => request.Text.Fields.Concat(request.Text.Preconditions)
+                .Where(text => Regex.IsMatch(text.Value, @"\bnull\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase))
+                .Select(text => $"{request.Type.Name} {text.Key}"))
+        ];
+
+        // Assert
+        await Assert.That(mentions).IsEmpty();
+    }
 }

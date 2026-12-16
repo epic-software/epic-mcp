@@ -114,6 +114,9 @@ internal sealed class DesignerReads(IDesignerDefinitions definitions, IDesignerP
                 await processes.ListFlowsAsync(workspace, read.DomainId, cancellationToken).ConfigureAwait(false),
                 flow => Item(flow, DesignerAddress.OfFlow(workspace, read.DomainId, flow.Id))),
             DesignerReadTarget.Flow read => await FlowAsync(address, read, cancellationToken).ConfigureAwait(false),
+            DesignerReadTarget.Step read => One(address, "step", (await processes.ReadFlowAsync(workspace, read.DomainId, read.FlowId, cancellationToken)
+                    .ConfigureAwait(false)).Steps.SingleOrDefault(step => step.Id == read.StepId),
+                step => DesignerAddress.OfStep(workspace, read.DomainId, step.ProcessFlowId, step.Id)),
             DesignerReadTarget.Requirements => Page(address, "requirements", page,
                 await requirements.ListRequirementsAsync(workspace, cancellationToken).ConfigureAwait(false),
                 requirement => Item(requirement, DesignerAddress.OfRequirement(workspace, requirement.Id))),
@@ -146,12 +149,14 @@ internal sealed class DesignerReads(IDesignerDefinitions definitions, IDesignerP
         return Addressed(result, address);
     }
 
-    // The flow with its steps, as designer_flow_read returns it. A step has no address of its own: it is part of its flow.
+    // The flow with its steps, as designer_flow_read returns it. A step is part of its flow, and its address is below the
+    // address of the flow.
     private async Task<JsonObject> FlowAsync(string address, DesignerReadTarget.Flow read, CancellationToken cancellationToken)
     {
         ProcessFlowResult flow = await processes.ReadFlowAsync(read.WorkspaceId, read.DomainId, read.FlowId, cancellationToken).ConfigureAwait(false);
         JsonObject result = Json(flow);
         result["flow"]![AddressMember] = DesignerAddress.OfFlow(read.WorkspaceId, read.DomainId, flow.Flow.Id);
+        AddressEach(result["steps"], flow.Steps, step => DesignerAddress.OfStep(read.WorkspaceId, read.DomainId, step.ProcessFlowId, step.Id));
         return Addressed(result, address);
     }
 
@@ -160,7 +165,7 @@ internal sealed class DesignerReads(IDesignerDefinitions definitions, IDesignerP
     {
         if (traces is null)
         {
-            string id = Epic.Designer.Domain.Requirement.NormalizeId(read.RequirementId);
+            string id = NormalizeRequirementId(read.RequirementId);
             RequirementDetail[] all = await requirements.ListRequirementsAsync(read.WorkspaceId, cancellationToken).ConfigureAwait(false);
             return One(address, "requirement", all.SingleOrDefault(requirement => string.Equals(requirement.Id, id, StringComparison.Ordinal)),
                 requirement => DesignerAddress.OfRequirement(read.WorkspaceId, requirement.Id));
@@ -170,6 +175,19 @@ internal sealed class DesignerReads(IDesignerDefinitions definitions, IDesignerP
         JsonObject result = Json(RequirementTraceResult.From(trace));
         result["requirement"]![AddressMember] = DesignerAddress.OfRequirement(read.WorkspaceId, trace.Requirement.Id);
         return Addressed(result, address);
+    }
+
+    // An ID that the domain refuses, such as one that is too long, names no requirement.
+    private static string NormalizeRequirementId(string requirementId)
+    {
+        try
+        {
+            return Epic.Designer.Domain.Requirement.NormalizeId(requirementId);
+        }
+        catch (Epic.Designer.Domain.DefinitionRuleException)
+        {
+            throw new DesignerNotFoundException(NotFound);
+        }
     }
 
     private static JsonObject ScenarioItem(ScenarioDetail scenario)

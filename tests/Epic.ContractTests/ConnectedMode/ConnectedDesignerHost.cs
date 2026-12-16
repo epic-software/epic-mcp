@@ -7,7 +7,9 @@ using Epic.ContractTests.DesignerRequests;
 using Epic.Database.Migrations;
 using Epic.Designer.Contracts;
 using Epic.Designer.Data.Remote;
+using Epic.Designer.Data.Remote.Hosting;
 using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp;
 using Epic.Modules.Designer;
 using Epic.Modules.Designer.Api;
@@ -39,12 +41,12 @@ namespace Epic.ContractTests.ConnectedMode;
 internal sealed class ConnectedDesignerHost : IAsyncDisposable
 {
     /// <summary>
-    /// The workspace that the signed-in person may see.
+    /// The workspace that the catalogue of the host serves.
     /// </summary>
     internal static readonly Guid Workspace = new("70000000-0000-0000-0000-000000000001");
 
     /// <summary>
-    /// A workspace of the database that the signed-in person may not see.
+    /// A workspace of the database that the catalogue of the host does not serve, to anybody.
     /// </summary>
     internal static readonly Guid Hidden = new("70000000-0000-0000-0000-000000000002");
 
@@ -108,11 +110,17 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
     internal T Remote<T>() where T : notnull => _client.GetRequiredKeyedService<T>(DesignerStorage.Connected);
 
     /// <summary>
+    /// Gets the Designer API of the host as the PC reaches it, with the one write primitive that the PC keeps.
+    /// </summary>
+    internal DesignerHost Api => _client.GetRequiredService<DesignerHost>();
+
+    /// <summary>
     /// Creates the database with the two workspaces, starts the host and connects a PC to it.
     /// </summary>
     /// <param name="cancellationToken">Ends the setup.</param>
+    /// <param name="subject">The subject that the sign-in of the host names.</param>
     /// <returns>The host.</returns>
-    internal static async Task<ConnectedDesignerHost> StartAsync(CancellationToken cancellationToken)
+    internal static async Task<ConnectedDesignerHost> StartAsync(CancellationToken cancellationToken, string subject = Subject)
     {
         var directory = new TemporaryDirectory();
         string file = Path.Combine(directory.Path, "shared.db");
@@ -123,7 +131,7 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
         var demands = new ConcurrentQueue<CapabilityCheck>();
         var input = new Pipe();
         var output = new Pipe();
-        WebApplication app = Host(file, granted, demands, input, output);
+        WebApplication app = Host(file, subject, granted, demands, input, output);
         await app.StartAsync(cancellationToken);
         McpClient tools = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
             cancellationToken: cancellationToken);
@@ -135,13 +143,14 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
     /// Connects the remote Designer services of a PC to a host, as production registers them.
     /// </summary>
     /// <param name="transport">The HTTP transport to the host.</param>
+    /// <param name="tokens">The token source of the sign-in. Without one, the token of the test person.</param>
     /// <returns>The services of the PC.</returns>
-    internal static ServiceProvider Client(HostTransport transport)
+    internal static ServiceProvider Client(HostTransport transport, IHostAccessTokens? tokens = null)
     {
         var services = new ServiceCollection();
-        ConnectedIndex.Register(services, transport, new FixedHostTokens(ConnectedIndex.Token));
+        ConnectedIndex.Register(services, transport, tokens ?? new FixedHostTokens(ConnectedIndex.Token));
         services.AddHostConnection(ConnectedIndex.Settings);
-        services.AddRemoteDesignerServices(RequestDoor.ViewTool);
+        services.AddRemoteDesignerServices();
         return services.BuildServiceProvider();
     }
 
@@ -210,7 +219,8 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
 
     // The module registers the services, the request log and the pipeline; the host adds what is its own: the workspaces
     // a person may see, the authorization, the subject of the sign-in, and the transport of its MCP tools.
-    private static WebApplication Host(string file, HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands, Pipe input, Pipe output)
+    private static WebApplication Host(string file, string subject, HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands, Pipe input,
+        Pipe output)
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -220,7 +230,7 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
         var module = new DesignerModule(new DesignerKindStorage(file, InstallationKind.Shared));
         module.ConfigureServices(builder.Services);
         builder.Services.AddSingleton<ICapabilityAuthorization>(new RecordingAuthorization(demands));
-        builder.Services.AddDesignerApi(_ => Subject);
+        builder.Services.AddDesignerApi(_ => subject);
         module.ConfigureMcp(builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
             .WithToolBoundary());
         builder.Services.AddAuthentication(TestScheme).AddScheme<AuthenticationSchemeOptions, SignedIn>(TestScheme, null);

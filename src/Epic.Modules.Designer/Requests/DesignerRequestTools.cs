@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Epic.Designer.Requests;
 using Epic.Mcp;
 using Epic.Mcp.TypedRequests;
@@ -88,11 +89,36 @@ internal sealed partial class DesignerRequestTools(RequestPipeline<DesignerReque
         ArgumentNullException.ThrowIfNull(registry);
         RequestToolSchema.Declare(tool, registry, "Designer");
         bool connected = registry.Kind == InstallationKind.Connected;
+        if (connected)
+        {
+            DescribeTarget(tool, ConnectedTarget);
+        }
+
         tool.Description = RequestToolSchema.Phrases(registry) is { } does
             ? $"Changes Designer models{(connected ? " on this PC" : "")} with one typed request: {does}. Before the first use of a type, " +
                 $"read its contract with {DesignerReadTools.ReadName}: {registry.CatalogueAddress} lists the types with their versions, and " +
                 $"{ContractAddress.Template} is one contract. An edit carries the version of the latest read as expectedVersion." +
                 (connected ? " Nothing reaches the host." : "")
             : $"This installation offers no typed request to change Designer. {registry.CatalogueAddress} lists none.";
+    }
+
+    /// <summary>
+    /// The text of the target on a PC that is connected to a host. The addresses of the host and of this PC have the same
+    /// form, so the text says which of them the tool changes.
+    /// </summary>
+    internal const string ConnectedTarget =
+        "An address read from this PC, from designer_catalog, designer_read or an earlier receipt. A read with storage connected " +
+        "shows the host's models, which this tool does not change.";
+
+    private static void DescribeTarget(Tool tool, string text)
+    {
+        if (JsonNode.Parse(tool.InputSchema.GetRawText()) is not JsonObject schema
+            || schema["properties"]?["target"] is not JsonObject target)
+        {
+            throw new InvalidOperationException($"Designer tool '{tool.Name}' must declare its target.");
+        }
+
+        target["description"] = text;
+        tool.InputSchema = JsonSerializer.SerializeToElement(schema);
     }
 }

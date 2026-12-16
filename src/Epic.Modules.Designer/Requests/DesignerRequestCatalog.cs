@@ -155,7 +155,7 @@ internal static class DesignerRequestCatalog
             Summary: "Creates one catalogue scenario with its root flow, subprocesses, steps and links to existing requirements, or previews it.",
             Does: "Creates exactly one new catalogue scenario with its supplied root flow, subprocesses, steps and links to existing " +
                 "requirements, together. An existing scenario ID is refused. With dryRun it checks the scenario and says what it " +
-                "would create, and stores nothing.",
+                "would create, and stores nothing. The receipt names each flow and step by the reference of the plan, with its address.",
             Target: "Address of the context to create the scenario in.",
             Example: new(new("3b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e"), DesignerAddress.OfDomain(s_workspace, ExampleDomain),
                 new CreateScenarioInput(ExampleScenario, "Accept an order", Narrative(),
@@ -170,9 +170,10 @@ internal static class DesignerRequestCatalog
                 .With("narrative", "Authored purpose, starting facts, interaction, outcomes, open questions and catalogue placement. " +
                     "Use the section and positions from designer_read.")
                 .With("requirementLinks[].requirementId", "ID of an existing shared requirement, from designer_catalog or designer_read.")
-                .With("requirementLinks[].expectedDescriptionVersion", "Wording version from a dry run of this request or from designer_read. " +
+                .With("requirementLinks[].expectedDescriptionVersion", "Wording version from designer_read. " +
                     "For a reviewed binding, copy the version the person reviewed. Omit for a link made by ID alone.")
-                .With("dryRun", "True checks the scenario and answers what would be created, without storing anything. Omit to create it.")
+                .With("dryRun", "True checks the scenario and answers what would be created, without storing anything. Omit to create it; " +
+                    "false is refused. A dry run uses its own requestId.")
                 .ToFields()
         },
         [(SaveScenarioRequest.TypeName, 1)] = new(
@@ -243,7 +244,7 @@ internal static class DesignerRequestCatalog
             Fields = Processes().From(typeof(SaveFlowInput), typeof(SaveProcessFlow))
                 .From(typeof(FlowStepInput), typeof(ProcessStepInput), "steps[]")
                 .From(typeof(FlowChildPositionInput), typeof(ChildFlowPositionInput), "childPositions[]")
-                .With("parentFlowId", "ID of the parent flow, from designer_catalog or designer_read; null for a root flow.")
+                .With("parentFlowId", "ID of the parent flow, from designer_catalog or designer_read. Omit for a root flow.")
                 .With("childPositions[].id", "ID of a direct child flow, from designer_read.")
                 .ToFields(),
             Preconditions = new Dictionary<string, string>
@@ -337,11 +338,32 @@ internal static class DesignerRequestCatalog
             ? text
             : throw new InvalidOperationException($"Version {type.Version} of the request type '{type.Name}' has no text for a model.");
 
-    private static RequestFieldTexts Definitions() => new(DefinitionsSchemaText.Descriptions);
+    // A contract has no null: an optional field is left out. The older tools take null for the same members, so their
+    // texts say so, and these texts take their place for a request.
+    private static RequestFieldTexts Definitions() => new RequestFieldTexts(DefinitionsSchemaText.Descriptions)
+        .Instead(typeof(DomainInput), nameof(DomainInput.Scope), "What the context covers. Omit for none.")
+        .Instead(typeof(DomainInput), nameof(DomainInput.Exclusions), "What the context deliberately leaves out. Omit for none.")
+        .Instead(typeof(DomainInput), nameof(DomainInput.Notes), "Free notes for readers. Omit for none.")
+        .Instead(typeof(ConceptInput), nameof(ConceptInput.Notes), "Free notes for readers. Omit for none.")
+        .Instead(typeof(ConceptInput), nameof(ConceptInput.Kind), "Classification of the concept: exactly AggregateRoot, Entity or ValueObject. " +
+            "Omit to leave it unclassified; only a classified concept can contain others.")
+        .Instead(typeof(FieldInput), nameof(FieldInput.Notes), "Free notes for readers. Omit for none.");
 
     private static RequestFieldTexts Requirements() => new(RequirementsSchemaText.Descriptions);
 
-    private static RequestFieldTexts Processes() => new(WorkflowsSchemaText.Descriptions, ScenarioCreationSchemaText.Descriptions);
+    private static RequestFieldTexts Processes() => new RequestFieldTexts(WorkflowsSchemaText.Descriptions, ScenarioCreationSchemaText.Descriptions)
+        .Instead(typeof(ScenarioOutcome), nameof(ScenarioOutcome.Unresolved), "A decision about this alternative that is still open. Omit when none is.")
+        .Instead(typeof(ScenarioNarrative), nameof(ScenarioNarrative.Placement), "Where the scenario appears in the catalogue. Omit to leave it unfiled.")
+        .Instead(typeof(ScenarioNarrative), nameof(ScenarioNarrative.ProcessDiagram), "Mermaid flowchart source for the decision paths. Omit for none.")
+        // The member is required in a request, so a placement without a group sends an empty text.
+        .Instead(typeof(ScenarioPlacement), nameof(ScenarioPlacement.Group),
+            "Group inside the section, at most 200 characters; empty text for none. A group needs a named section.")
+        .Instead(typeof(SaveProcessFlow), nameof(SaveProcessFlow.Position),
+            "Position among the parent's steps and child flows, from 0. Omit for a root flow. Positions under one parent are distinct.")
+        .Instead(typeof(SaveProcessFlow), nameof(SaveProcessFlow.Steps),
+            "Steps to create, edit or retire in this flow; steps not listed stay as they are. Omit to change no step.")
+        .Instead(typeof(SaveProcessFlow), nameof(SaveProcessFlow.ChildPositions),
+            "New positions for direct child flows; children not listed keep theirs. Omit to move none.");
 
     private static ScenarioNarrative Narrative() => new(
         "Turns a customer's request into a confirmed order.",

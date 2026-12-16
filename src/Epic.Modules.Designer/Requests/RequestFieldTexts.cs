@@ -62,6 +62,24 @@ internal sealed class RequestFieldTexts
     }
 
     /// <summary>
+    /// Gives the text of one member of a contract record in place of the text of the tools, for every field that
+    /// <see cref="From"/> describes with it afterwards.
+    /// </summary>
+    /// <remarks>
+    /// A request has no null: an optional member is left out. A tool text that tells a model to send null is replaced
+    /// here, before the fields take it.
+    /// </remarks>
+    /// <param name="source">The contract record that declares the member.</param>
+    /// <param name="member">The name of the member, as the record declares it.</param>
+    /// <param name="text">The text.</param>
+    /// <returns>These texts, to go on.</returns>
+    internal RequestFieldTexts Instead(Type source, string member, string text)
+    {
+        _known[(source, member)] = text;
+        return this;
+    }
+
+    /// <summary>
     /// Gives the text of one field, in place of any text it took.
     /// </summary>
     /// <param name="path">The path of the field below the input.</param>

@@ -40,8 +40,13 @@ internal sealed class DesignerReadingFixture(TemporaryDirectory directory, Servi
     /// <summary>
     /// Builds the read tools as the module would for one call.
     /// </summary>
-    internal DesignerReadTools ReadTools(ICapabilityAuthorization authorization, InstallationKind kind = InstallationKind.Standalone) =>
-        new(new DesignerStorages(new DesignerReads(Definitions, Processes, Requirements, Traces,
+    /// <param name="authorization">The permissions of the caller.</param>
+    /// <param name="kind">The kind of installation.</param>
+    /// <param name="traces">False for an installation without the provider ports, which reads a requirement without its trace.</param>
+    /// <returns>The read tools.</returns>
+    internal DesignerReadTools ReadTools(ICapabilityAuthorization authorization, InstallationKind kind = InstallationKind.Standalone,
+        bool traces = true) =>
+        new(new DesignerStorages(new DesignerReads(Definitions, Processes, Requirements, traces ? Traces : null,
                 new DesignerChangeContracts(new(DesignerRequestCatalog.Create(kind), DesignerToolPolicy.Invocation, NoRecords.Instance))), connected: null),
             new DesignerInstallation(kind), authorization);
 

@@ -18,7 +18,8 @@ public interface IDesignerRequirements
     /// <summary>
     /// Hides a link from active views while retaining its history.
     /// </summary>
-    Task UnlinkRequirementAsync(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken);
+    /// <returns>True when the link was active and is unlinked now; false when there was no active link, and nothing changed.</returns>
+    Task<bool> UnlinkRequirementAsync(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Edits the wording shared by all linked steps.

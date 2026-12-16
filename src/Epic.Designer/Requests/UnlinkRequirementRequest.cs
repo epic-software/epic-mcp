@@ -1,5 +1,5 @@
 using Epic.Designer.Addresses;
-using Epic.Designer.Domain;
+using Epic.Designer.Contracts;
 using Epic.Requests;
 
 namespace Epic.Designer.Requests;
@@ -10,8 +10,10 @@ namespace Epic.Designer.Requests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The target is the requirement and the input names the step, as for <c>designer.link_requirement</c>. Its effect is
-/// <c>removed</c> at the address of the requirement, with the step ID as its name; the requirement stays.
+/// The target is the requirement and the input names the step, as for <c>designer.link_requirement</c>. When a link
+/// was active, its effect is <c>unlinked</c> at the address of the requirement, with the step ID as its name and the
+/// wording version of the requirement as its revision, the counterpart of the effect of a link; the requirement stays.
+/// When no link was active the request changed nothing, and its receipt names no effect.
 /// </para>
 /// <para>
 /// A host that several people share does not offer it: a removal there waits for its own rules.
@@ -34,7 +36,7 @@ public sealed class UnlinkRequirementRequest() : DesignerRequestType<DesignerReq
     protected override string AddressOf(DesignerRequirementTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        return DesignerAddress.OfRequirement(target.WorkspaceId, target.RequirementId);
+        return DesignerAddress.OfRequirement(target.WorkspaceId, LinkRequirementRequest.CanonicalId(target));
     }
 
     /// <inheritdoc/>
@@ -50,19 +52,28 @@ public sealed class UnlinkRequirementRequest() : DesignerRequestType<DesignerReq
 
         Guid stepId = read!.Value;
         DesignerRequirementTarget target = request.Target;
+        string id = LinkRequirementRequest.CanonicalId(target);
         return RecordAsync(services, request, target.WorkspaceId,
             async token =>
             {
-                await services.Requirements.UnlinkRequirementAsync(target.WorkspaceId, stepId, target.RequirementId, token).ConfigureAwait(false);
-                return true;
+                bool unlinked = await services.Requirements.UnlinkRequirementAsync(target.WorkspaceId, stepId, target.RequirementId, token)
+                    .ConfigureAwait(false);
+                // The wording version is read in the same unit, so a follow-up request can edit or link the requirement again.
+                RequirementDetail? requirement = unlinked
+                    ? (await services.Requirements.ListRequirementsAsync(target.WorkspaceId, token).ConfigureAwait(false))
+                        .FirstOrDefault(item => item.Id == id)
+                    : null;
+                return (Unlinked: unlinked, Requirement: requirement);
             },
-            _ =>
-            {
-                // The service accepted the ID, so it is valid; the effect names the requirement as Designer keeps it.
-                string id = Requirement.NormalizeId(target.RequirementId);
-                var link = new RequestEffect(DesignerEffects.Removed, DesignerAddress.OfRequirement(target.WorkspaceId, id)) { Name = stepId.ToString("D") };
-                return new RequestMade([link], Removal($"Requirement {id} unlinked from step {stepId:D}", request.Input.Reason));
-            },
+            made => made.Unlinked
+                ? new RequestMade(
+                    [
+                        new RequestEffect(DesignerEffects.Unlinked, AddressOf(target), Revision: made.Requirement?.DescriptionVersion)
+                        {
+                            Name = stepId.ToString("D")
+                        }
+                    ], Removal($"Requirement {id} unlinked from step {stepId:D}", request.Input.Reason))
+                : new RequestMade([], $"Nothing changed: requirement {id} was not linked to step {stepId:D}."),
             cancellationToken);
     }
 }

@@ -16,10 +16,11 @@ namespace Epic.Modules.Designer;
 /// An implementation always registers the stores of the definitions, the processes, the scenario creation and the
 /// requirements: <see cref="IDesignerStore{TReader, TWriter}"/> for <see cref="IDesignerDefinitionReader"/>,
 /// <see cref="IDesignerProcessReader"/>, <see cref="IDesignerScenarioCreationReader"/> and
-/// <see cref="IDesignerRequirementReader"/>. With <see cref="DesignerStoragePorts.Providers"/> it also registers the
-/// stores of the sources, the evidence and the work items, and <see cref="IDesignerReadStore{TReader}"/> for
-/// <see cref="IDesignerTraceReader"/>. The rules of the models are not its concern: the module applies them on what
-/// the storage answers.
+/// <see cref="IDesignerRequirementReader"/>. It always registers <see cref="IDesignerRequestStore"/> too, on which
+/// <c>designer_change</c> runs each typed request: the module is not composed without it. With
+/// <see cref="DesignerStoragePorts.Providers"/> it also registers the stores of the sources, the evidence and the work
+/// items, and <see cref="IDesignerReadStore{TReader}"/> for <see cref="IDesignerTraceReader"/>. The rules of the
+/// models are not its concern: the module applies them on what the storage answers.
 /// </para>
 /// </remarks>
 public interface IDesignerStorageProvider

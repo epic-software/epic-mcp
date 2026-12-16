@@ -46,14 +46,21 @@ public sealed class DesignerModule : IMcpModule
 
     /// <inheritdoc />
     /// <remarks>
-    /// The tools that read by address and take typed requests are features on every kind of installation. A tool that
-    /// needs a port the installation does not serve is not a feature of the module.
+    /// <para>
+    /// The tools that read by address and take typed requests are features on every kind of installation. A host that
+    /// several people share offers those three only: the older tools call the services outside the record of requests
+    /// and demand the actions of a workspace on a PC.
+    /// </para>
+    /// <para>
+    /// On a PC the older tools stay. A tool that needs a port the installation does not serve is not a feature of the module.
+    /// </para>
     /// </remarks>
-    public IReadOnlyCollection<McpFeature> Features => Providers
+    public IReadOnlyCollection<McpFeature> Features => Shared
+        ? s_addressed
+        : Providers
         ?
         [
-            .. DesignerReadTools.Features,
-            new("tool", DesignerRequestTools.ChangeName),
+            .. s_addressed,
             .. DesignerDefinitionTools.Features,
             .. DesignerProcessTools.Features,
             .. DesignerScenarioCreationTools.Features,
@@ -66,13 +73,15 @@ public sealed class DesignerModule : IMcpModule
         ]
         :
         [
-            .. DesignerReadTools.Features,
-            new("tool", DesignerRequestTools.ChangeName),
+            .. s_addressed,
             .. DesignerDefinitionTools.Features,
             .. DesignerProcessTools.Features,
             .. DesignerScenarioCreationTools.Features,
             .. DesignerRequirementTools.Features
         ];
+
+    // The tools that every kind of installation offers: the reads by address and the typed requests.
+    private static readonly McpFeature[] s_addressed = [.. DesignerReadTools.Features, new("tool", DesignerRequestTools.ChangeName)];
 
     /// <inheritdoc />
     /// <remarks>Reading starts at the catalogue of a workspace and writing goes through typed requests, on every kind of installation.</remarks>
@@ -82,46 +91,46 @@ public sealed class DesignerModule : IMcpModule
         new(DesignerActions.Write, DesignerRequestTools.ChangeName)
     ];
 
-    private const string Opening =
-        "Designer models business processes in a workspace: contexts with concepts, scenarios with flows and steps, ";
+    private const string Opening = "Designer models business processes: contexts, scenarios with flows and steps, ";
 
     // The instructions of all modules share one budget, so each rule is one short sentence.
     private const string Rules =
-        "Start with " + DesignerReadTools.CatalogName + ", read its addresses with " + DesignerReadTools.ReadName +
-        " and change the model with " + DesignerRequestTools.ChangeName + " after reading the contract of the request type. " +
-        "A catalogue scenario is not a child process flow. An edit carries the version of the latest read: after a conflict, " +
-        "read it again.";
+        "Start with " + DesignerReadTools.CatalogName + ", follow its addresses with " + DesignerReadTools.ReadName +
+        " and change models with " + DesignerRequestTools.ChangeName + " after reading the contract of the request type. " +
+        "An edit carries the version of the latest read.";
 
     /// <summary>
-    /// Tells a model where Designer IDs come from and the two rules its edits and evidence depend on.
+    /// Tells a model of a PC where Designer IDs come from, the rule its edits depend on, and the one step of recording
+    /// evidence that no tool description states: the preview of the code comes before the record.
     /// </summary>
     internal const string Instructions =
-        Opening + "shared requirements and Git evidence. " + Rules + " To record evidence, read " +
-        DesignerTraceTools.ScenarioTraceName + ", take the branch head from " + DesignerSourceTools.GitSourceInspectName +
-        " and pass the previewId of " + DesignerEvidenceTools.GitCodeInspectName + " to " +
-        DesignerEvidenceTools.ImplementationUpdateRecordName + ".";
+        Opening + "requirements and Git evidence. " + Rules + " To record evidence, pass the previewId of " +
+        DesignerEvidenceTools.GitCodeInspectName + " to " + DesignerEvidenceTools.ImplementationUpdateRecordName + ".";
 
     /// <summary>
-    /// Tells a model of an installation without the provider ports where Designer IDs come from and the rule its edits
-    /// depend on. It names no tool that the installation does not offer.
+    /// Tells a model of an installation without the provider ports, and of a host that several people share, where
+    /// Designer IDs come from and the rule its edits depend on. It names no tool but the three that every kind offers.
     /// </summary>
-    internal const string ModelInstructions = Opening + "and shared requirements. " + Rules;
+    internal const string ModelInstructions = Opening + "and requirements. " + Rules;
 
     /// <summary>
-    /// Tells a model of a PC that is connected to a host how a read picks between the models of the host and those of
-    /// this PC, and that a change stays on this PC, in the words the instructions of Index use for the same facts.
+    /// Tells a model of a PC that is connected to a host that a read reaches the host only when it asks for it, and
+    /// that a change stays on this PC.
     /// </summary>
     /// <remarks>
-    /// The instructions of all modules share one budget, so this states only the two rules; the argument and the
-    /// tool descriptions say the rest.
+    /// While a change is made on this PC only, a read that names no storage reads this PC too, so a model never changes
+    /// a thing of this PC with the ID and the version it read on the host. The instructions of all modules share one
+    /// budget, so this states only the rule; the argument and the tool descriptions say the rest.
     /// </remarks>
     internal const string ConnectedStorages =
-        " With a host, " + DesignerReadTools.CatalogName + " and " + DesignerReadTools.ReadName +
-        " read its models unless they pass storage local; " + DesignerRequestTools.ChangeName + " writes on this PC only.";
+        " With a host, " + DesignerReadTools.CatalogName + " and " + DesignerReadTools.ReadName + " read it only with storage connected; " +
+        DesignerRequestTools.ChangeName + " writes on this PC only.";
 
     private RequestRegistry<DesignerRequestOperations>? _requests;
 
     private bool Providers => _storage.Ports.HasFlag(DesignerStoragePorts.Providers);
+
+    private bool Shared => _storage.Kind == InstallationKind.Shared;
 
     // The registry follows the kind of the storage. It is built on first use, as the module is composed, and stops the
     // composition when a request type has no text.
@@ -140,11 +149,19 @@ public sealed class DesignerModule : IMcpModule
     /// resolves the same instance for its route of typed requests.
     /// </para>
     /// </remarks>
+    /// <exception cref="InvalidOperationException">The storage registers no <see cref="IDesignerRequestStore"/>.</exception>
     public void ConfigureServices(IServiceCollection services)
     {
-        string instructions = Providers ? Instructions : ModelInstructions;
+        string instructions = Providers && !Shared ? Instructions : ModelInstructions;
         services.AddServerInstructions(_storage.Kind == InstallationKind.Connected ? instructions + ConnectedStorages : instructions);
         _storage.ConfigureServices(services);
+        if (!services.Any(service => service.ServiceType == typeof(IDesignerRequestStore)))
+        {
+            // Without it designer_change would be listed and fail at its first call, so the composition stops here.
+            throw new InvalidOperationException($"The Designer storage registers no {nameof(IDesignerRequestStore)}, so " +
+                $"{DesignerRequestTools.ChangeName} cannot run a request. Register it in {nameof(IDesignerStorageProvider)}.ConfigureServices.");
+        }
+
         RequestRegistry<DesignerRequestOperations> requests = Requests;
         services.AddRequestLog();
         services.AddSingleton(provider => new RequestPipeline<DesignerRequestOperations>(requests, DesignerToolPolicy.Invocation,
@@ -197,6 +214,11 @@ public sealed class DesignerModule : IMcpModule
         AddTool<DesignerReadTools>(server, nameof(DesignerReadTools.Catalog), DesignerReadTools.DeclareCatalog);
         AddTool<DesignerReadTools>(server, nameof(DesignerReadTools.Read), DesignerReadTools.Declare);
         AddTool<DesignerRequestTools>(server, nameof(DesignerRequestTools.Change), tool => DesignerRequestTools.Declare(tool, requests));
+        if (Shared)
+        {
+            return;
+        }
+
         server
             .WithDescribedTools<DesignerDefinitionTools>(DesignerSchemaText.Descriptions)
             .WithDescribedTools<DesignerProcessTools>(DesignerSchemaText.Descriptions)

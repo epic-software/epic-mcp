@@ -29,7 +29,8 @@ public sealed class EditRequirementRequest() : DesignerRequestType<DesignerRequi
     protected override string AddressOf(DesignerRequirementTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        return DesignerAddress.OfRequirement(target.WorkspaceId, target.RequirementId);
+        // Designer keeps a requirement ID in upper case, so one requirement has one target whatever case a caller wrote.
+        return DesignerAddress.OfRequirement(target.WorkspaceId, LinkRequirementRequest.CanonicalId(target));
     }
 
     /// <inheritdoc/>

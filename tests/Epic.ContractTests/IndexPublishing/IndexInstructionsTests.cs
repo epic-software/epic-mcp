@@ -1,8 +1,8 @@
+using Epic.Infra.Hosted.Addressing;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Mcp.Hosting;
-using Epic.Modules.Index;
-using Epic.Modules.Index.Composition;
+using Epic.Modules.Designer;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -30,28 +30,53 @@ public sealed class IndexInstructionsTests
 
     /// <summary>
     /// The instructions of a connected installation name the three tools and say that publishing is the person's
-    /// decision. With those of every other module they stay within the budget of Epic, which is below what clients keep.
+    /// decision. Every module is composed with the settings of the host, as the program composes a connected
+    /// installation, so each adds what it says when connected. With those of every other module they stay within the
+    /// budget of Epic, which is below what clients keep.
     /// </summary>
     [Test]
+    [EpicRequirement("designer-connected-storage")]
     public async Task Instructions_EveryModuleConnected_NameTheToolsAndStayWithinTheBudget()
     {
         // Arrange
-        var services = new ServiceCollection();
-        IReadOnlyList<ModuleRegistration> release = ModuleCatalog.Registrations(NoDatabase.Path);
-        foreach (IMcpModule module in ModuleComposition.Create([.. release.Select(registration => registration.Id)], release))
-        {
-            IMcpModule composed = module.Id == IndexModule.ModuleId ? LocalIndexModule.Create(NoDatabase.Path, ConnectedIndex.Settings) : module;
-            composed.ConfigureServices(services);
-        }
-
-        // Act
-        await using ServiceProvider provider = services.BuildServiceProvider();
-        string instructions = provider.GetRequiredService<IOptions<McpServerOptions>>().Value.ServerInstructions!;
+        string instructions = await InstructionsAsync(ConnectedIndex.Settings);
 
         // Assert
         await Assert.That(instructions).Contains("index_fetch copies a host index to this PC");
         await Assert.That(instructions).Contains("Publishing is the person's decision: run index_publish_preview");
+        await Assert.That(instructions).Contains(DesignerModule.ConnectedStorages);
         await Assert.That(instructions).DoesNotContain("Nothing copies an index");
         await Assert.That(instructions.Length).IsLessThanOrEqualTo(Budget).And.IsLessThanOrEqualTo(KeptByClients);
     }
+
+    /// <summary>
+    /// The instructions of a standalone installation, every module composed as the program composes it, stay within
+    /// the budget of Epic.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-connected-storage")]
+    public async Task Instructions_EveryModuleStandalone_StayWithinTheBudget()
+    {
+        // Act
+        string instructions = await InstructionsAsync(null);
+
+        // Assert
+        await Assert.That(instructions.Length).IsLessThanOrEqualTo(Budget);
+    }
+
+    // Composes every module of the release, with every view enabled, as the program does for the settings of a host.
+    private static async Task<string> InstructionsAsync(HostSettings? hosted)
+    {
+        var services = new ServiceCollection();
+        IReadOnlyList<ModuleRegistration> release = ModuleCatalog.ForApp(s_views, null, NoDatabase.Path, hosted);
+        foreach (IMcpModule module in ModuleComposition.Create([.. release.Select(registration => registration.Id)], release))
+        {
+            module.ConfigureServices(services);
+        }
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        return provider.GetRequiredService<IOptions<McpServerOptions>>().Value.ServerInstructions!;
+    }
+
+    private static readonly string[] s_views = ["workspace", "index", "designer", "backlog", "reviews"];
 }

@@ -9,11 +9,12 @@ namespace Epic.Designer.Addresses;
 /// <c>epic://designer/{workspaceId}</c> is a workspace, <c>…/domains/{domainId}</c> a domain,
 /// <c>…/domains/{domainId}/concepts/{conceptId}</c> a concept, <c>…/concepts/{conceptId}/fields/{fieldId}</c> a field,
 /// <c>…/domains/{domainId}/relationships/{sourceId}/{role}</c> the relationship at a role of its source concept,
-/// <c>…/domains/{domainId}/scenarios/{scenarioId}</c> a scenario, <c>…/domains/{domainId}/flows/{flowId}</c> a flow and
+/// <c>…/domains/{domainId}/scenarios/{scenarioId}</c> a scenario, <c>…/domains/{domainId}/flows/{flowId}</c> a flow,
+/// <c>…/flows/{flowId}/steps/{stepId}</c> a step of that flow and
 /// <c>epic://designer/{workspaceId}/requirements/{requirementId}</c> a shared requirement of the workspace.
 /// </para>
 /// <para>
-/// Each address has one form. The workspace and a flow are GUIDs in the form <c>D</c> with lower-case digits. Every
+/// Each address has one form. The workspace, a flow and a step are GUIDs in the form <c>D</c> with lower-case digits. Every
 /// other ID is text, which <see cref="Uri.EscapeDataString(string)"/> writes, so an ID with a slash or a space keeps
 /// its place. Reading refuses every other spelling: another case, an empty part, an escape that is not the one this
 /// class writes, and an ID with white space at either end, which the domain would trim to another ID.
@@ -36,6 +37,7 @@ public static class DesignerAddress
     private const string Scenarios = "scenarios";
     private const string Flows = "flows";
     private const string Requirements = "requirements";
+    private const string Steps = "steps";
 
     /// <summary>
     /// Gets the address of a workspace.
@@ -103,6 +105,17 @@ public static class DesignerAddress
     /// <returns>The address.</returns>
     public static string OfFlow(Guid workspaceId, string domainId, Guid flowId) =>
         $"{OfDomain(workspaceId, domainId)}/{Flows}/{flowId:D}";
+
+    /// <summary>
+    /// Gets the address of a step of a process flow.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that owns the domain.</param>
+    /// <param name="domainId">ID of the domain that owns the flow.</param>
+    /// <param name="flowId">ID of the flow that owns the step.</param>
+    /// <param name="stepId">ID of the step.</param>
+    /// <returns>The address.</returns>
+    public static string OfStep(Guid workspaceId, string domainId, Guid flowId, Guid stepId) =>
+        $"{OfFlow(workspaceId, domainId, flowId)}/{Steps}/{stepId:D}";
 
     /// <summary>
     /// Gets the address of a shared requirement.
@@ -184,6 +197,17 @@ public static class DesignerAddress
         Segments(address) is [var workspace, Domains, var domain, Flows, var flow] && ReadGuid(workspace) is { } workspaceId
             && ReadKey(domain) is { } domainId && ReadGuid(flow) is { } flowId
             ? new(workspaceId, domainId, flowId)
+            : null;
+
+    /// <summary>
+    /// Reads the address of a step of a process flow.
+    /// </summary>
+    /// <param name="address">The address a caller gave.</param>
+    /// <returns>The step, or <see langword="null"/> when the address does not have exactly that form.</returns>
+    public static DesignerStepTarget? ReadStep(string? address) =>
+        Segments(address) is [var workspace, Domains, var domain, Flows, var flow, Steps, var step] && ReadGuid(workspace) is { } workspaceId
+            && ReadKey(domain) is { } domainId && ReadGuid(flow) is { } flowId && ReadGuid(step) is { } stepId
+            ? new(workspaceId, domainId, flowId, stepId)
             : null;
 
     /// <summary>

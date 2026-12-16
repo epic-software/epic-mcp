@@ -33,11 +33,12 @@ public sealed partial class DesignerToolSurfaceTests
     }
 
     /// <summary>
-    /// A host that several people share, without the provider ports, lists the tools that read by address and take
-    /// typed requests next to the tools of the models, and each of them declares its surface.
+    /// A host that several people share lists the tools that read by address and take typed requests, and each of
+    /// them declares its surface.
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
+    [EpicRequirement("designer-typed-requests")]
     public async Task ProblemsAsync_DesignerModuleOfASharedHost_ReportsNothing(CancellationToken cancellationToken)
     {
         // Arrange
@@ -54,18 +55,20 @@ public sealed partial class DesignerToolSurfaceTests
     /// The tools that read by address and take typed requests, which a host that several people share lists without
     /// the others, name no other Designer tool in their descriptions or schemas.
     /// </summary>
-    /// <param name="connected">True for a PC that is connected to a host.</param>
+    /// <param name="kind">The kind of installation.</param>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
     [EpicRequirement("designer-address-reads")]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task ListAsync_ToolsOfEveryInstallation_NameNoOtherDesignerTool(bool connected, CancellationToken cancellationToken)
+    [Arguments(Epic.Requests.InstallationKind.Standalone)]
+    [Arguments(Epic.Requests.InstallationKind.Connected)]
+    [Arguments(Epic.Requests.InstallationKind.Shared)]
+    public async Task ListAsync_ToolsOfEveryInstallation_NameNoOtherDesignerTool(Epic.Requests.InstallationKind kind, CancellationToken cancellationToken)
     {
         // Arrange
         string[] everywhere = ["designer_catalog", "designer_read", "designer_change"];
-        DesignerModule module = LocalDesignerModule.Create(Epic.Testing.NoDatabase.Path, connected ? Epic.Testing.ConnectedIndex.Settings : null);
-        string[] others = [.. module.Features.Where(feature => feature.Kind == "tool" && !everywhere.Contains(feature.Name)).Select(feature => feature.Name)];
+        DesignerModule module = Module(kind);
+        // The tools of a PC are the others that a model could be sent to; a shared host lists none of them.
+        string[] others = [.. s_modelTools.Concat(s_providerTools).Where(tool => !everywhere.Contains(tool))];
 
         // Act
         IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
@@ -115,9 +118,32 @@ public sealed partial class DesignerToolSurfaceTests
         JsonElement storage = tools.Single(listed => listed.Name == tool).InputSchema.GetProperty("properties").GetProperty("storage");
         await Assert.That((storage.GetProperty("description").GetString(), storage.ToString().Contains("\"connected\"", StringComparison.Ordinal),
                 storage.ToString().Contains("\"local\"", StringComparison.Ordinal)))
-            .IsEqualTo(("Where the models are kept: connected for the host this installation is connected to, local for the database on this PC. " +
-                "The two hold separate models. Omit it or pass null for the installation's own storage: connected when a host is configured, local otherwise.",
+            .IsEqualTo(("Where the models are kept: local for the database on this PC, connected for the host this installation is connected to. " +
+                "The two hold separate models with addresses of the same form. Omit it to read this PC, which designer_change changes. " +
+                "Pass connected only to read the host's models, which designer_change does not change.",
                 true, true));
+    }
+
+    /// <summary>
+    /// On a connected PC the target of designer_change says that it is an address read from this PC, because a read
+    /// of the host gives addresses of the same form that the tool does not change.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
+    [Test]
+    [EpicRequirement("designer-connected-storage")]
+    public async Task ListAsync_DesignerChangeOfAConnectedPc_TakesATargetReadFromThisPc(CancellationToken cancellationToken)
+    {
+        // Arrange
+        DesignerModule module = Module(Epic.Requests.InstallationKind.Connected);
+
+        // Act
+        IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That(tools.Single(tool => tool.Name == "designer_change").InputSchema.GetProperty("properties").GetProperty("target")
+                .GetProperty("description").GetString())
+            .IsEqualTo("An address read from this PC, from designer_catalog, designer_read or an earlier receipt. A read with storage connected " +
+                "shows the host's models, which this tool does not change.");
     }
 
     /// <summary>
@@ -165,36 +191,84 @@ public sealed partial class DesignerToolSurfaceTests
 
         // Assert
         string instructions = session.Client.ServerInstructions!;
-        await Assert.That((instructions.EndsWith(" With a host, designer_catalog and designer_read read its models unless they pass storage " +
-                "local; designer_change writes on this PC only.", StringComparison.Ordinal),
+        await Assert.That((instructions.EndsWith(" With a host, designer_catalog and designer_read read it only with storage connected; " +
+                "designer_change writes on this PC only.", StringComparison.Ordinal),
                 instructions.Contains("host", StringComparison.Ordinal)))
             .IsEqualTo((connected, connected));
     }
 
     /// <summary>
-    /// The module lists the tools that read by address and take typed requests on both port settings, next to the
-    /// tools they replace in a later release.
+    /// A PC lists the tools that read by address and take typed requests next to the tools they replace in a later
+    /// release, standalone and connected alike.
     /// </summary>
-    /// <param name="providers">True for an installation with the provider ports.</param>
+    /// <param name="kind">The kind of installation on a PC.</param>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task ListAsync_DesignerModule_ListsTheToolsOfItsPorts(bool providers, CancellationToken cancellationToken)
+    [EpicRequirement("designer-address-reads")]
+    [Arguments(Epic.Requests.InstallationKind.Standalone)]
+    [Arguments(Epic.Requests.InstallationKind.Connected)]
+    public async Task ListAsync_DesignerModuleOnAPc_ListsTheToolsOfItsPorts(Epic.Requests.InstallationKind kind, CancellationToken cancellationToken)
     {
         // Arrange
-        DesignerModule module = providers
-            ? LocalDesignerModule.Create(Epic.Testing.NoDatabase.Path)
-            : new(new DesignerRequests.DesignerKindStorage(Epic.Testing.NoDatabase.Path, Epic.Requests.InstallationKind.Shared));
-        string[] expected = providers ? [.. s_modelTools, .. s_providerTools] : s_modelTools;
+        DesignerModule module = Module(kind);
 
         // Act
         IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
 
         // Assert
         await Assert.That(tools.Select(tool => tool.Name).Order(StringComparer.Ordinal))
-            .IsEquivalentTo(expected.Order(StringComparer.Ordinal), CollectionOrdering.Matching);
+            .IsEquivalentTo(s_modelTools.Concat(s_providerTools).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
     }
+
+    /// <summary>
+    /// A host that several people share lists the three tools that read by address and take typed requests, and no
+    /// older tool and no prompt.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task ListAsync_DesignerModuleOfASharedHost_ListsOnlyTheThreeTools(CancellationToken cancellationToken)
+    {
+        // Arrange
+        DesignerModule module = Module(Epic.Requests.InstallationKind.Shared);
+
+        // Act
+        IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That(tools.Select(tool => tool.Name).Order(StringComparer.Ordinal))
+            .IsEquivalentTo(["designer_catalog", "designer_change", "designer_read"], CollectionOrdering.Matching);
+        await Assert.That(module.Features.Select(feature => $"{feature.Kind} {feature.Name}").Order(StringComparer.Ordinal))
+            .IsEquivalentTo(["tool designer_catalog", "tool designer_change", "tool designer_read"], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// The server instructions of a host that several people share name no Designer tool but the three it lists.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the session when the test run stops.</param>
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task Instructions_DesignerModuleOfASharedHost_NameOnlyTheToolsItLists(CancellationToken cancellationToken)
+    {
+        // Arrange
+        DesignerModule module = Module(Epic.Requests.InstallationKind.Shared);
+
+        // Act
+        await using InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module, module.ConfigureServices, cancellationToken);
+
+        // Assert
+        await Assert.That(ToolName().Matches(session.Client.ServerInstructions!).Select(match => match.Value).Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal))
+            .IsEquivalentTo(["designer_catalog", "designer_change", "designer_read"], CollectionOrdering.Matching);
+    }
+
+    private static DesignerModule Module(Epic.Requests.InstallationKind kind) => kind switch
+    {
+        Epic.Requests.InstallationKind.Shared =>
+            new(new DesignerRequests.DesignerKindStorage(Epic.Testing.NoDatabase.Path, Epic.Requests.InstallationKind.Shared)),
+        Epic.Requests.InstallationKind.Connected => LocalDesignerModule.Create(Epic.Testing.NoDatabase.Path, Epic.Testing.ConnectedIndex.Settings),
+        _ => LocalDesignerModule.Create(Epic.Testing.NoDatabase.Path)
+    };
 
     private static readonly string[] s_modelTools =
     [

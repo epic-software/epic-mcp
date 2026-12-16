@@ -55,11 +55,14 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
 
                 if (request.NewProcessFlowId is { } newFlowId)
                 {
-                    (scenario, ProcessFlow root) = scenario.StartFlow(newFlowId);
-                    if (await writer.FindFlowAsync(request.WorkspaceId, request.DomainId, newFlowId, cancellationToken).ConfigureAwait(false) is not null)
+                    if (scenario.ProcessFlowId.HasValue
+                        || await writer.FindFlowAsync(request.WorkspaceId, request.DomainId, newFlowId, cancellationToken).ConfigureAwait(false) is not null)
                     {
-                        throw new DesignerConflictException("The scenario or the supplied process flow already exists with a flow assignment.");
+                        throw new DesignerConflictException("The scenario or the supplied process flow already exists with a flow assignment.",
+                            DesignerConflictReason.FlowAssigned);
                     }
+
+                    (scenario, ProcessFlow root) = scenario.StartFlow(newFlowId);
 
                     await writer.SaveAsync(root, cancellationToken).ConfigureAwait(false);
                 }
@@ -156,6 +159,7 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
         Guid workspace = request.WorkspaceId;
         string domain = request.DomainId;
         DateTimeOffset now = clock.GetUtcNow();
+        await RequireEditableStepsAsync(writer, request, cancellationToken).ConfigureAwait(false);
         var edit = new ProcessFlowEdit(workspace, domain, request.Id, request.Name, request.ParentFlowId, request.Position,
             request.ExpectedVersion, request.ExpectedParentVersion, request.ExpectedPreviousParentVersion,
             [.. (request.Steps ?? []).Select(input => input is null ? null
@@ -181,6 +185,46 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
         }
 
         return MapStructure(revision.Flow, revision.Contents.Steps, revision.Contents.Children);
+    }
+
+    // Names why a step edit cannot apply before the domain refuses it, so a caller can tell a retired step, a step of
+    // another flow and a step that is not there apart from an edit that read an old version.
+    // The steps of the flow itself are read scoped to the flow; only a step that is not one of them is looked up by its ID.
+    private static async Task RequireEditableStepsAsync(IDesignerProcessWriter writer, SaveProcessFlow request, CancellationToken cancellationToken)
+    {
+        ProcessStepInput[] inputs = [.. (request.Steps ?? []).OfType<ProcessStepInput>()];
+        if (inputs.Length == 0)
+        {
+            return;
+        }
+
+        Dictionary<Guid, ProcessStep> own = (await writer.StepsAsync(request.WorkspaceId, request.DomainId, [request.Id], includeRetired: true,
+            cancellationToken).ConfigureAwait(false)).ToDictionary(step => step.Id);
+        foreach (ProcessStepInput input in inputs)
+        {
+            ProcessStep? retained = own.TryGetValue(input.Id, out ProcessStep? step)
+                ? step
+                : await writer.FindStepAsync(request.WorkspaceId, input.Id, cancellationToken).ConfigureAwait(false);
+            if (retained is null)
+            {
+                if (input.Retire)
+                {
+                    throw new DesignerNotFoundException("The process step is unavailable.");
+                }
+
+                continue;
+            }
+
+            if (retained.ProcessFlowId != request.Id || retained.DomainId != request.DomainId)
+            {
+                throw new DesignerConflictException("A step cannot change its owning flow.", DesignerConflictReason.StepInOtherFlow);
+            }
+
+            if (retained.RetiredAtUtc is not null)
+            {
+                throw new DesignerConflictException("Only an active step can be edited or retired.", DesignerConflictReason.StepRetired);
+            }
+        }
     }
 
     // Only the edited flow includes its retired steps, whose identities cannot be reused.

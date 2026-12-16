@@ -37,7 +37,7 @@ public sealed class DesignerScenarioCreation(IDesignerStore<IDesignerScenarioCre
             {
                 return retained.Fingerprint == fingerprint
                     ? retained.Receipt
-                    : throw new DesignerConflictException("This creation key already belongs to a different request.");
+                    : throw new DesignerConflictException("This creation key already belongs to a different request.", DesignerConflictReason.KeyReused);
             }
 
             PreparedCreation prepared = await PrepareAsync(writer, plan, cancellationToken).ConfigureAwait(false);
@@ -58,7 +58,8 @@ public sealed class DesignerScenarioCreation(IDesignerStore<IDesignerScenarioCre
         string id = DesignerRules.Text(plan.Id, "Scenario ID");
         if (await reader.ScenarioAsync(plan.WorkspaceId, plan.DomainId, id, cancellationToken).ConfigureAwait(false) is not null)
         {
-            throw new DesignerConflictException($"Scenario '{id}' already exists. Read the scenario catalogue before editing it.");
+            throw new DesignerConflictException($"Scenario '{id}' already exists. Read the scenario catalogue before editing it.",
+                DesignerConflictReason.AlreadyExists);
         }
 
         (Domain.ScenarioNarrative narrative, Domain.ScenarioPlacement? placement) = DesignerProcesses.AdmitNarrative(plan.Narrative);

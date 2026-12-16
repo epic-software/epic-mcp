@@ -19,18 +19,24 @@ namespace Epic.Modules.Designer.Api;
 
 /// <summary>
 /// Offers the Designer models of a shared installation over HTTP: a typed read per read operation of the services and
-/// one route that takes typed requests. The hosting platform supplies the services, the pipeline of typed requests, the
-/// authorization and the signed-in subject. The local MCP process does not map these routes.
+/// one route that takes typed requests. The Designer module registers the four Designer services and the pipeline of
+/// typed requests, once for the whole installation; the hosting platform supplies the workspace catalogue those
+/// services read, the authorization policies and the signed-in subject. The local MCP process does not map these routes.
 /// </summary>
 /// <remarks>
 /// <para>
-/// A read answers the record of its service operation as JSON. A workspace or a thing that does not exist and one that
-/// the caller may not see are both answered with 404 and no body.
+/// A read answers the record of its service operation as JSON. A workspace that the installation's catalogue does not
+/// serve and a thing that does not exist are both answered with 404 and no body. The services are not told who asks,
+/// so every caller with <see cref="ReadPolicy"/> reads every workspace that the catalogue serves.
 /// </para>
 /// <para>
-/// A write is a typed request. It runs through the pipeline with the signed-in subject as its asker and the door the
-/// PC took it through, and the answer is the receipt as the pipeline wrote it: a refusal is a normal answer with
-/// status 200, not an HTTP error.
+/// A refusal of a read or a dry run as invalid (400) or as a conflict (409) carries the reason the service gave, as
+/// <c>{"message":"..."}</c>.
+/// </para>
+/// <para>
+/// A write is a typed request. It runs through the pipeline as a request of <see cref="RequestDoor.Http"/>, with the
+/// signed-in subject as its asker; the body names neither. The answer is the receipt as the pipeline wrote it: a
+/// refusal is a normal answer with status 200, not an HTTP error.
 /// </para>
 /// </remarks>
 public static class DesignerEndpoints
@@ -133,18 +139,25 @@ public static class DesignerEndpoints
             : await AnswerAsync(context, () => creation.PreviewAsync(plan, token), onStorageFailure).ConfigureAwait(false);
     }
 
-    // The door and the asker come from the route and the sign-in, never from the request itself.
+    // The door and the asker come from the route and the sign-in, never from the request itself. A shared host records
+    // who asked, so a sign-in without a subject changes nothing.
     private static async Task<IResult> RunAsync(HttpContext context, RequestPipeline<DesignerRequestOperations> pipeline,
         DesignerRequestOperations operations, ICapabilityAuthorization authorization, DesignerApiSubject subject,
         Action<HttpContext, Exception>? onStorageFailure, CancellationToken token)
     {
+        string asker = subject.Of(context.RequestServices);
+        if (string.IsNullOrWhiteSpace(asker))
+        {
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
         DesignerRequestBody? body = await ReadBodyAsync<DesignerRequestBody>(context, token).ConfigureAwait(false);
-        if (body is null || !body.TryReadDoor(out RequestDoor door))
+        if (body is null)
         {
             return Results.BadRequest();
         }
 
-        var origin = new RequestOrigin(door, subject.Of(context.RequestServices));
+        var origin = new RequestOrigin(RequestDoor.Http, asker);
         RequestReceipt receipt = await pipeline.RunAsync(body.Envelope(), origin, authorization, operations, token).ConfigureAwait(false);
         if (receipt.Cause is { } cause && receipt.Code is RequestCode.StorageUnavailable or RequestCode.OutcomeUnknown)
         {
@@ -169,6 +182,11 @@ public static class DesignerEndpoints
         {
             return null;
         }
+        catch (InvalidOperationException)
+        {
+            // A charset that no encoding has, such as charset=bogus, is a body that cannot be read.
+            return null;
+        }
     }
 
     private static async Task<IResult> AnswerAsync<T>(HttpContext context, Func<Task<T>> read, Action<HttpContext, Exception>? onStorageFailure)
@@ -187,13 +205,13 @@ public static class DesignerEndpoints
             // A thing that does not exist and one the caller may not see get the same answer.
             return Results.NotFound();
         }
-        catch (DesignerValidationException)
+        catch (DesignerValidationException error)
         {
-            return Results.BadRequest();
+            return Results.Json(new DesignerApiRefusal(error.Message), s_answers, statusCode: StatusCodes.Status400BadRequest);
         }
-        catch (DesignerConflictException)
+        catch (DesignerConflictException error)
         {
-            return Results.Conflict();
+            return Results.Json(new DesignerApiRefusal(error.Message), s_answers, statusCode: StatusCodes.Status409Conflict);
         }
     }
 }

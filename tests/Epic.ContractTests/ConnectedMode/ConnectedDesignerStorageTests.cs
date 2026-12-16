@@ -69,15 +69,14 @@ public sealed class ConnectedDesignerStorageTests
     }
 
     /// <summary>
-    /// A read that names no storage reads the installation's own: the host on a connected PC, the database on a PC on
-    /// its own.
+    /// A read that names no storage reads the database of the PC, connected or not, because designer_change writes
+    /// there only.
     /// </summary>
     [Test]
     [EpicRequirement(Requirement)]
-    [Arguments(true, HostDomain, "connected")]
-    [Arguments(false, PcDomain, "local")]
-    public async Task Catalog_NoStorage_ReadsTheStorageOfTheInstallation(bool connected, string expected, string storage,
-        CancellationToken cancellationToken)
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Catalog_NoStorage_ReadsThisPc(bool connected, CancellationToken cancellationToken)
     {
         // Arrange
         await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
@@ -87,7 +86,106 @@ public sealed class ConnectedDesignerStorageTests
         JsonObject catalog = ConnectedDesignerPc.Content(await pc.CallAsync("designer_catalog", new { workspaceId = s_workspace }, cancellationToken));
 
         // Assert
-        await Assert.That((Names(catalog, "domains"), catalog["storage"]!.GetValue<string>())).IsEqualTo((expected, storage));
+        await Assert.That((Names(catalog, "domains"), catalog["storage"]!.GetValue<string>())).IsEqualTo((PcDomain, "local"));
+    }
+
+    /// <summary>
+    /// The host and the PC hold a requirement with the same ID and wording, so the same address and version. A model
+    /// reads it without naming a storage and edits what it read: the edit changes the requirement it read, the one of
+    /// the PC, and the host keeps its wording, which a read with storage connected shows and names.
+    /// </summary>
+    [Test]
+    [EpicRequirement(Requirement)]
+    public async Task EditRequirement_AfterAReadWithoutStorage_ChangesTheRequirementThatWasRead(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
+        _ = await ConnectedDesignerModel.ArrangeAsync(host, cancellationToken);
+        await using ConnectedDesignerPc pc = await ConnectedDesignerPc.StartAsync(host.Transport, cancellationToken);
+        string domainId = (await pc.Definitions.SaveDomainAsync(s_workspace, null,
+            new(PcDomain, "Bills customers.", null, null, null, "Draft"), cancellationToken)).Id;
+        var step = new Guid("75000000-0000-0000-0000-000000000002");
+        string requirement = DesignerAddress.OfRequirement(s_workspace, "REQ-PRICE");
+        _ = Applied(await pc.CallAsync("designer_change", new
+        {
+            type = SaveFlowRequest.TypeName,
+            version = 1,
+            requestId = new Guid("75000000-0000-0000-0000-000000000003"),
+            target = DesignerAddress.OfFlow(s_workspace, domainId, new Guid("75000000-0000-0000-0000-000000000001")),
+            input = new { name = "Invoice", steps = new[] { new { id = step, label = "Price", description = "Retain the price", position = 0 } } }
+        }, cancellationToken));
+        _ = Applied(await pc.CallAsync("designer_change", new
+        {
+            type = LinkRequirementRequest.TypeName,
+            version = 1,
+            requestId = new Guid("75000000-0000-0000-0000-000000000004"),
+            target = requirement,
+            input = new { stepId = step, description = "Retain the quoted price." }
+        }, cancellationToken));
+        JsonObject read = ConnectedDesignerPc.Content(await pc.CallAsync("designer_read", new { address = requirement }, cancellationToken));
+
+        // Act
+        CallToolResult edit = await pc.CallAsync("designer_change", new
+        {
+            type = EditRequirementRequest.TypeName,
+            version = 1,
+            requestId = new Guid("75000000-0000-0000-0000-000000000005"),
+            target = read["requirement"]!["address"]!.GetValue<string>(),
+            preconditions = new { expectedVersion = read["requirement"]!["descriptionVersion"]!.GetValue<string>() },
+            input = new { description = "Retain the quoted price for a week." }
+        }, cancellationToken);
+
+        // Assert
+        JsonObject pcRead = ConnectedDesignerPc.Content(await pc.CallAsync("designer_read", new { address = requirement }, cancellationToken));
+        JsonObject hostRead = ConnectedDesignerPc.Content(await pc.CallAsync("designer_read", new { address = requirement, storage = "connected" },
+            cancellationToken));
+        await Assert.That((read["storage"]!.GetValue<string>(), edit.IsError is true,
+                pcRead["requirement"]!["description"]!.GetValue<string>(), pcRead["storage"]!.GetValue<string>(),
+                hostRead["requirement"]!["description"]!.GetValue<string>(), hostRead["storage"]!.GetValue<string>()))
+            .IsEqualTo(("local", false, "Retain the quoted price for a week.", "local", "Retain the quoted price.", "connected"));
+    }
+
+    /// <summary>
+    /// A contract of designer_change is one of this installation, so its read names the local storage, also when the
+    /// call names the connected storage.
+    /// </summary>
+    [Test]
+    [EpicRequirement(Requirement)]
+    [Arguments(null)]
+    [Arguments("connected")]
+    public async Task Read_ContractOnAConnectedPc_NamesTheLocalStorage(string? storage, CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken);
+        await using ConnectedDesignerPc pc = await ConnectedDesignerPc.StartAsync(host.Transport, cancellationToken);
+
+        // Act
+        JsonObject contracts = ConnectedDesignerPc.Content(await pc.CallAsync("designer_read", new { address = "epic://contracts/designer", storage },
+            cancellationToken));
+
+        // Assert
+        await Assert.That(contracts["storage"]!.GetValue<string>()).IsEqualTo("local");
+    }
+
+    /// <summary>
+    /// A host that refuses access to its Designer fails a read of the connected storage as unavailable storage, with
+    /// its own words, and gives no data of the PC.
+    /// </summary>
+    [Test]
+    [EpicRequirement(Requirement)]
+    public async Task Catalog_HostRefusesAccess_FailsAsUnavailableWithoutLocalData(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var transport = new HostTransport(new ScriptedHost().Answer(403).Answer(403), TimeSpan.FromSeconds(10));
+        await using ConnectedDesignerPc pc = await ConnectedDesignerPc.StartAsync(transport, cancellationToken);
+        _ = await pc.Definitions.SaveDomainAsync(s_workspace, null, new(PcDomain, "Bills customers.", null, null, null, "Draft"), cancellationToken);
+
+        // Act
+        CallToolResult result = await pc.CallAsync("designer_catalog", new { workspaceId = s_workspace, storage = "connected" }, cancellationToken);
+
+        // Assert
+        await Assert.That((result.IsError, ConnectedIndexServer.FailureOf(result).Kind, ConnectedIndexServer.MessageOf(result), result.StructuredContent is null))
+            .IsEqualTo(((bool?)true, (string?)"Unavailable", "MOD101: Access to the connected Designer was refused.", true));
     }
 
     /// <summary>
@@ -148,7 +246,7 @@ public sealed class ConnectedDesignerStorageTests
         _ = await pc.Definitions.SaveDomainAsync(s_workspace, null, new(PcDomain, "Bills customers.", null, null, null, "Draft"), cancellationToken);
 
         // Act
-        CallToolResult result = await pc.CallAsync("designer_catalog", new { workspaceId = s_workspace }, cancellationToken);
+        CallToolResult result = await pc.CallAsync("designer_catalog", new { workspaceId = s_workspace, storage = "connected" }, cancellationToken);
 
         // Assert
         await Assert.That((result.IsError, ConnectedIndexServer.FailureOf(result).Kind, result.StructuredContent is null,
@@ -220,7 +318,7 @@ public sealed class ConnectedDesignerStorageTests
         {
             Content = new StringContent($$"""
                 {"type":"{{SaveDomainRequest.TypeName}}","version":1,"requestId":"{{requestId:D}}","target":"{{target}}",
-                 "input":{"name":"Billing","purpose":"Bills customers.","reviewStatus":"Draft"},"door":"http"}
+                 "input":{"name":"Billing","purpose":"Bills customers.","reviewStatus":"Draft"} }
                 """, Encoding.UTF8, new MediaTypeHeaderValue("application/json"))
         };
         JsonObject first = JsonNode.Parse((await host.SendAsync(request, cancellationToken)).Body)!.AsObject();
@@ -257,6 +355,15 @@ public sealed class ConnectedDesignerStorageTests
             await pc.DisposeAsync();
             throw;
         }
+    }
+
+    // Reads the receipt of a change that the arrangement needs, and stops the test when the change did not apply.
+    private static JsonObject Applied(CallToolResult result)
+    {
+        JsonObject receipt = JsonNode.Parse(((TextContentBlock)result.Content.Single()).Text)!.AsObject();
+        return receipt["outcome"]?.GetValue<string>() == "applied"
+            ? receipt
+            : throw new InvalidOperationException("The change did not apply: " + receipt.ToJsonString());
     }
 
     private static string Names(JsonObject result, string list, string member = "name") =>

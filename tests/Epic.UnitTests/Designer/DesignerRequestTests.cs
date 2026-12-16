@@ -22,6 +22,7 @@ public sealed class DesignerRequestTests
     private static readonly Guid s_parent = new("6c1f0a2b-3d4e-4f5a-9b6c-7d8e9f0a1b2c");
     private static readonly Guid s_child = new("7d2a1b3c-4e5f-4a6b-8c7d-8e9f0a1b2c3d");
     private static readonly Guid s_step = new("8e3b2c4d-5f6a-4b7c-9d8e-9f0a1b2c3d4e");
+    private static readonly Guid s_other = new("9f4c3d5e-6a7b-4c8d-ae9f-0a1b2c3d4e5f");
     private static readonly string s_domain = DesignerAddress.OfDomain(WorkspaceId, DomainId);
     private static readonly string s_concept = DesignerAddress.OfConcept(WorkspaceId, DomainId, ConceptId);
     private static readonly string s_field = DesignerAddress.OfField(WorkspaceId, DomainId, ConceptId, FieldId);
@@ -82,6 +83,7 @@ public sealed class DesignerRequestTests
     {
         // Arrange
         _harness.Services.Answer = new ConceptDetail("CON-7", DomainId, "Order line", "One product.", "Entity", "", "Draft", 0);
+        _harness.Services.Domains.Enqueue(Model(6, new RelationshipDetail(DomainId, ConceptId, "lines", "CON-7", "Contains", 0)));
 
         // Act
         RequestReceipt receipt = await _harness.RunAsync(CreateMemberRequest.TypeName, s_concept,
@@ -93,7 +95,7 @@ public sealed class DesignerRequestTests
         await Assert.That(receipt.Effects).IsEquivalentTo(
         [
             new RequestEffect("created", DesignerAddress.OfConcept(WorkspaceId, DomainId, "CON-7"), null, "0"),
-            new RequestEffect("created", DesignerAddress.OfRelationship(WorkspaceId, DomainId, ConceptId, "lines"))
+            new RequestEffect("created", DesignerAddress.OfRelationship(WorkspaceId, DomainId, ConceptId, "lines"), null, "0")
         ], CollectionOrdering.Matching);
         await Assert.That(receipt.Difference).IsEqualTo("Concept Order line created and contained at the role lines.");
     }
@@ -148,15 +150,20 @@ public sealed class DesignerRequestTests
 
     [Test]
     [EpicRequirement("designer-typed-requests")]
-    public async Task RemoveRelationship_Reason_RemovesItAndKeepsTheReason()
+    public async Task RemoveRelationship_Reason_RemovesItAndNamesTheNewVersionOfTheDomain()
     {
+        // Arrange
+        _harness.Services.Domains.Enqueue(Model(4));
+        _harness.Services.Domains.Enqueue(Model(5));
+
         // Act
         RequestReceipt receipt = await _harness.RunAsync(RemoveRelationshipRequest.TypeName, s_relationship,
             new RemoveRelationshipInput("Orders refer to customers now."), "3");
 
         // Assert
         await Assert.That(_harness.Services.Calls).IsEquivalentTo([Call("RemoveRelationshipAsync", WorkspaceId, DomainId, ConceptId, "customer", 3L)]);
-        await Assert.That(receipt.Effects).IsEquivalentTo([new RequestEffect("removed", s_relationship, "3")]);
+        await Assert.That(receipt.Effects).IsEquivalentTo(
+            [new RequestEffect("removed", s_relationship, "3"), new RequestEffect("revised", s_domain, "4", "5")], CollectionOrdering.Matching);
         await Assert.That(receipt.Difference).IsEqualTo("Relationship at the role customer removed. Reason: Orders refer to customers now.");
     }
 
@@ -168,7 +175,11 @@ public sealed class DesignerRequestTests
         _harness.Services.Answer = new ScenarioCreationReceipt(new ScenarioDetail(WorkspaceId, DomainId, ScenarioId, "Accept an order", s_narrative, s_flow, 0),
             [new ScenarioCreationIdentity("root", s_flow), new ScenarioCreationIdentity("pay", s_child)],
             [new ScenarioCreationIdentity("check", s_step), new ScenarioCreationIdentity("charge", s_parent)], []);
-        CreateScenarioInput input = Creation(dryRun: false);
+        _harness.Services.Flows[s_flow] = new ProcessFlowResult(new ProcessFlowDetail(s_flow, "Accept an order", null, null, 1),
+            [Step(s_step, s_flow, "Check stock")], [1]);
+        _harness.Services.Flows[s_child] = new ProcessFlowResult(new ProcessFlowDetail(s_child, "Take payment", s_flow, 1, 0),
+            [Step(s_parent, s_child, "Charge")], []);
+        CreateScenarioInput input = Creation(dryRun: null);
 
         // Act
         RequestReceipt receipt = await _harness.RunAsync(CreateScenarioRequest.TypeName, s_domain, input);
@@ -178,15 +189,17 @@ public sealed class DesignerRequestTests
         await Assert.That(receipt.Effects).IsEquivalentTo(
         [
             new RequestEffect("created", s_scenario, null, "0"),
-            new RequestEffect("created", s_flowAddress),
-            new RequestEffect("created", DesignerAddress.OfFlow(WorkspaceId, DomainId, s_child))
+            new RequestEffect("created", s_flowAddress, null, "1") { Name = "root" },
+            new RequestEffect("created", DesignerAddress.OfFlow(WorkspaceId, DomainId, s_child), null, "0") { Name = "pay" },
+            new RequestEffect("created", DesignerAddress.OfStep(WorkspaceId, DomainId, s_flow, s_step)) { Name = "check" },
+            new RequestEffect("created", DesignerAddress.OfStep(WorkspaceId, DomainId, s_child, s_parent)) { Name = "charge" }
         ], CollectionOrdering.Matching);
         await Assert.That(receipt.Difference).IsEqualTo("Scenario Accept an order created with 2 flows, 2 steps and 0 requirement links.");
     }
 
     [Test]
     [EpicRequirement("designer-typed-requests")]
-    public async Task CreateScenario_DryRun_PreviewsAndRecordsNothing()
+    public async Task CreateScenario_DryRun_LooksTheRequestUpAndStoresNothing()
     {
         // Arrange
         _harness.Services.Answer = new ScenarioCreationPreview(ScenarioId, "Accept an order", s_narrative,
@@ -197,9 +210,39 @@ public sealed class DesignerRequestTests
 
         // Assert
         await Assert.That(_harness.Services.Calls).IsEquivalentTo([Call("PreviewAsync", Plan())]);
-        await Assert.That(_harness.Store.Runs).IsEmpty();
+        await Assert.That(_harness.Store.Runs).IsEquivalentTo([(RequestId, WorkspaceId)]);
+        await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Applied);
         await Assert.That(receipt.Effects).IsEmpty();
-        await Assert.That(receipt.Difference).IsEqualTo("Nothing was stored. Scenario Accept an order would be created with 1 flow, 1 step and 0 requirement links.");
+        await Assert.That(receipt.Difference)
+            .IsEqualTo("Dry run: nothing was stored. Scenario Accept an order would be created with 1 flow, 1 step and 0 requirement links.");
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task CreateScenario_DryRunWithAReusedRequestId_IsRefusedWithoutAPreview()
+    {
+        // Arrange
+        _harness.Store.Reused = true;
+
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(CreateScenarioRequest.TypeName, s_domain, Creation(dryRun: true));
+
+        // Assert
+        await Assert.That(receipt.Code).IsEqualTo(RequestCode.RequestIdReused);
+        await Assert.That(_harness.Services.Calls).IsEmpty();
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task CreateScenario_DryRunFalse_IsRefusedBeforeTheStore()
+    {
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(CreateScenarioRequest.TypeName, s_domain, Creation(dryRun: false));
+
+        // Assert
+        await Assert.That(receipt.Code).IsEqualTo(RequestCode.InvalidInput);
+        await Assert.That(receipt.Field).IsEqualTo("input.dryRun");
+        await Assert.That(_harness.Store.Runs).IsEmpty();
     }
 
     [Test]
@@ -208,6 +251,7 @@ public sealed class DesignerRequestTests
     {
         // Arrange
         _harness.Services.Answer = new ScenarioDetail(WorkspaceId, DomainId, ScenarioId, "Accept an order", s_narrative, s_flow, 0);
+        _harness.Services.Flows[s_flow] = new ProcessFlowResult(new ProcessFlowDetail(s_flow, "Accept an order", null, null, 0), [], []);
 
         // Act
         RequestReceipt receipt = await _harness.RunAsync(SaveScenarioRequest.TypeName, s_scenario,
@@ -217,7 +261,7 @@ public sealed class DesignerRequestTests
         await Assert.That(_harness.Services.Calls).IsEquivalentTo(
             [Call("SaveScenarioAsync", new SaveScenario(WorkspaceId, DomainId, ScenarioId, "Accept an order", s_narrative, null, s_flow))]);
         await Assert.That(receipt.Effects).IsEquivalentTo(
-            [new RequestEffect("created", s_scenario, null, "0"), new RequestEffect("created", s_flowAddress)], CollectionOrdering.Matching);
+            [new RequestEffect("created", s_scenario, null, "0"), new RequestEffect("created", s_flowAddress, null, "0")], CollectionOrdering.Matching);
         await Assert.That(receipt.Difference).IsEqualTo("Scenario Accept an order saved with a new root flow.");
     }
 
@@ -262,10 +306,24 @@ public sealed class DesignerRequestTests
 
     [Test]
     [EpicRequirement("designer-typed-requests")]
-    public async Task SaveFlow_ExpectedVersion_EditsTheFlowWithItsStepsAndChildren()
+    public async Task SaveFlow_ExpectedVersion_EditsTheFlowAndNamesEveryFlowWhoseVersionChanged()
     {
         // Arrange
         _harness.Services.Answer = new ProcessFlowResult(new ProcessFlowDetail(s_flow, "Check out", s_parent, 2, 8), [], []);
+        _harness.Services.FlowLists.Enqueue(
+        [
+            new ProcessFlowDetail(s_flow, "Check out", s_parent, 2, 7),
+            new ProcessFlowDetail(s_parent, "Order", null, null, 3),
+            new ProcessFlowDetail(s_child, "Pay", s_flow, 0, 5),
+            new ProcessFlowDetail(s_other, "Ship", null, null, 2)
+        ]);
+        _harness.Services.FlowLists.Enqueue(
+        [
+            new ProcessFlowDetail(s_flow, "Check out", s_parent, 2, 8),
+            new ProcessFlowDetail(s_parent, "Order", null, null, 4),
+            new ProcessFlowDetail(s_child, "Pay", s_flow, 1, 6),
+            new ProcessFlowDetail(s_other, "Ship", null, null, 2)
+        ]);
         var input = new SaveFlowInput("Check out", s_parent.ToString("D"), 2, 3, 9,
             [new FlowStepInput(s_step.ToString("D"), "Check stock", "Stock is checked.", 0, true)],
             [new FlowChildPositionInput(s_child.ToString("D"), 1, 5)]);
@@ -276,7 +334,12 @@ public sealed class DesignerRequestTests
         // Assert
         await Assert.That(_harness.Services.Calls).IsEquivalentTo([Call("SaveFlowAsync", new SaveProcessFlow(WorkspaceId, DomainId, s_flow, "Check out", s_parent, 2,
             7, 3, 9, [new ProcessStepInput(s_step, "Check stock", "Stock is checked.", 0, true)], [new ChildFlowPositionInput(s_child, 1, 5)]))]);
-        await Assert.That(receipt.Effects).IsEquivalentTo([new RequestEffect("revised", s_flowAddress, "7", "8")]);
+        await Assert.That(receipt.Effects).IsEquivalentTo(
+        [
+            new RequestEffect("revised", s_flowAddress, "7", "8"),
+            new RequestEffect("revised", DesignerAddress.OfFlow(WorkspaceId, DomainId, s_parent), "3", "4"),
+            new RequestEffect("revised", DesignerAddress.OfFlow(WorkspaceId, DomainId, s_child), "5", "6")
+        ], CollectionOrdering.Matching);
         await Assert.That(receipt.Difference).IsEqualTo("Flow Check out changed.");
     }
 
@@ -343,6 +406,119 @@ public sealed class DesignerRequestTests
         await Assert.That(receipt.Code).IsEqualTo(RequestCode.HeadChanged);
         await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Rejected);
         await Assert.That(receipt.Retry).IsEqualTo(RequestRetry.Refresh);
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task CreateScenario_ScenarioExists_IsRefusedAsExistingWithItsAddress()
+    {
+        // Arrange
+        _harness.Services.Failure = new DesignerConflictException("Scenario 'accept-order' already exists.", DesignerConflictReason.AlreadyExists);
+
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(CreateScenarioRequest.TypeName, s_domain, Creation(dryRun: null));
+
+        // Assert
+        await Assert.That(receipt.Code).IsEqualTo(RequestCode.AlreadyExists);
+        await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Rejected);
+        await Assert.That(receipt.Current).IsEquivalentTo(new Dictionary<string, string> { ["scenario"] = s_scenario });
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task CreateScenario_CreationKeyReused_IsRefusedAsAReusedRequestId()
+    {
+        // Arrange
+        _harness.Services.Failure = new DesignerConflictException("The creation key was used for another scenario.", DesignerConflictReason.KeyReused);
+
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(CreateScenarioRequest.TypeName, s_domain, Creation(dryRun: null));
+
+        // Assert
+        await Assert.That(receipt.Code).IsEqualTo(RequestCode.RequestIdReused);
+        await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Rejected);
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task LinkRequirement_DifferentWording_IsRefusedAsExistingWithTheRequirement()
+    {
+        // Arrange
+        _harness.Services.Requirements = [new RequirementDetail("REQ-7", "Orders are confirmed.", "c4d5")];
+        _harness.Services.Failure = new DesignerConflictException("The requirement exists with different wording.", DesignerConflictReason.DifferentWording);
+
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(LinkRequirementRequest.TypeName, s_requirement,
+            new LinkRequirementInput(s_step.ToString("D"), "Orders are checked."));
+
+        // Assert
+        await Assert.That(receipt.Code).IsEqualTo(RequestCode.AlreadyExists);
+        await Assert.That(receipt.Current).IsEquivalentTo(new Dictionary<string, string> { ["requirement"] = DesignerAddress.OfRequirement(WorkspaceId, "REQ-7") });
+        await Assert.That(receipt.Next).Contains("designer.edit_requirement");
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task LinkRequirement_RetiredStep_IsRefusedAsARuleOfTheStepField()
+    {
+        // Arrange
+        _harness.Services.Requirements = [new RequirementDetail("REQ-7", "Orders are confirmed.", "c4d5")];
+        _harness.Services.Failure = new DesignerConflictException("A retired step cannot be changed.", DesignerConflictReason.StepRetired);
+
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(LinkRequirementRequest.TypeName, s_requirement, new LinkRequirementInput(s_step.ToString("D")));
+
+        // Assert
+        await Assert.That(receipt.Code).IsEqualTo(RequestCode.RuleViolated);
+        await Assert.That(receipt.Field).IsEqualTo("input.stepId");
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task SaveScenario_NewFlowIdOfAFlowThatExists_IsRefusedAsExistingAtThatField()
+    {
+        // Arrange
+        _harness.Services.Failure = new DesignerConflictException("The scenario already has a root flow.", DesignerConflictReason.FlowAssigned);
+
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(SaveScenarioRequest.TypeName, s_scenario,
+            new SaveScenarioInput("Accept an order", s_narrative, s_flow.ToString("D")));
+
+        // Assert
+        await Assert.That(receipt.Code).IsEqualTo(RequestCode.AlreadyExists);
+        await Assert.That(receipt.Field).IsEqualTo("input.newProcessFlowId");
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task SaveFlow_StepOfAnotherFlow_IsRefusedAsARuleViolation()
+    {
+        // Arrange
+        _harness.Services.Failure = new DesignerConflictException("The step belongs to another flow.", DesignerConflictReason.StepInOtherFlow);
+
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(SaveFlowRequest.TypeName, s_flowAddress,
+            new SaveFlowInput("Check out", Steps: [new FlowStepInput(s_step.ToString("D"), "Check stock", "Stock is checked.", 0)]), "7");
+
+        // Assert
+        await Assert.That(receipt.Code).IsEqualTo(RequestCode.RuleViolated);
+        await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Rejected);
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task SaveFlow_RetiredStep_IsRefusedAsARuleOfTheSteps()
+    {
+        // Arrange
+        _harness.Services.Failure = new DesignerConflictException("A retired step cannot be changed.", DesignerConflictReason.StepRetired);
+
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(SaveFlowRequest.TypeName, s_flowAddress,
+            new SaveFlowInput("Check out", Steps: [new FlowStepInput(s_step.ToString("D"), "Check stock", "Stock is checked.", 0)]), "7");
+
+        // Assert
+        await Assert.That(receipt.Code).IsEqualTo(RequestCode.RuleViolated);
+        await Assert.That(receipt.Field).IsEqualTo("input.steps");
     }
 
     [Test]
@@ -508,10 +684,11 @@ public sealed class DesignerRequestTests
 
     [Test]
     [EpicRequirement("designer-typed-requests")]
-    public async Task LinkRequirement_StepAndWording_LinksTheStepAndNamesTheLink()
+    public async Task LinkRequirement_ExistingRequirement_LinksTheStepAndNamesTheLinkWithTheWordingVersion()
     {
         // Arrange
         _harness.Services.Answer = new StepRequirementLinkReceipt(s_step, new RequirementDetail("REQ-7", "Orders are confirmed.", "c4d5"));
+        _harness.Services.Requirements = [new RequirementDetail("REQ-7", "Orders are confirmed.", "c4d5")];
 
         // Act
         RequestReceipt receipt = await _harness.RunAsync(LinkRequirementRequest.TypeName, s_requirement,
@@ -521,8 +698,47 @@ public sealed class DesignerRequestTests
         await Assert.That(_harness.Services.Calls).IsEquivalentTo(
             [Call("LinkRequirementAsync", new LinkStepRequirement(WorkspaceId, s_step, "req-7", "Orders are confirmed."))]);
         await Assert.That(receipt.Effects).IsEquivalentTo(
-            [new RequestEffect("created", DesignerAddress.OfRequirement(WorkspaceId, "REQ-7")) { Name = s_step.ToString("D") }]);
+            [new RequestEffect("linked", DesignerAddress.OfRequirement(WorkspaceId, "REQ-7"), null, "c4d5") { Name = s_step.ToString("D") }]);
         await Assert.That(receipt.Difference).IsEqualTo($"Requirement REQ-7 applies to step {s_step:D}.");
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task LinkRequirement_NewRequirement_NamesTheLinkAndTheRequirementItMade()
+    {
+        // Arrange
+        _harness.Services.Answer = new StepRequirementLinkReceipt(s_step, new RequirementDetail("REQ-7", "Orders are confirmed.", "c4d5"));
+        _harness.Services.Requirements = [];
+        string address = DesignerAddress.OfRequirement(WorkspaceId, "REQ-7");
+
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(LinkRequirementRequest.TypeName, s_requirement,
+            new LinkRequirementInput(s_step.ToString("D"), "Orders are confirmed."));
+
+        // Assert
+        await Assert.That(receipt.Effects).IsEquivalentTo(
+            [new RequestEffect("linked", address, null, "c4d5") { Name = s_step.ToString("D") }, new RequestEffect("created", address, null, "c4d5")],
+            CollectionOrdering.Matching);
+        await Assert.That(receipt.Difference).IsEqualTo($"Requirement REQ-7 created and applies to step {s_step:D}.");
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task LinkRequirement_TargetInLowerAndUpperCase_IsOneTargetWithOneFingerprint()
+    {
+        // Arrange
+        _harness.Services.Answer = new StepRequirementLinkReceipt(s_step, new RequirementDetail("REQ-7", "Orders are confirmed.", "c4d5"));
+        _harness.Services.Requirements = [new RequirementDetail("REQ-7", "Orders are confirmed.", "c4d5")];
+        await _harness.RunAsync(LinkRequirementRequest.TypeName, s_requirement, new LinkRequirementInput(s_step.ToString("D")));
+
+        // Act
+        await _harness.RunAsync(LinkRequirementRequest.TypeName, DesignerAddress.OfRequirement(WorkspaceId, "REQ-7"),
+            new LinkRequirementInput(s_step.ToString("D")));
+
+        // Assert
+        await Assert.That(_harness.Store.Entries.Select(entry => entry.Target))
+            .IsEquivalentTo([DesignerAddress.OfRequirement(WorkspaceId, "REQ-7"), DesignerAddress.OfRequirement(WorkspaceId, "REQ-7")]);
+        await Assert.That(_harness.Store.Entries[1].Fingerprint).IsEqualTo(_harness.Store.Entries[0].Fingerprint);
     }
 
     [Test]
@@ -555,8 +771,12 @@ public sealed class DesignerRequestTests
 
     [Test]
     [EpicRequirement("designer-typed-requests")]
-    public async Task UnlinkRequirement_Reason_UnlinksTheStepAndKeepsTheReason()
+    public async Task UnlinkRequirement_ActiveLink_UnlinksTheStepAndKeepsTheReason()
     {
+        // Arrange
+        _harness.Services.Answer = true;
+        _harness.Services.Requirements = [new RequirementDetail("REQ-7", "Orders are confirmed.", "c4d5")];
+
         // Act
         RequestReceipt receipt = await _harness.RunAsync(UnlinkRequirementRequest.TypeName, s_requirement,
             new UnlinkRequirementInput(s_parent.ToString("D"), "The step no longer confirms orders."));
@@ -564,8 +784,25 @@ public sealed class DesignerRequestTests
         // Assert
         await Assert.That(_harness.Services.Calls).IsEquivalentTo([Call("UnlinkRequirementAsync", WorkspaceId, s_parent, "req-7")]);
         await Assert.That(receipt.Effects).IsEquivalentTo(
-            [new RequestEffect("removed", DesignerAddress.OfRequirement(WorkspaceId, "REQ-7")) { Name = s_parent.ToString("D") }]);
+            [new RequestEffect("unlinked", DesignerAddress.OfRequirement(WorkspaceId, "REQ-7"), null, "c4d5") { Name = s_parent.ToString("D") }]);
         await Assert.That(receipt.Difference).IsEqualTo($"Requirement REQ-7 unlinked from step {s_parent:D}. Reason: The step no longer confirms orders.");
+    }
+
+    [Test]
+    [EpicRequirement("designer-typed-requests")]
+    public async Task UnlinkRequirement_NoActiveLink_NamesNoEffectAndSaysNothingChanged()
+    {
+        // Arrange
+        _harness.Services.Answer = false;
+
+        // Act
+        RequestReceipt receipt = await _harness.RunAsync(UnlinkRequirementRequest.TypeName, s_requirement,
+            new UnlinkRequirementInput(s_parent.ToString("D"), "The step no longer confirms orders."));
+
+        // Assert
+        await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Applied);
+        await Assert.That(receipt.Effects).IsEmpty();
+        await Assert.That(receipt.Difference).IsEqualTo($"Nothing changed: requirement REQ-7 was not linked to step {s_parent:D}.");
     }
 
     [Test]
@@ -596,7 +833,12 @@ public sealed class DesignerRequestTests
         await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Rejected);
     }
 
-    private static CreateScenarioInput Creation(bool dryRun) => new(ScenarioId, "Accept an order", s_narrative,
+    private static DomainModel Model(long version, params RelationshipDetail[] relationships) =>
+        new(new DomainDetail(DomainId, WorkspaceId, "Ordering", "Takes orders.", "", "", "", "Draft", version), [], [], relationships);
+
+    private static ProcessStepDetail Step(Guid id, Guid flow, string label) => new(id, flow, label, label + ".", 0, null, "w1");
+
+    private static CreateScenarioInput Creation(bool? dryRun) => new(ScenarioId, "Accept an order", s_narrative,
         new CreateScenarioRootFlow("root", "Accept an order", [new ScenarioStepInput("check", "Check stock", "Stock is checked.", 0)],
             [new CreateScenarioSubprocess("pay", "root", "Take payment", 1, [new CreateScenarioSubprocessStep("charge", "Charge", "The card is charged.", 0)])]),
         [new ScenarioRequirementBinding("REQ-1", "check", "v1")], dryRun);

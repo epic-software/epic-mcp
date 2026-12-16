@@ -2,6 +2,7 @@ using Epic.Designer.Contracts;
 using Epic.Designer.Data.EntityFramework.Sessions;
 using Epic.Designer.Data.Sql.Requests;
 using Epic.Infra.Sqlite;
+using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,8 +14,10 @@ namespace Epic.Designer.Data.Sql;
 /// </summary>
 public static class DesignerPersistence
 {
-    // The newest migration that changes a Designer table. Raise it with every such migration.
-    private const string RequiredMigration = "CanonicalDesignerNames";
+    // The migrations of the tables that the context maps: the newest that changes a Designer table, and the one that made
+    // the record of requests, which typed requests write. Raise the first with every migration that changes a Designer
+    // table, and add the migration of any other table that the context comes to map.
+    private static readonly string[] s_requiredMigrations = ["CanonicalDesignerNames", "RecordRequests"];
 
     /// <summary>
     /// Binds the Designer store to its operation context factory.
@@ -30,7 +33,8 @@ public static class DesignerPersistence
         Register<IDesignerWorkItemReader, IDesignerWorkItemWriter>(services, db => new DesignerWorkItemSession(db));
         services.AddSingleton<IDesignerReadStore<IDesignerTraceReader>>(provider =>
             new SqliteDesignerReadStore<IDesignerTraceReader>(provider.GetRequiredService<DesignerUnitOfWork>(), db => new DesignerTraceSession(db)));
-        services.AddSingleton<IDesignerRequestStore>(provider => new SqliteDesignerRequestStore(provider.GetRequiredService<DesignerUnitOfWork>()));
+        services.AddSingleton<IDesignerRequestStore>(provider => new SqliteDesignerRequestStore(provider.GetRequiredService<DesignerUnitOfWork>(),
+            provider.GetRequiredService<IWorkspaceCatalogQueryService>()));
     }
 
     /// <summary>
@@ -63,7 +67,7 @@ public static class DesignerPersistence
             var options = new DbContextOptionsBuilder<DesignerDbContext>();
             EpicDatabase.Configure(options, path);
             await using var context = new DesignerDbContext(options.Options);
-            await SqliteSchemaValidationService.VerifyAsync(context, RequiredMigration, cancellationToken).ConfigureAwait(false);
+            await SqliteSchemaValidationService.VerifyAsync(context, s_requiredMigrations, cancellationToken).ConfigureAwait(false);
         }, logger);
 
     private static void Register<TReader, TWriter>(IServiceCollection services, Func<DesignerDbContext, TWriter> create) where TWriter : TReader =>

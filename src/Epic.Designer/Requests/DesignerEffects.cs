@@ -19,4 +19,16 @@ public static class DesignerEffects
     /// The request removed the thing.
     /// </summary>
     public const string Removed = "removed";
+
+    /// <summary>
+    /// The request linked the requirement at the address to the step that the effect names. The requirement itself
+    /// stays as it was, at the wording version that the effect carries.
+    /// </summary>
+    public const string Linked = "linked";
+
+    /// <summary>
+    /// The request unlinked the requirement at the address from the step that the effect names. The requirement
+    /// stays, at the wording version that the effect carries.
+    /// </summary>
+    public const string Unlinked = "unlinked";
 }

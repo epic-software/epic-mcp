@@ -10,9 +10,10 @@ namespace Epic.Modules.Designer.Reading;
 /// <remarks>
 /// <para>
 /// The local storage is the database of the installation, and every installation has it. The connected storage is the
-/// host that a PC is connected to, and only a connected PC has it. A read that names no storage gets the
-/// installation's own: the connected storage when there is one, and the local storage otherwise. These are the rules
-/// of the read tools of Index and Backlog.
+/// host that a PC is connected to, and only a connected PC has it. A read that names no storage reads the local
+/// storage, on every installation: <c>designer_change</c> writes there only, and the addresses and versions of both
+/// storages have the same form, so a read of the host by default would hand a model an ID and a version that a change
+/// then applies to another thing of this PC. A read reaches the host only when it names the connected storage.
 /// </para>
 /// <para>
 /// The host serves no provider ports, so its reads have no requirement trace: a requirement reads from the shared
@@ -35,8 +36,9 @@ internal sealed class DesignerStorages
     /// What a model reads for the storage argument of a read tool.
     /// </summary>
     internal const string ArgumentDescription =
-        "Where the models are kept: connected for the host this installation is connected to, local for the database on this PC. " +
-        "The two hold separate models. Omit it or pass null for the installation's own storage: connected when a host is configured, local otherwise.";
+        "Where the models are kept: local for the database on this PC, connected for the host this installation is connected to. " +
+        "The two hold separate models with addresses of the same form. Omit it to read this PC, which designer_change changes. " +
+        "Pass connected only to read the host's models, which designer_change does not change.";
 
     private readonly DesignerReads _local;
     private readonly DesignerReads? _connected;
@@ -75,12 +77,12 @@ internal sealed class DesignerStorages
     /// <summary>
     /// Names the storage that a read reaches.
     /// </summary>
-    /// <param name="storage">The storage that the call names, or <see langword="null"/> for the installation's own.</param>
-    /// <returns>The named storage, or the installation's own when the call names none.</returns>
+    /// <param name="storage">The storage that the call names, or <see langword="null"/> for the local one.</param>
+    /// <returns>The named storage, or the local storage when the call names none.</returns>
     /// <exception cref="DesignerValidationException">The call names a storage that this installation does not have.</exception>
     internal DesignerStorage OfRead(DesignerStorage? storage) => storage switch
     {
-        null => _connected is null ? DesignerStorage.Local : DesignerStorage.Connected,
+        null => DesignerStorage.Local,
         DesignerStorage.Connected when _connected is null => throw new DesignerValidationException(NotConnected),
         { } named => named
     };

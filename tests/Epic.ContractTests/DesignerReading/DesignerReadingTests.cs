@@ -166,6 +166,29 @@ public sealed class DesignerReadingTests
     }
 
     /// <summary>
+    /// A requirement ID that is longer than an ID can be names nothing, with and without the trace of the
+    /// requirement, and gets the one answer of an address that names nothing.
+    /// </summary>
+    [Test]
+    [EpicRequirement(Requirement)]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Read_RequirementIdLongerThanAnIdCanBe_GivesTheOneNotFoundAnswer(bool traces, CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using DesignerReadingFixture app = await DesignerReadingFixture.CreateAsync(cancellationToken);
+        await ArrangeAsync(app, cancellationToken);
+        DesignerReadTools tools = app.ReadTools(new RecordingAuthorization(), traces: traces);
+
+        // Act
+        CallToolResult actual = await tools.Read($"{Base}/requirements/REQ-{new string('7', 210)}", null, DesignerPage.DefaultLimit,
+            cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That((actual.IsError, ((TextContentBlock)actual.Content.Single()).Text)).IsEqualTo(((bool?)true, DesignerReads.NotFound));
+    }
+
+    /// <summary>
     /// The catalogue of a workspace that does not exist gets the answer of an address that names nothing.
     /// </summary>
     [Test]

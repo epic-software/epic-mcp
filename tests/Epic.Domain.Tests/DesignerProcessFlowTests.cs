@@ -126,8 +126,8 @@ public sealed class DesignerProcessFlowTests
     public async Task ApplyAsync_AdmittedMoveUnderASibling_AsksEachFactOnceInRuleOrder()
     {
         // Arrange
-        var lookups = new RecordingFlowLookups(s_oldParent with { StructureVersion = 4 }, s_sibling with { StructureVersion = 6 },
-            s_moved with { StructureVersion = 2 });
+        var lookups = new RecordingFlowLookups([s_oldParent with { StructureVersion = 4 }, s_sibling with { StructureVersion = 6 },
+            s_moved with { StructureVersion = 2 }]);
         var edit = new ProcessFlowEdit(s_workspace, "DOM-1", s_moved.Id, "Moved", s_sibling.Id, 0, 2, 6, 4,
             [new StepEdit(s_newStep, "Check", "Checks the quote.", 1, null)], []);
 
@@ -151,8 +151,8 @@ public sealed class DesignerProcessFlowTests
     public async Task ApplyAsync_RefusedMoveWithAStalePreviousParent_StopsAfterThePlacementLookups()
     {
         // Arrange
-        var lookups = new RecordingFlowLookups(s_oldParent with { StructureVersion = 4 }, s_sibling with { StructureVersion = 6 },
-            s_moved with { StructureVersion = 2 });
+        var lookups = new RecordingFlowLookups([s_oldParent with { StructureVersion = 4 }, s_sibling with { StructureVersion = 6 },
+            s_moved with { StructureVersion = 2 }]);
         var edit = new ProcessFlowEdit(s_workspace, "DOM-1", s_moved.Id, "Moved", s_sibling.Id, 0, 2, 6, 3,
             [new StepEdit(s_newStep, "Check", "Checks the quote.", 1, null)], []);
 
@@ -180,33 +180,111 @@ public sealed class DesignerProcessFlowTests
 
     private static readonly Guid s_newStep = new("6f1c2a5e-0000-4000-8000-000000000004");
 
-    // Answers the flow rules from fixed flows with empty contents and records every lookup in the order it is asked.
-    private sealed class RecordingFlowLookups(params ProcessFlow[] flows)
+    [Test]
+    public async Task ApplyAsync_MoveOfAFlowThatAScenarioUsesAsItsRoot_IsRefusedAfterThePlacementLookups()
+    {
+        // Arrange
+        var lookups = new RecordingFlowLookups([s_oldParent with { StructureVersion = 4 }, s_sibling with { StructureVersion = 6 },
+            s_moved with { StructureVersion = 2 }], usedAsRoot: true);
+        var edit = new ProcessFlowEdit(s_workspace, "DOM-1", s_moved.Id, "Moved", s_sibling.Id, 0, 2, 6, 4, [], []);
+
+        // Act
+        Func<Task> act = () => lookups.ApplyAsync(edit);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(lookups.Calls).IsEquivalentTo([
+            $"findFlow {s_moved.Id}",
+            $"findFlow {s_sibling.Id}",
+            $"findFlow {s_oldParent.Id}",
+            $"usedAsRoot {s_moved.Id}",
+        ], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A step that the flow does not hold but the workspace does is found through the step lookup, and it cannot move
+    /// into the edited flow.
+    /// </summary>
+    [Test]
+    public async Task ApplyAsync_AStepFoundInAnotherFlow_IsAConflict()
+    {
+        // Arrange
+        var elsewhere = ProcessStep.Change(s_sibling, null, s_newStep, "Check", "Checks the quote.", 0, null);
+        var lookups = new RecordingFlowLookups([s_oldParent, s_moved with { StructureVersion = 2 }], foundStep: elsewhere);
+        var edit = new ProcessFlowEdit(s_workspace, "DOM-1", s_moved.Id, "Moved", s_oldParent.Id, 1, 2, null, null,
+            [new StepEdit(s_newStep, "Check", "Checks the quote.", 0, null)], []);
+
+        // Act
+        Func<Task> act = () => lookups.ApplyAsync(edit);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<FlowConflictException>();
+        await Assert.That(lookups.Calls).IsEquivalentTo([
+            $"findFlow {s_moved.Id}",
+            $"findFlow {s_oldParent.Id}",
+            $"usedAsRoot {s_moved.Id}",
+            $"contents {s_moved.Id}",
+            $"findStep {s_newStep}",
+        ], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// Every lookup gets the token that the caller passed, so a caller that ends the edit ends the lookup it waits for.
+    /// </summary>
+    [Test]
+    public async Task ApplyAsync_WithALiveToken_PassesItToEveryLookup()
+    {
+        // Arrange
+        using var source = new CancellationTokenSource();
+        CancellationToken live = source.Token;
+        var lookups = new RecordingFlowLookups([s_oldParent with { StructureVersion = 4 }, s_sibling with { StructureVersion = 6 },
+            s_moved with { StructureVersion = 2 }]);
+        var edit = new ProcessFlowEdit(s_workspace, "DOM-1", s_moved.Id, "Moved", s_sibling.Id, 0, 2, 6, 4,
+            [new StepEdit(s_newStep, "Check", "Checks the quote.", 1, null)], []);
+
+        // Act
+        await lookups.ApplyAsync(edit, live);
+
+        // Assert
+        await Assert.That(lookups.Tokens).IsEquivalentTo([live, live, live, live, live, live, live], CollectionOrdering.Matching);
+    }
+
+    // Answers the flow rules from fixed flows with empty contents and records every lookup, and its token, in the order
+    // it is asked.
+    private sealed class RecordingFlowLookups(ProcessFlow[] flows, bool usedAsRoot = false, ProcessStep? foundStep = null)
     {
         public List<string> Calls { get; } = [];
 
-        public Task<FlowRevision> ApplyAsync(ProcessFlowEdit edit) => edit.ApplyAsync(
-            (id, _) =>
+        public List<CancellationToken> Tokens { get; } = [];
+
+        public Task<FlowRevision> ApplyAsync(ProcessFlowEdit edit, CancellationToken cancellationToken = default) => edit.ApplyAsync(
+            (id, token) =>
             {
-                Calls.Add($"findFlow {id}");
+                Record($"findFlow {id}", token);
                 return Task.FromResult(flows.SingleOrDefault(flow => flow.Id == id));
             },
-            (id, _) =>
+            (id, token) =>
             {
-                Calls.Add($"usedAsRoot {id}");
-                return Task.FromResult(false);
+                Record($"usedAsRoot {id}", token);
+                return Task.FromResult(usedAsRoot);
             },
-            (id, _) =>
+            (id, token) =>
             {
-                Calls.Add($"contents {id}");
+                Record($"contents {id}", token);
                 return Task.FromResult(new FlowContents([], []));
             },
-            (id, _) =>
+            (id, token) =>
             {
-                Calls.Add($"findStep {id}");
-                return Task.FromResult<ProcessStep?>(null);
+                Record($"findStep {id}", token);
+                return Task.FromResult(foundStep);
             },
-            CancellationToken.None);
+            cancellationToken);
+
+        private void Record(string call, CancellationToken token)
+        {
+            Calls.Add(call);
+            Tokens.Add(token);
+        }
     }
 
     [Test]

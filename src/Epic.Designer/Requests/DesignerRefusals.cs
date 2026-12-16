@@ -52,20 +52,22 @@ internal static class DesignerRefusals
     /// <summary>
     /// Turns a failure of a service or of the store into the refusal of the request.
     /// </summary>
+    /// <remarks>
+    /// A conflict is answered by its <see cref="DesignerConflictReason"/>: a thing that changed since it was read is a
+    /// changed head, a thing that exists already is <see cref="RequestCode.AlreadyExists"/>, an idempotency key that
+    /// another change used is a reused request ID, and a step that cannot take the change breaks a rule.
+    /// </remarks>
     /// <param name="error">A failure for which <see cref="Refuses"/> is true.</param>
+    /// <param name="request">What the request type can do, which decides the advice of a refusal.</param>
     /// <returns>The refusal.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The failure is none that a request refuses with.</exception>
-    internal static RequestResult.Refused Of(Exception error) => error switch
+    internal static RequestResult.Refused Of(Exception error, DesignerRefusalContext request) => error switch
     {
         DesignerValidationException broken => new(RequestCode.RuleViolated, broken.Message)
         {
             Next = "Read the rules of the fields in the contract, correct the request and send it again."
         },
-        DesignerConflictException conflict => new(RequestCode.HeadChanged, conflict.Message)
-        {
-            Next = "Read what the request changes again, and send it with the current version as expectedVersion.",
-            Cause = conflict
-        },
+        DesignerConflictException conflict => Conflict(conflict, request),
         DesignerNotFoundException missing => new(RequestCode.NotFound, missing.Message)
         {
             Next = "Read the workspace again and send the request to the address of something that exists."
@@ -76,10 +78,57 @@ internal static class DesignerRefusals
             Next = "Send the same request again with the same requestId. That settles whether it was applied.",
             Cause = unknown
         },
+        DesignerStorageException { ReceiptDamaged: true } damaged => new(RequestCode.StorageUnavailable, damaged.Message)
+        {
+            Retry = RequestRetry.Refresh,
+            Next = "Read the workspace to see what the request stored. Send a new request only for what is missing there.",
+            Cause = damaged
+        },
         DesignerStorageException unavailable => new(RequestCode.StorageUnavailable, unavailable.Message)
         {
             Cause = unavailable
         },
         _ => throw new ArgumentOutOfRangeException(nameof(error), $"A request does not refuse with a failure of the type '{error?.GetType().Name}'.")
+    };
+
+    private static RequestResult.Refused Conflict(DesignerConflictException conflict, DesignerRefusalContext request) => conflict.Reason switch
+    {
+        DesignerConflictReason.AlreadyExists => new(RequestCode.AlreadyExists, conflict.Message)
+        {
+            Current = request.Current,
+            Next = "Read what exists and change it with the request type that edits it, or send a new request with another ID and a new requestId.",
+            Cause = conflict
+        },
+        DesignerConflictReason.DifferentWording => new(RequestCode.AlreadyExists, conflict.Message)
+        {
+            Current = request.Current,
+            Next = "Leave description out to use the requirement as it is worded, or change its wording with designer.edit_requirement first.",
+            Cause = conflict
+        },
+        DesignerConflictReason.FlowAssigned => new(RequestCode.AlreadyExists, conflict.Message)
+        {
+            Field = $"{RequestEnvelope.Names.Input}.newProcessFlowId",
+            Next = "Leave newProcessFlowId out, or send a new unused flow ID. To give a scenario that has a flow another one, use designer.set_scenario_flow.",
+            Cause = conflict
+        },
+        DesignerConflictReason.KeyReused => RequestIdReused() with { Cause = conflict },
+        DesignerConflictReason.StepRetired => new(RequestCode.RuleViolated, conflict.Message)
+        {
+            Field = request.StepField,
+            Next = "Read the flow again and use an active step. A retired step stays as it is.",
+            Cause = conflict
+        },
+        DesignerConflictReason.StepInOtherFlow => new(RequestCode.RuleViolated, conflict.Message)
+        {
+            Next = "Give a new step a new UUID, and change a step of another flow with a request to that flow.",
+            Cause = conflict
+        },
+        _ => new(RequestCode.HeadChanged, conflict.Message)
+        {
+            Next = request.ChecksVersion
+                ? "Read what the request changes again, and send it with the current version as expectedVersion."
+                : "Read what the request changes again, and send a new request with a new requestId that is built on what you read.",
+            Cause = conflict
+        }
     };
 }

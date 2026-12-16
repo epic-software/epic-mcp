@@ -49,16 +49,26 @@ public sealed class SaveScenarioRequest() : DesignerRequestType<DesignerScenario
         DesignerScenarioTarget target = request.Target;
         var save = new SaveScenario(target.WorkspaceId, target.DomainId, target.ScenarioId, request.Input.Title, request.Input.Narrative, version, flowId);
         return RecordAsync(services, request, target.WorkspaceId,
-            token => services.Processes.SaveScenarioAsync(save, token),
-            saved =>
+            async token =>
             {
+                ScenarioDetail saved = await services.Processes.SaveScenarioAsync(save, token).ConfigureAwait(false);
+                // The new root flow is read in the same unit, so its version is the one that the save stored.
+                ProcessFlowDetail? root = flowId is { } newFlow
+                    ? (await services.Processes.ReadFlowAsync(target.WorkspaceId, saved.DomainId, newFlow, token).ConfigureAwait(false)).Flow
+                    : null;
+                return (Scenario: saved, Root: root);
+            },
+            made =>
+            {
+                ScenarioDetail saved = made.Scenario;
                 string address = DesignerAddress.OfScenario(target.WorkspaceId, saved.DomainId, saved.Id);
                 RequestEffect scenario = version is null ? Created(address, saved.Version) : Revised(address, version, saved.Version);
-                return flowId is { } newFlow
-                    ? new RequestMade([scenario, Created(DesignerAddress.OfFlow(target.WorkspaceId, saved.DomainId, newFlow))],
+                return made.Root is { } root
+                    ? new RequestMade([scenario, Created(DesignerAddress.OfFlow(target.WorkspaceId, saved.DomainId, root.Id), root.StructureVersion)],
                         $"Scenario {saved.Title} saved with a new root flow.")
                     : new RequestMade([scenario], $"Scenario {saved.Title} saved.");
             },
-            cancellationToken);
+            cancellationToken,
+            new DesignerRefusalContext(false, Current: new Dictionary<string, string> { ["scenario"] = AddressOf(target) }));
     }
 }

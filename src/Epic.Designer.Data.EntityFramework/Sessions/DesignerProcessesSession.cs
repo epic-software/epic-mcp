@@ -56,7 +56,8 @@ public sealed partial class DesignerProcessesSession(DbContext db) : IDesignerPr
     public async Task<ProcessFlow[]> FlowsAsync(Guid workspaceId, string domainId, CancellationToken cancellationToken)
     {
         FlowRow[] rows = await db.Set<FlowRow>()
-            .Where(row => row.WorkspaceId == workspaceId && row.DomainId == domainId).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+            .Where(row => row.WorkspaceId == workspaceId && row.DomainId == domainId)
+            .OrderBy(row => row.Id).ToArrayAsync(cancellationToken).ConfigureAwait(false);
         return rows.Select(DesignerRows.ToFlow).ToArray();
     }
 

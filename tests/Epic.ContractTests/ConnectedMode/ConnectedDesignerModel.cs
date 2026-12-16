@@ -4,8 +4,8 @@ using Epic.Designer.Contracts;
 namespace Epic.ContractTests.ConnectedMode;
 
 /// <summary>
-/// Arranges a Designer model on the host through its local services, reads it through any set of the services, and
-/// makes a series of changes through the remote services.
+/// Arranges a Designer model on the host through its local services, with a different value in every text member, and
+/// reads it through any set of the services.
 /// </summary>
 /// <param name="DomainId">The domain of the model.</param>
 /// <param name="ControlFlowId">A root flow without a scenario.</param>
@@ -29,12 +29,12 @@ internal sealed record ConnectedDesignerModel(string DomainId, Guid ControlFlowI
         IDesignerDefinitions definitions = host.Local<IDesignerDefinitions>();
         IDesignerProcesses processes = host.Local<IDesignerProcesses>();
         string domain = (await definitions.SaveDomainAsync(s_workspace, null,
-            new("Ordering", "Takes customer orders.", "Orders", null, null, "Draft"), cancellationToken)).Id;
+            new("Ordering", "Takes customer orders.", "Orders", "Returns", "Kept for a year", "Draft"), cancellationToken)).Id;
         ConceptDetail order = await definitions.SaveConceptAsync(s_workspace, domain, null,
-            new("Order", "A customer's request to buy.", "AggregateRoot", null, "Draft"), cancellationToken);
+            new("Order", "A customer's request to buy.", "AggregateRoot", "Placed by a customer", "Draft"), cancellationToken);
         ConceptDetail customer = await definitions.SaveConceptAsync(s_workspace, domain, null,
             new("Customer", "Somebody who buys.", "AggregateRoot", null, "Draft"), cancellationToken);
-        _ = await definitions.SaveFieldAsync(s_workspace, domain, order.Id, null, new("Total", "Money", true, null), cancellationToken);
+        _ = await definitions.SaveFieldAsync(s_workspace, domain, order.Id, null, new("Total", "Money", true, "Includes tax"), cancellationToken);
         _ = await definitions.SaveRelationshipAsync(s_workspace, domain, order.Id, "customer", customer.Id, "References", null, cancellationToken);
         _ = await processes.SaveFlowAsync(new(s_workspace, domain, s_controlFlow, "Retained control", null, null,
             Steps: [new(s_controlStep, "Check", "Retain the quoted price", 0)]), cancellationToken);
@@ -79,11 +79,10 @@ internal sealed record ConnectedDesignerModel(string DomainId, Guid ControlFlowI
     /// <param name="definitions">The definitions.</param>
     /// <param name="processes">The processes.</param>
     /// <param name="requirements">The requirements.</param>
-    /// <param name="creation">The creation of scenarios.</param>
     /// <param name="cancellationToken">Ends the reads.</param>
     /// <returns>The reads in a fixed order.</returns>
     internal async Task<string[]> ReadAsync(IDesignerDefinitions definitions, IDesignerProcesses processes, IDesignerRequirements requirements,
-        IDesignerScenarioCreation creation, CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken) =>
     [
         Json(await definitions.ListDomainsAsync(s_workspace, cancellationToken)),
         Json(await definitions.ReadDomainAsync(s_workspace, DomainId, cancellationToken)),
@@ -92,9 +91,7 @@ internal sealed record ConnectedDesignerModel(string DomainId, Guid ControlFlowI
         Json(await processes.ListFlowsAsync(s_workspace, DomainId, cancellationToken)),
         Json(await processes.ReadFlowAsync(s_workspace, DomainId, ControlFlowId, cancellationToken)),
         .. await Task.WhenAll(Scenario.Flows.Select(async flow => Json(await processes.ReadFlowAsync(s_workspace, DomainId, flow.Id, cancellationToken)))),
-        Json(await requirements.ListRequirementsAsync(s_workspace, cancellationToken)),
-        Json(await creation.PreviewAsync(Plan(DomainId, "quote-preview", "REQ-PRICE",
-            (await requirements.ListRequirementsAsync(s_workspace, cancellationToken)).Single().DescriptionVersion, 1), cancellationToken))
+        Json(await requirements.ListRequirementsAsync(s_workspace, cancellationToken))
     ];
 
     /// <summary>

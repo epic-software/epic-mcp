@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Epic.Infra.Sqlite;
 using Epic.Requests;
 using Microsoft.Data.Sqlite;
@@ -217,8 +218,132 @@ public sealed class RequestWriterTests : IDisposable
         await Assert.That(result).IsTypeOf<RequestWrite<string>.Damaged>().And.Satisfies(static damaged => damaged!.Cause is not null);
     }
 
+    [Test]
+    public async Task WriteAsync_ANewRequest_RunsEveryStepInOrderAndKeepsTheEffectWithItsRow()
+    {
+        // Act
+        RequestWrite<string> result = await WriteAsync(Request());
+
+        // Assert
+        await Assert.That(result).IsTypeOf<RequestWrite<string>.Committed>().And.Satisfies(static committed => !committed!.Repeated);
+        await Assert.That(string.Join(", ", _steps)).IsEqualTo("workspace, trace, stage, budget");
+        await Assert.That(ThingsAndRows()).IsEqualTo((1, 1));
+    }
+
+    /// <summary>
+    /// The limit of the operator comes first in the awaited write too, so a caller does not learn whether the ID was
+    /// used in a workspace that is not served here.
+    /// </summary>
+    [Test]
+    public async Task WriteAsync_InAWorkspaceThatIsNotServed_IsRefusedBeforeTheLookForAnEarlierRequest()
+    {
+        // Arrange
+        await WriteAsync(Request());
+        _steps.Clear();
+
+        // Act
+        Func<Task> act = () => WriteAsync(Request(), workspace: static () => throw new NotServed());
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<NotServed>();
+        await Assert.That(_steps).IsEmpty();
+    }
+
+    /// <summary>
+    /// A budget that is spent drops what the awaited stage saved inside the transaction of the write.
+    /// </summary>
+    [Test]
+    public async Task WriteAsync_WithASpentBudget_DropsWhatTheStageSaved()
+    {
+        // Act
+        Func<Task> act = () => WriteAsync(Request(), budget: new(static () => throw new Spent()));
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<Spent>();
+        await Assert.That(string.Join(", ", _steps)).IsEqualTo("workspace, trace, stage");
+        await Assert.That(ThingsAndRows()).IsEqualTo((0, 0));
+    }
+
+    /// <summary>
+    /// Without a trace of the module, the kept receipt answers a repeat as it is, and the rules and the budget are not
+    /// reached.
+    /// </summary>
+    [Test]
+    public async Task WriteAsync_TheSameRequestAgainWithoutATrace_AnswersTheKeptReceiptAndDrawsNoBudget()
+    {
+        // Arrange
+        await WriteAsync(Request(), traced: false);
+        _steps.Clear();
+
+        // Act
+        RequestWrite<string> result = await WriteAsync(Request(), traced: false);
+
+        // Assert
+        var repeat = (RequestWrite<string>.Committed)result;
+        await Assert.That((repeat.Repeated, repeat.Made.ToJson())).IsEqualTo((true, new RequestMade([new("created", Address)], "One thing made.").ToJson()));
+        await Assert.That(string.Join(", ", _steps)).IsEqualTo("workspace");
+        await Assert.That(ThingsAndRows()).IsEqualTo((1, 1));
+    }
+
+    /// <summary>
+    /// Without a trace of the module, an ID that the record keeps for other content is reused.
+    /// </summary>
+    [Test]
+    public async Task WriteAsync_AnIdUsedForOtherContentWithoutATrace_IsReused()
+    {
+        // Arrange
+        await WriteAsync(Request(), traced: false);
+        _steps.Clear();
+
+        // Act
+        RequestWrite<string> result = await WriteAsync(Request() with { Fingerprint = "other" }, traced: false);
+
+        // Assert
+        await Assert.That(result).IsTypeOf<RequestWrite<string>.Reused>();
+        await Assert.That(string.Join(", ", _steps)).IsEqualTo("workspace");
+        await Assert.That(ThingsAndRows()).IsEqualTo((1, 1));
+    }
+
+    [Test]
+    public async Task WriteAsync_ARepeatWhoseReceiptCannotBeRead_IsDamagedWithItsCause()
+    {
+        // Arrange
+        await WriteAsync(Request(), traced: false);
+        using (ThingsContext db = _things.CreateDbContext())
+        {
+            db.Database.ExecuteSqlRaw("UPDATE Requests SET ReceiptJson = '[]'");
+        }
+
+        // Act
+        RequestWrite<string> result = await WriteAsync(Request(), traced: false);
+
+        // Assert
+        await Assert.That(result).IsTypeOf<RequestWrite<string>.Damaged>().And.Satisfies(static damaged => damaged!.Cause is JsonException);
+    }
+
     private static RequestEntry Request() =>
         new(new("50000000-0000-0000-0000-000000000002"), "makeThing", 1, "fingerprint", "epic://thing", new(RequestDoor.ModelTool, null), false);
+
+    // The awaited write. Its stage saves inside the transaction of the write, as an awaited module may.
+    private Task<RequestWrite<string>> WriteAsync(RequestEntry request, Func<Guid?>? workspace = null, bool traced = true, RequestBudget? budget = null)
+    {
+        Func<ThingsContext, RequestTrace> trace = _ =>
+        {
+            _steps.Add("trace");
+            return new([new("created", Address)]);
+        };
+        return _sut.WriteAsync<string>(request, budget ?? new(() => _steps.Add("budget")), workspace ?? (() =>
+        {
+            _steps.Add("workspace");
+            return s_workspace;
+        }), traced ? trace : null, async db =>
+        {
+            _steps.Add("stage");
+            db.Things.Add(new() { Name = "one" });
+            await db.SaveChangesAsync();
+            return new RequestStaging<string>.Staged(new([new("created", Address)], "One thing made."));
+        }, static (_, _) => null, CancellationToken.None);
+    }
 
     private RequestWrite<string> Write(RequestEntry request, Func<Guid?>? workspace = null, RequestTrace? trace = null, string? refusal = null,
         RequestBudget? budget = null, CancellationToken cancellationToken = default) => _sut.Write<string>(request, budget ?? new(() => _steps.Add("budget")), workspace ?? (() =>

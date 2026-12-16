@@ -39,7 +39,7 @@ public sealed class DesignerRequirements(IDesignerStore<IDesignerRequirementRead
             }
             else if (retained.Description != requirement.Description)
             {
-                throw new DesignerConflictException("This requirement ID already has different wording.");
+                throw new DesignerConflictException("This requirement ID already has different wording.", DesignerConflictReason.DifferentWording);
             }
 
             return DesignerViews.Map(requirement);
@@ -63,7 +63,7 @@ public sealed class DesignerRequirements(IDesignerStore<IDesignerRequirementRead
             }
             else if (request.Description is not null && requirement.Description != new Requirement(id, request.Description).Description)
             {
-                throw new DesignerConflictException("This requirement ID already has different wording.");
+                throw new DesignerConflictException("This requirement ID already has different wording.", DesignerConflictReason.DifferentWording);
             }
 
             var link = new StepRequirement(request.WorkspaceId, request.StepId, id, null);
@@ -73,17 +73,18 @@ public sealed class DesignerRequirements(IDesignerStore<IDesignerRequirementRead
     }
 
     /// <inheritdoc />
-    public async Task UnlinkRequirementAsync(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken)
+    public async Task<bool> UnlinkRequirementAsync(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         string id = DesignerRules.Validate(() => Requirement.NormalizeId(requirementId));
-        await store.WriteAsync(workspaceId, async writer =>
+        return await store.WriteAsync(workspaceId, async writer =>
         {
-            if (await writer.LinkAsync(workspaceId, stepId, id, cancellationToken).ConfigureAwait(false) is { UnlinkedAtUtc: null } link)
+            if (await writer.LinkAsync(workspaceId, stepId, id, cancellationToken).ConfigureAwait(false) is not { UnlinkedAtUtc: null } link)
             {
-                await writer.SaveAsync(link with { UnlinkedAtUtc = clock.GetUtcNow() }, cancellationToken).ConfigureAwait(false);
+                return false;
             }
 
+            await writer.SaveAsync(link with { UnlinkedAtUtc = clock.GetUtcNow() }, cancellationToken).ConfigureAwait(false);
             return true;
         }, cancellationToken).ConfigureAwait(false);
     }

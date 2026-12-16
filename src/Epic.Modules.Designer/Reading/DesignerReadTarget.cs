@@ -103,6 +103,15 @@ internal abstract record DesignerReadTarget(Guid WorkspaceId)
     internal sealed record Flow(Guid WorkspaceId, string DomainId, Guid FlowId) : DesignerReadTarget(WorkspaceId);
 
     /// <summary>
+    /// One step of a process flow.
+    /// </summary>
+    /// <param name="WorkspaceId">ID of the workspace.</param>
+    /// <param name="DomainId">ID of the domain.</param>
+    /// <param name="FlowId">ID of the flow that owns the step.</param>
+    /// <param name="StepId">ID of the step.</param>
+    internal sealed record Step(Guid WorkspaceId, string DomainId, Guid FlowId, Guid StepId) : DesignerReadTarget(WorkspaceId);
+
+    /// <summary>
     /// The shared requirements of a workspace.
     /// </summary>
     /// <param name="WorkspaceId">ID of the workspace.</param>

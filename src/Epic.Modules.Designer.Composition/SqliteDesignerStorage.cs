@@ -29,9 +29,9 @@ internal sealed class SqliteDesignerStorage(string databasePath, HostSettings? h
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The services of the host are registered under the key of the connected storage, next to the local services,
-    /// over the same signed-in connection as Index and Backlog. The model tools read them; they write through no door
-    /// yet, so the door they would record is the one of a model tool.
+    /// The reads of the host are registered under the key of the connected storage, next to the local services, over
+    /// the same signed-in connection as Index and Backlog. The read tools reach them when a call names the connected
+    /// storage. Every change is made in the database of this PC.
     /// </remarks>
     public void ConfigureServices(IServiceCollection services)
     {
@@ -39,7 +39,7 @@ internal sealed class SqliteDesignerStorage(string databasePath, HostSettings? h
         if (hosted is not null)
         {
             services.AddHostConnection(hosted);
-            services.AddRemoteDesignerServices(RequestDoor.ModelTool);
+            services.AddRemoteDesignerServices();
         }
     }
 

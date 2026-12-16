@@ -1,7 +1,8 @@
+using System.Linq.Expressions;
 using Epic.Designer.Data.EntityFramework;
-using Epic.Designer.Data.EntityFramework.Rows;
 using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Epic.Designer.Data.Sql;
 
@@ -10,25 +11,29 @@ namespace Epic.Designer.Data.Sql;
 /// </summary>
 public static class DesignerDataModel
 {
+    // The white-space characters that the placement check trims from a name, as SQLite's char() writes them.
+    private const string WhiteSpace =
+        "char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)";
+
     /// <summary>
     /// Configures Designer's tables, keys and source constraints.
     /// </summary>
     /// <remarks>
-    /// The tables every storage of Designer has come from <see cref="DesignerStorageModel"/>. This SQLite model adds what
-    /// is written in SQLite's SQL: the <c>NOCASE</c> collation of the names of concepts and fields, and the check that
-    /// keeps the placement of a scenario complete, which trims names with <c>trim</c> and <c>char</c>.
+    /// The tables every storage of Designer has come from <see cref="DesignerStorageModel"/>. This SQLite model adds,
+    /// through the public methods of that model only, what is written in SQLite's SQL: the <c>NOCASE</c> collation of
+    /// the names of concepts and fields, and the check that keeps the placement of a scenario complete, which trims
+    /// names with <c>trim</c> and <c>char</c>.
     /// </remarks>
     public static void Configure(ModelBuilder model)
     {
         DesignerStorageModel.Configure(model);
-        model.Entity<ConceptRow>().Property(row => row.Name).UseCollation("NOCASE");
-        model.Entity<FieldRow>().Property(row => row.Name).UseCollation("NOCASE");
-        model.Entity<ScenarioRow>().ToTable("DesignerScenarios", table => table.HasCheckConstraint("CK_DesignerScenarios_Placement",
+        DesignerStorageModel.UseNameCollation(model, "NOCASE");
+        DesignerStorageModel.AddPlacementCheck(model,
             "((Section IS NULL AND SectionGroup IS NULL AND SectionOrder IS NULL AND Position IS NULL AND IsGroupOverview = 0) " +
             "OR (Section IS NOT NULL AND SectionOrder IS NOT NULL AND SectionOrder >= 0 AND Position IS NOT NULL AND Position >= 0)) " +
             "AND IsGroupOverview IN (0, 1) AND (IsGroupOverview = 0 OR (" +
-            "Section IS NOT NULL AND trim(Section, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> '' " +
-            "AND SectionGroup IS NOT NULL AND trim(SectionGroup, char(9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,8199,8200,8201,8202,8232,8233,8239,8287,12288)) <> ''))"));
+            "Section IS NOT NULL AND trim(Section, " + WhiteSpace + ") <> '' " +
+            "AND SectionGroup IS NOT NULL AND trim(SectionGroup, " + WhiteSpace + ") <> ''))");
         SqliteGuidConverter.KeepSuppliedIdentities(model, typeof(DesignerStorageModel).Assembly);
     }
 
@@ -37,13 +42,15 @@ public static class DesignerDataModel
     /// </summary>
     public static void ConfigureOwnership(ModelBuilder model, ISqliteForeignKeyTarget workspace, ISqliteForeignKeyTarget providerConnection)
     {
-        workspace.Reference(model.Entity<DomainRow>(), row => row.WorkspaceId);
-        workspace.Reference(model.Entity<FlowRow>(), row => row.WorkspaceId);
-        workspace.Reference(model.Entity<ScenarioRow>(), row => row.WorkspaceId);
-        workspace.Reference(model.Entity<RequirementRow>(), row => row.WorkspaceId);
-        workspace.Reference(model.Entity<GitSourceRow>(), row => row.WorkspaceId);
-        providerConnection.Reference(model.Entity<GitSourceRow>(), row => row.ProviderConnectionId);
-        workspace.Reference(model.Entity<WorkItemReferenceRow>(), row => row.WorkspaceId);
-        providerConnection.Reference(model.Entity<WorkItemReferenceRow>(), row => row.ProviderConnectionId);
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(providerConnection);
+        DesignerStorageModel.ConfigureOwnership(model, new OwnerKey(workspace), new OwnerKey(providerConnection));
+    }
+
+    // Adds the foreign key of a Designer row to the principal that the deployment model chose.
+    private sealed class OwnerKey(ISqliteForeignKeyTarget target) : IDesignerOwnerKey
+    {
+        public void Reference<TDependent>(EntityTypeBuilder<TDependent> dependent, Expression<Func<TDependent, object?>> foreignKey)
+            where TDependent : class => target.Reference(dependent, foreignKey);
     }
 }

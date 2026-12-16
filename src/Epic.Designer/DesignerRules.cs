@@ -150,7 +150,7 @@ internal static class DesignerRules
     {
         if (step.RetiredAtUtc is not null)
         {
-            throw new DesignerConflictException("The process step is retired.");
+            throw new DesignerConflictException("The process step is retired.", DesignerConflictReason.StepRetired);
         }
     }
 

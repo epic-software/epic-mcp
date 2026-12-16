@@ -73,14 +73,16 @@ internal sealed class DesignerServicesDouble : IDesignerDefinitions, IDesignerPr
     public Task<StepRequirementLinkReceipt> LinkRequirementAsync(LinkStepRequirement request, CancellationToken cancellationToken) =>
         Respond<StepRequirementLinkReceipt>(nameof(LinkRequirementAsync), request);
 
-    public Task UnlinkRequirementAsync(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken) =>
-        Respond<object?>(nameof(UnlinkRequirementAsync), workspaceId, stepId, requirementId);
+    public Task<bool> UnlinkRequirementAsync(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken) =>
+        Respond<bool>(nameof(UnlinkRequirementAsync), workspaceId, stepId, requirementId);
 
-    public Task<RequirementDetail[]> ListRequirementsAsync(Guid workspaceId, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task<RequirementDetail[]> ListRequirementsAsync(Guid workspaceId, CancellationToken cancellationToken) =>
+        Read(Requirements, nameof(ListRequirementsAsync));
 
     public Task<DomainDetail[]> ListDomainsAsync(Guid workspaceId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-    public Task<DomainModel> ReadDomainAsync(Guid workspaceId, string domainId, CancellationToken cancellationToken) => throw new NotSupportedException();
+    public Task<DomainModel> ReadDomainAsync(Guid workspaceId, string domainId, CancellationToken cancellationToken) =>
+        Read(Domains.Count > 0 ? Domains.Dequeue() : null, nameof(ReadDomainAsync));
 
     public Task<ScenarioDetail[]> ListScenariosAsync(Guid workspaceId, string domainId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
@@ -89,14 +91,44 @@ internal sealed class DesignerServicesDouble : IDesignerDefinitions, IDesignerPr
         throw new NotSupportedException();
 
     public Task<ProcessFlowDetail[]> ListFlowsAsync(Guid workspaceId, string domainId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+        Read(FlowLists.Count > 0 ? FlowLists.Dequeue() : null, nameof(ListFlowsAsync));
 
     public Task<ProcessFlowResult> ReadFlowAsync(Guid workspaceId, string domainId, Guid flowId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+        Read(Flows.GetValueOrDefault(flowId), nameof(ReadFlowAsync));
+
+    /// <summary>
+    /// Gets the models that the reads of a domain answer, one per read, in their order.
+    /// </summary>
+    internal Queue<DomainModel> Domains { get; } = new();
+
+    /// <summary>
+    /// Gets the lists of flows that the reads of the flows of a domain answer, one per read, in their order.
+    /// </summary>
+    internal Queue<ProcessFlowDetail[]> FlowLists { get; } = new();
+
+    /// <summary>
+    /// Gets the flows that a read of one flow answers, by their ID.
+    /// </summary>
+    internal Dictionary<Guid, ProcessFlowResult> Flows { get; } = [];
+
+    /// <summary>
+    /// Gets or sets the shared requirements that a read of the list answers.
+    /// </summary>
+    internal RequirementDetail[]? Requirements { get; set; }
 
     private Task<T> Respond<T>(string operation, params object?[] arguments)
     {
         Calls.Add(DesignerRequestHarness.Call(operation, arguments));
         return Failure is { } failure ? Task.FromException<T>(failure) : Task.FromResult((T)Answer!);
     }
+
+    // A read that a handler makes in the unit of its operation answers what the test gave, and is not a call of the
+    // operation. Without an answer it fails as the service fails; a read that the test gave neither for is a read that
+    // the handler must not make.
+    private Task<T> Read<T>(T? value, string operation) where T : class => (value, Failure) switch
+    {
+        ({ } given, _) => Task.FromResult(given),
+        (null, { } failure) => Task.FromException<T>(failure),
+        _ => throw new NotSupportedException($"The test gave no answer for {operation}.")
+    };
 }

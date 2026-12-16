@@ -33,8 +33,6 @@ internal static class DesignerHostPaths
 
     internal static string Requirements(Guid workspaceId) => $"{Workspace(workspaceId)}/requirements";
 
-    internal static string ScenarioPreviews(Guid workspaceId) => $"{Workspace(workspaceId)}/scenario-previews";
-
     private static string Workspace(Guid workspaceId) => $"{Root}/workspaces/{workspaceId:D}";
 
     // A value that cannot be one segment would turn the read into one of another resource. The service refuses an
