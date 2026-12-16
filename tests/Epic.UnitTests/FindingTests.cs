@@ -7,6 +7,7 @@ using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.PullRequests;
 using Epic.Reviews.Findings;
 using Epic.Workspace.Contracts;
+using TUnit.Mocks.Arguments;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
 namespace Epic.UnitTests;
@@ -18,14 +19,21 @@ public sealed class FindingTests
     private static readonly DateTimeOffset RegisteredAt = new(2026, 10, 20, 9, 32, 14, TimeSpan.FromHours(2));
     private static readonly RegisterFindingRequest Request = new("operation-29", "Title 31", "Description 43", "owner-17", "repo-19", "revision-23", 1, "High", "", RepositoryId);
     private readonly FindingStorageDouble _storage = new();
-    private FindingService Sut => new(_storage, new RepositoryCatalogDouble(RepositoryId), new FixedClock(RegisteredAt));
+    private FindingService Sut => RegisteredSubject(CancellationToken.None);
+
+    private FindingService RegisteredSubject(CancellationToken cancellationToken, params HostedRepository[] hosted)
+    {
+        IWorkspaceCatalogQueryServiceMock catalog = IWorkspaceCatalogQueryService.Mock();
+        catalog.FindRepository(RepositoryId, cancellationToken).Returns(new RepositoryRegistration(RepositoryId, hosted));
+        return new FindingService(_storage, catalog, new FixedClock(RegisteredAt));
+    }
 
     [Test, Property("Requirement", "finding-registration-policy")]
     public async Task RegisterAsync_NewOperationKey_CommitsOneFindingWithClockTimeFingerprintAndToken()
     {
         // Arrange
         using var caller = new CancellationTokenSource();
-        FindingService subject = Sut;
+        FindingService subject = RegisteredSubject(caller.Token);
 
         // Act
         FindingResponse result = await subject.RegisterAsync(Request, caller.Token);
@@ -86,7 +94,7 @@ public sealed class FindingTests
         // Arrange
         var original = DomainFinding.CreateDirect(new("retained-17"), FindingRequestMapper.Admit(Request).Owner, FindingRequestMapper.Admit(Request).Revision, RegisteredAt.AddDays(-1));
         _storage.Retained = new(RegistrationFingerprint.ForFinding(FindingRequestMapper.Admit(Request)), original);
-        var catalog = new RepositoryCatalogDouble(RepositoryId);
+        IWorkspaceCatalogQueryServiceMock catalog = IWorkspaceCatalogQueryService.Mock();
 
         // Act
         FindingResponse result = await new FindingService(_storage, catalog, new FixedClock(RegisteredAt)).RegisterAsync(Request, CancellationToken.None);
@@ -95,7 +103,7 @@ public sealed class FindingTests
         await Assert.That(result.Id).IsEqualTo("retained-17");
         await Assert.That(original.CreatedAt.EqualsExact(result.RegisteredAt)).IsTrue();
         await Assert.That(_storage.Commits).IsEmpty();
-        await Assert.That(catalog.Lookups).IsEqualTo(0);
+        catalog.FindRepository(Arg.AnyArgs()).WasNeverCalled();
         await Assert.That(_storage.Disposals).IsEqualTo(1);
     }
 
@@ -160,7 +168,9 @@ public sealed class FindingTests
     public async Task RegisterAsync_UnregisteredRepository_ReportsValidationWithoutCommit()
     {
         // Arrange
-        var subject = new FindingService(_storage, new RepositoryCatalogDouble(Guid.NewGuid()), new FixedClock(RegisteredAt));
+        IWorkspaceCatalogQueryServiceMock catalog = IWorkspaceCatalogQueryService.Mock();
+        catalog.FindRepository(RepositoryId, CancellationToken.None).Returns((RepositoryRegistration?)null);
+        var subject = new FindingService(_storage, catalog, new FixedClock(RegisteredAt));
 
         // Act
         Func<Task> act = () => subject.RegisterAsync(Request, CancellationToken.None).AsTask();
@@ -180,7 +190,7 @@ public sealed class FindingTests
     {
         // Arrange
         var hosted = new HostedRepository(Guid.NewGuid(), "acme/billing", new ProviderRepositoryDto("github", "acme", hostedIdentity));
-        var subject = new FindingService(_storage, new RepositoryCatalogDouble(RepositoryId, hosted), new FixedClock(RegisteredAt));
+        FindingService subject = RegisteredSubject(CancellationToken.None, hosted);
         var observation = new PullRequest(new PullRequestRepository("github", "acme", "native-17"), 42, null, null, null, null, "Change", "open", false,
             null, null, null, null, RegisteredAt);
         RegisterFindingRequest request = Request with { PullRequest = PullRequestPayloadMapper.FromDomain(observation) };

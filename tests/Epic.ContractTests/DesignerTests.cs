@@ -2082,7 +2082,7 @@ public sealed class DesignerTests
                 }
                 else
                 {
-                    await EpicDatabaseMigrator.ApplyAsync(file, Cancellation);
+                    await TestDatabase.CreateAsync(file, Cancellation);
                     await DesignerPersistence.VerifySchemaAsync(file, null, Cancellation);
                 }
 

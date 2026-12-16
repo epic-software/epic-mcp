@@ -1,4 +1,3 @@
-using System.IO.Pipelines;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Database.Migrations;
@@ -11,15 +10,13 @@ using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Findings;
+using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
-using TUnit.Core.Interfaces;
 
 namespace Epic.ContractTests;
 
@@ -27,11 +24,10 @@ namespace Epic.ContractTests;
 /// Checks Reviews tool contracts over a connected in-process MCP client and host.
 /// </summary>
 [Property("Boundary", "Contract")]
-[ParallelGroup("Reviews wire")]
-[ClassDataSource<ReviewsWireHost>(Shared = SharedType.PerTestSession)]
-public sealed class McpWireTests(ReviewsWireHost host)
+public sealed class McpWireTests
 {
-    private McpClient Sut => host.Fixture.Client;
+    private static Task<WireFixture> StartReviewsAsync(CancellationToken cancellationToken) =>
+        WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule(), cancellationToken: cancellationToken);
 
     /// <summary>
     /// An incoherent evidence payload produces a classified rejection through the registered write tool.
@@ -40,13 +36,14 @@ public sealed class McpWireTests(ReviewsWireHost host)
     [Arguments("""{"codeExcerpts":[{"reference":null,"text":"retry();"}]}""")]
     [Arguments("""{"citations":[null]}""")]
     [Arguments("""{"reproductionReport":{"plan":"Run the queue test.","executionRuns":[{"outcome":"Passed"}]}}""")]
-    public async Task RegisterFinding_InvalidEvidence_ReportsValidationAndRejected(string evidence)
+    public async Task RegisterFinding_InvalidEvidence_ReportsValidationAndRejected(string evidence, CancellationToken cancellationToken)
     {
+        await using WireFixture host = await StartReviewsAsync(cancellationToken);
         JsonObject request = JsonSerializer.SerializeToNode(Epic.Testing.CompositionCases.ValidArguments("reviews_finding_register")["request"], ModuleContract.Json)!.AsObject();
         request["operationKey"] = Guid.NewGuid().ToString("D");
         request["optionalEvidence"] = JsonNode.Parse(evidence);
 
-        CallToolResult result = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?> { ["request"] = request });
+        CallToolResult result = await host.Client.CallToolAsync("reviews_finding_register", new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
 
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(result.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Validation);
@@ -54,13 +51,14 @@ public sealed class McpWireTests(ReviewsWireHost host)
     }
 
     [Test, Property("Requirement", "mcp-wire")]
-    public async Task CallToolAsync_ProductionRegistration_ConstructsRequestAndProjectsResult()
+    public async Task CallToolAsync_ProductionRegistration_ConstructsRequestAndProjectsResult(CancellationToken cancellationToken)
     {
+        await using WireFixture host = await StartReviewsAsync(cancellationToken);
         // Arrange
         Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("reviews_finding_register");
 
         // Act
-        CallToolResult result = await Sut.CallToolAsync("reviews_finding_register", arguments);
+        CallToolResult result = await host.Client.CallToolAsync("reviews_finding_register", arguments, cancellationToken: cancellationToken);
 
         // Assert
         await Assert.That(result.IsError == true).IsFalse();
@@ -74,10 +72,11 @@ public sealed class McpWireTests(ReviewsWireHost host)
     /// Pins independent Reviews tool names and an input schema before a provider is contacted.
     /// </summary>
     [Test, Property("Requirement", "mcp-wire")]
-    public async Task ListToolsAsync_ReviewsRegistration_ExposesIndependentWireInventory()
+    public async Task ListToolsAsync_ReviewsRegistration_ExposesIndependentWireInventory(CancellationToken cancellationToken)
     {
+        await using WireFixture host = await StartReviewsAsync(cancellationToken);
         // Arrange
-        IList<McpClientTool> tools = await Sut.ListToolsAsync();
+        IList<McpClientTool> tools = await host.Client.ListToolsAsync(cancellationToken: cancellationToken);
 
         // Act
         IOrderedEnumerable<string> actual = tools.Select(tool => tool.Name).Order(StringComparer.Ordinal);
@@ -94,13 +93,14 @@ public sealed class McpWireTests(ReviewsWireHost host)
     [Test, Property("Requirement", "mcp-wire")]
     public async Task ReadResource_RecentFindings_ContainsTheRegisteredFinding(CancellationToken cancellationToken)
     {
+        await using WireFixture host = await StartReviewsAsync(cancellationToken);
         // Arrange
         var request = new RegisterFindingRequest("wire-resource", "Resource read", "Read the recent findings.",
             "owner", "repo", "revision", 1, "High", "", FixtureIds.Repository);
-        await host.Fixture.Services.GetRequiredService<FindingService>().RegisterAsync(request, cancellationToken);
+        await host.Services.GetRequiredService<FindingService>().RegisterAsync(request, cancellationToken);
 
         // Act
-        ReadResourceResult result = await Sut.ReadResourceAsync("findings://recent", cancellationToken: cancellationToken);
+        ReadResourceResult result = await host.Client.ReadResourceAsync("findings://recent", cancellationToken: cancellationToken);
 
         // Assert
         TextResourceContents resource = await Assert.That(result.Contents.OfType<TextResourceContents>()).HasSingleItem();
@@ -110,8 +110,9 @@ public sealed class McpWireTests(ReviewsWireHost host)
     }
 
     [Test, Property("Requirement", "finding-registration-wire")]
-    public async Task CallToolAsync_FindingPullRequest_PreservesThePublicObservationFields()
+    public async Task CallToolAsync_FindingPullRequest_PreservesThePublicObservationFields(CancellationToken cancellationToken)
     {
+        await using WireFixture host = await StartReviewsAsync(cancellationToken);
         // Arrange
         JsonObject pull = JsonNode.Parse("""
             {
@@ -139,12 +140,12 @@ public sealed class McpWireTests(ReviewsWireHost host)
         request["pullRequest"] = pull.DeepClone();
 
         // Act
-        CallToolResult registered = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?> { ["request"] = request });
+        CallToolResult registered = await host.Client.CallToolAsync("reviews_finding_register", new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
 
         // Assert
         await Assert.That(registered.IsError == true).IsFalse().Because(string.Join("", registered.Content.OfType<TextContentBlock>().Select(block => block.Text)));
         var id = JsonNode.Parse(((await Assert.That(registered.Content.Single()).IsTypeOf<TextContentBlock>())!).Text)!["id"]!.GetValue<string>();
-        CallToolResult result = await Sut.CallToolAsync("reviews_finding_get", new Dictionary<string, object?> { ["id"] = id });
+        CallToolResult result = await host.Client.CallToolAsync("reviews_finding_get", new Dictionary<string, object?> { ["id"] = id }, cancellationToken: cancellationToken);
         await Assert.That(result.IsError == true).IsFalse();
 
         pull["reference"] = "number:42";
@@ -153,32 +154,33 @@ public sealed class McpWireTests(ReviewsWireHost host)
     }
 
     [Test, Property("Requirement", "finding-registration-wire")]
-    public async Task CallToolAsync_RegistrationRejectsLegacyAndConflictingRequests()
+    public async Task CallToolAsync_RegistrationRejectsLegacyAndConflictingRequests(CancellationToken cancellationToken)
     {
+        await using WireFixture host = await StartReviewsAsync(cancellationToken);
         // Arrange
         var request = new Epic.Reviews.Contracts.Findings.RegisterFindingRequest("wire-conflict", "Conflict example", "Description 43",
             "owner-17", "repo-19", "wire-conflict-revision", 1, "High", "", FixtureIds.Repository);
 
         // Act
-        CallToolResult legacy = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?>
+        CallToolResult legacy = await host.Client.CallToolAsync("reviews_finding_register", new Dictionary<string, object?>
         {
             ["request"] = new { operationKey = request.OperationKey, title = request.Title, description = request.ShortDescription }
-        });
+        }, cancellationToken: cancellationToken);
 
         // Assert
         await Assert.That(legacy.IsError).IsTrue();
         await Assert.That((legacy.Content.OfType<TextContentBlock>().Single()).Text).Contains("repository ID is required", StringComparison.Ordinal);
 
-        CallToolResult valid = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?> { ["request"] = request });
+        CallToolResult valid = await host.Client.CallToolAsync("reviews_finding_register", new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
         await Assert.That(valid.IsError == true).IsFalse();
-        CallToolResult conflict = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?>
+        CallToolResult conflict = await host.Client.CallToolAsync("reviews_finding_register", new Dictionary<string, object?>
         {
             ["request"] = request with { OwnerReference = "different-owner" }
-        });
+        }, cancellationToken: cancellationToken);
         await Assert.That(conflict.IsError).IsTrue();
         // The client must learn why the write was rejected, not only that it failed.
         await Assert.That((conflict.Content.OfType<TextContentBlock>().Single()).Text).IsNotEqualTo("An error occurred invoking 'reviews_finding_register'.");
-        CallToolResult query = await Sut.CallToolAsync("reviews_findings_query", new Dictionary<string, object?> { ["text"] = "Conflict example" });
+        CallToolResult query = await host.Client.CallToolAsync("reviews_findings_query", new Dictionary<string, object?> { ["text"] = "Conflict example" }, cancellationToken: cancellationToken);
         using var rows = JsonDocument.Parse((await Assert.That(query.Content.OfType<TextContentBlock>()).HasSingleItem()).Text);
         await Assert.That(rows.RootElement.GetProperty("findings").EnumerateArray()).HasSingleItem();
     }
@@ -258,7 +260,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
             services.AddSingleton<IPullRequestHeadReader>(provider);
             services.AddSingleton<IWorkspaceWorktrees>(provider);
             services.AddSingleton<PullRequestWorktrees>();
-        });
+        }, cancellationToken: cancellationToken);
 
         var arguments = new Dictionary<string, object?>
         {
@@ -328,8 +330,9 @@ public sealed class McpWireTests(ReviewsWireHost host)
     /// Checks the structured validation classification returned over MCP for a blank finding title.
     /// </summary>
     [Test, Property("Requirement", "mcp-wire")]
-    public async Task CallToolAsync_FindingWithEmptyTitle_ReturnsValidationError()
+    public async Task CallToolAsync_FindingWithEmptyTitle_ReturnsValidationError(CancellationToken cancellationToken)
     {
+        await using WireFixture host = await StartReviewsAsync(cancellationToken);
         // Arrange
         Dictionary<string, object?> arguments = Epic.Testing.CompositionCases.ValidArguments("reviews_finding_register");
         JsonObject request = JsonSerializer.SerializeToNode(arguments["request"], ModuleContract.Json)!.AsObject();
@@ -339,25 +342,13 @@ public sealed class McpWireTests(ReviewsWireHost host)
         arguments["request"] = request;
 
         // Act
-        CallToolResult result = await Sut.CallToolAsync("reviews_finding_register", arguments);
+        CallToolResult result = await host.Client.CallToolAsync("reviews_finding_register", arguments, cancellationToken: cancellationToken);
 
         // Assert
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(result.Meta?[ToolResults.FailureKey]?["failure"]?.GetValue<string>()).IsEqualTo(nameof(ModuleFailure.Validation));
         await Assert.That(result.Content.OfType<TextContentBlock>().Single().Text).Contains("nonblank", StringComparison.OrdinalIgnoreCase);
     }
-}
-
-/// <summary>
-/// Opens the in-process MCP and temporary SQL dependencies shared by the wire suite.
-/// </summary>
-public sealed class ReviewsWireHost : IAsyncInitializer, IAsyncDisposable
-{
-    internal WireFixture Fixture { get; private set; } = null!;
-
-    public async Task InitializeAsync() => Fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
-
-    public ValueTask DisposeAsync() => Fixture.DisposeAsync();
 }
 
 /// <summary>
@@ -371,18 +362,18 @@ internal sealed class WireFixture : IAsyncDisposable
             new(ReviewWorktreeEligibility.Ready, Path.GetTempPath());
     }
 
-    private readonly IHost _host;
+    private readonly InMemoryMcpSession _session;
     private readonly TemporaryDirectory _storage;
-    internal McpClient Client { get; private set; } = null!;
-    internal IServiceProvider Services => _host.Services;
-    private WireFixture(IHost host, TemporaryDirectory storage, string databasePath)
+    internal McpClient Client => _session.Client;
+    internal IServiceProvider Services => _session.Services;
+    internal string DatabasePath { get; }
+
+    private WireFixture(InMemoryMcpSession session, TemporaryDirectory storage, string databasePath)
     {
-        this._host = host;
-        this._storage = storage;
+        _session = session;
+        _storage = storage;
         DatabasePath = databasePath;
     }
-
-    internal string DatabasePath { get; }
 
     /// <summary>
     /// Starts a host for the selected module and connects the client through its production tool registration.
@@ -392,73 +383,85 @@ internal sealed class WireFixture : IAsyncDisposable
     /// supply <paramref name="capabilities"/> to connect as a client that declares them, such as MCP Apps support.</remarks>
     /// <returns>A started fixture whose host, client and database the caller owns through <see cref="DisposeAsync"/>.</returns>
     internal static async Task<WireFixture> StartAsync(IMcpModule module, IPullRequestQueryService? source = null, IGitOriginQueryService? origins = null,
-        ClientCapabilities? capabilities = null, Action<IServiceCollection>? configure = null)
+        ClientCapabilities? capabilities = null, Action<IServiceCollection>? configure = null, CancellationToken cancellationToken = default)
     {
-        var input = new Pipe();
-        var output = new Pipe();
-        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-        builder.Logging.ClearProviders();
-        builder.Services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
-        IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
-            .WithToolBoundary().WithAppResourceBoundary();
         var storage = new TemporaryDirectory();
         string path = Path.Combine(storage.Path, module.Id + ".db");
-        if (module is Epic.Modules.Reviews.ReviewsModule)
+        bool reviews = module is Epic.Modules.Reviews.ReviewsModule;
+        bool designer = module is DesignerModule;
+        try
         {
-            await Epic.Testing.TestDatabase.CreateAsync(path);
-            await Epic.Testing.CatalogSeed.EnsureRepositoryAsync(path);
-            builder.Services.AddReviewsPersistence(path);
-            builder.Services.AddWorkspacePersistence(path);
-            builder.Services.AddSingleton<Epic.Reviews.Findings.FindingService>();
-            builder.Services.AddSingleton<IFindingService>(provider => provider.GetRequiredService<FindingService>());
-            builder.Services.AddSingleton<IWorkspaceHostedCommitVerifier>(LocalOnlyHostedCommitVerifier.Instance);
-            builder.Services.AddSingleton<IFlagRegistrationService, FlagRegistrationService>();
-            builder.Services.AddSingleton<Epic.Reviews.IRepositoryPullRequestService, Epic.Reviews.RepositoryPullRequests>();
-            builder.Services.AddSingleton<Epic.Reviews.IPullRequestReviewService, Epic.Reviews.PullRequestReviews>();
-            builder.Services.AddSingleton<IGitOriginQueryService>(origins ?? new Epic.Infra.Git.GitOriginQueryService());
-            builder.Services.AddSingleton<IWorkspaceWorktreeEligibility, FixtureWorktreeEligibility>();
-            builder.Services.AddSingleton<IPullRequestQueryService>(source ?? new Epic.Modules.Reviews.RoutingPullRequestServices([]));
+            if (reviews || designer)
+            {
+                await Epic.Testing.TestDatabase.CreateAsync(path, cancellationToken);
+            }
+
+            if (reviews)
+            {
+                await Epic.Testing.CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: cancellationToken);
+            }
+
+            InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(Configure, cancellationToken, capabilities, InitializeAsync);
+            return new(session, storage, path);
         }
-        else if (module is DesignerModule)
+        catch (Exception startupFailure)
         {
-            await Epic.Testing.TestDatabase.CreateAsync(path);
-            builder.Services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
-            DesignerModule.ConfigureServices(builder.Services, path);
-        }
-        else
-        {
-            module.ConfigureServices(builder.Services);
+            try
+            {
+                storage.Dispose();
+            }
+            catch (Exception cleanupFailure)
+            {
+                throw new AggregateException(startupFailure, cleanupFailure);
+            }
+
+            throw;
         }
 
-        configure?.Invoke(builder.Services);
-        module.ConfigureMcp(mcp);
-        IHost host = builder.Build();
-        var fixture = new WireFixture(host, storage, path);
-        if (module is Epic.Modules.Reviews.ReviewsModule)
+        void Configure(IServiceCollection services, IMcpServerBuilder mcp)
         {
-            await ReviewsPersistence.VerifySchemaAsync(fixture.DatabasePath, CancellationToken.None);
-        }
-        else if (module is DesignerModule)
-        {
-            await DesignerPersistence.VerifySchemaAsync(path, null, CancellationToken.None);
-        }
-        else
-        {
-            await module.InitializeAsync(host.Services, CancellationToken.None);
+            mcp.WithToolBoundary().WithAppResourceBoundary();
+            services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
+            if (reviews)
+            {
+                services.AddReviewsPersistence(path);
+                services.AddWorkspacePersistence(path);
+                services.AddSingleton<Epic.Reviews.Findings.FindingService>();
+                services.AddSingleton<IFindingService>(provider => provider.GetRequiredService<FindingService>());
+                services.AddSingleton<IWorkspaceHostedCommitVerifier>(LocalOnlyHostedCommitVerifier.Instance);
+                services.AddSingleton<IFlagRegistrationService, FlagRegistrationService>();
+                services.AddSingleton<Epic.Reviews.IRepositoryPullRequestService, Epic.Reviews.RepositoryPullRequests>();
+                services.AddSingleton<Epic.Reviews.IPullRequestReviewService, Epic.Reviews.PullRequestReviews>();
+                services.AddSingleton<IGitOriginQueryService>(origins ?? new Epic.Infra.Git.GitOriginQueryService());
+                services.AddSingleton<IWorkspaceWorktreeEligibility, FixtureWorktreeEligibility>();
+                services.AddSingleton<IPullRequestQueryService>(source ?? new Epic.Modules.Reviews.RoutingPullRequestServices([]));
+            }
+            else if (designer)
+            {
+                services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
+                DesignerModule.ConfigureServices(services, path);
+            }
+            else
+            {
+                module.ConfigureServices(services);
+            }
+
+            configure?.Invoke(services);
+            module.ConfigureMcp(mcp);
         }
 
-        await host.StartAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        fixture.Client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
-            new McpClientOptions { Capabilities = capabilities }, cancellationToken: timeout.Token);
-        return fixture;
+        Task InitializeAsync(IServiceProvider services, CancellationToken token) => module switch
+        {
+            Epic.Modules.Reviews.ReviewsModule => ReviewsPersistence.VerifySchemaAsync(path, token).AsTask(),
+            DesignerModule => DesignerPersistence.VerifySchemaAsync(path, null, token).AsTask(),
+            _ => module.InitializeAsync(services, token).AsTask()
+        };
     }
 
-    public async ValueTask DisposeAsync()
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => FixtureCleanup.RunAsync(_session.DisposeAsync, () =>
     {
-        await Client.DisposeAsync();
-        await _host.StopAsync();
-        _host.Dispose();
         _storage.Dispose();
-    }
+        return ValueTask.CompletedTask;
+    });
 }

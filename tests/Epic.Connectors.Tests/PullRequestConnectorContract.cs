@@ -62,217 +62,180 @@ public abstract class PullRequestConnectorContract
     /// reached.
     /// </summary>
     [Test]
-    public async Task Operations_RefuseAnOriginOfAnotherProviderBeforeCredentials()
+    [Arguments(ProviderOperation.List)]
+    [Arguments(ProviderOperation.Get)]
+    [Arguments(ProviderOperation.Details)]
+    [Arguments(ProviderOperation.Post)]
+    public async Task Operations_RefuseAnOriginOfAnotherProviderBeforeCredentials(ProviderOperation operation)
     {
-        // Arrange
         using ConnectorHarness provider = Sut;
+        Func<Task> act = () => Invoke(provider, operation, origin: provider.ForeignOrigin);
 
-        // Act
-        Func<Task>[] operations =
-        [
-            () => provider.Queries.ListActiveAsync(provider.ForeignOrigin, CancellationToken.None),
-            () => provider.Queries.GetAsync(provider.ForeignOrigin, provider.Identity, CancellationToken.None),
-            () => provider.Queries.GetDetailsAsync(provider.ForeignOrigin, provider.Identity, CancellationToken.None),
-            () => provider.Comments.PostAsync(provider.ForeignOrigin, provider.Identity, "Body", null, CancellationToken.None)
-        ];
-
-        // Assert
-        foreach (Func<Task> operation in operations)
-        {
-            PullRequestAccessException failure = (await Assert.That(operation).ThrowsExactly<PullRequestAccessException>())!;
-            await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.Validation);
-        }
-
-        await Assert.That(provider.CredentialReads).IsEqualTo(0);
-        await Assert.That(provider.ProviderCalls).IsEqualTo(0);
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.Validation);
+        await AssertNoTrafficAsync(provider);
     }
 
     /// <summary>
-    /// Refuses a missing, non-positive, overflowing or non-numeric reference as invalid input, before
-    /// credentials are read or the provider is reached.
+    /// Refuses a missing, non-positive, overflowing or non-numeric reference before credentials or provider calls.
     /// </summary>
     [Test]
-    [Arguments(null)]
-    [Arguments("number:0")]
-    [Arguments("number:2147483648")]
-    [Arguments("external:42")]
-    public async Task Operations_RefuseAnUnusableReferenceBeforeCredentials(string? reference)
+    [Arguments(ProviderOperation.Get, null)]
+    [Arguments(ProviderOperation.Get, "number:0")]
+    [Arguments(ProviderOperation.Get, "number:2147483648")]
+    [Arguments(ProviderOperation.Get, "external:42")]
+    [Arguments(ProviderOperation.Details, null)]
+    [Arguments(ProviderOperation.Details, "number:0")]
+    [Arguments(ProviderOperation.Details, "number:2147483648")]
+    [Arguments(ProviderOperation.Details, "external:42")]
+    [Arguments(ProviderOperation.Post, null)]
+    [Arguments(ProviderOperation.Post, "number:0")]
+    [Arguments(ProviderOperation.Post, "number:2147483648")]
+    [Arguments(ProviderOperation.Post, "external:42")]
+    public async Task Operations_RefuseAnUnusableReferenceBeforeCredentials(ProviderOperation operation, string? reference)
     {
-        // Arrange
         using ConnectorHarness provider = Sut;
         PullRequestLocatorDto identity = provider.Identity with { Reference = reference! };
+        Func<Task> act = () => Invoke(provider, operation, identity: identity);
 
-        // Act
-        Func<Task>[] operations =
-        [
-            () => provider.Queries.GetAsync(provider.Origin, identity, CancellationToken.None),
-            () => provider.Queries.GetDetailsAsync(provider.Origin, identity, CancellationToken.None),
-            () => provider.Comments.PostAsync(provider.Origin, identity, "Body", null, CancellationToken.None)
-        ];
-
-        // Assert
-        foreach (Func<Task> operation in operations)
-        {
-            PullRequestAccessException failure = (await Assert.That(operation).ThrowsExactly<PullRequestAccessException>())!;
-            await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.Validation);
-        }
-
-        await Assert.That(provider.CredentialReads).IsEqualTo(0);
-        await Assert.That(provider.ProviderCalls).IsEqualTo(0);
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.Validation);
+        await AssertNoTrafficAsync(provider);
     }
 
     /// <summary>
-    /// Reports an identity mismatch for a well-formed identity of another organization than the origin, before
-    /// credentials are read or the provider is reached.
+    /// Reports an organization mismatch before credentials or provider calls.
     /// </summary>
     [Test]
-    public async Task Operations_RejectAnIdentityOfAnotherOrganizationBeforeCredentials()
+    [Arguments(ProviderOperation.Get)]
+    [Arguments(ProviderOperation.Details)]
+    [Arguments(ProviderOperation.Post)]
+    public async Task Operations_RejectAnIdentityOfAnotherOrganizationBeforeCredentials(ProviderOperation operation)
     {
-        // Arrange
         using ConnectorHarness provider = Sut;
-        PullRequestLocatorDto identity = provider.IdentityOfAnotherOrganization;
+        Func<Task> act = () => Invoke(provider, operation, identity: provider.IdentityOfAnotherOrganization);
 
-        // Act
-        Func<Task>[] operations =
-        [
-            () => provider.Queries.GetAsync(provider.Origin, identity, CancellationToken.None),
-            () => provider.Queries.GetDetailsAsync(provider.Origin, identity, CancellationToken.None),
-            () => provider.Comments.PostAsync(provider.Origin, identity, "Body", null, CancellationToken.None)
-        ];
-
-        // Assert
-        foreach (Func<Task> operation in operations)
-        {
-            PullRequestAccessException failure = (await Assert.That(operation).ThrowsExactly<PullRequestAccessException>())!;
-            await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.IdentityMismatch);
-        }
-
-        await Assert.That(provider.CredentialReads).IsEqualTo(0);
-        await Assert.That(provider.ProviderCalls).IsEqualTo(0);
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.IdentityMismatch);
+        await AssertNoTrafficAsync(provider);
     }
 
     /// <summary>
-    /// Rejects empty comment text as an argument error in every operation that takes text, before credentials
-    /// are read or the provider is reached.
+    /// Rejects empty comment text before credentials or provider calls.
     /// </summary>
     [Test]
-    [Arguments("")]
-    [Arguments("   ")]
-    public async Task Comments_RejectEmptyTextBeforeCredentials(string content)
+    [Arguments(ProviderOperation.Post, "")]
+    [Arguments(ProviderOperation.Post, "   ")]
+    [Arguments(ProviderOperation.Reply, "")]
+    [Arguments(ProviderOperation.Reply, "   ")]
+    [Arguments(ProviderOperation.Edit, "")]
+    [Arguments(ProviderOperation.Edit, "   ")]
+    public async Task Comments_RejectEmptyTextBeforeCredentials(ProviderOperation operation, string content)
     {
-        // Arrange
         using ConnectorHarness provider = Sut;
-
-        // Act
-        Func<Task>[] operations =
-        [
-            () => provider.Comments.PostAsync(provider.Origin, provider.Identity, content, null, CancellationToken.None),
-            () => provider.Comments.ReplyAsync(provider.Origin, provider.Comment, content, CancellationToken.None),
-            () => provider.Comments.EditAsync(provider.Origin, provider.Comment, content, CancellationToken.None)
-        ];
-
-        // Assert
-        foreach (Func<Task> operation in operations)
-        {
-            await Assert.That(operation).ThrowsExactly<ArgumentException>();
-        }
-
-        await Assert.That(provider.CredentialReads).IsEqualTo(0);
-        await Assert.That(provider.ProviderCalls).IsEqualTo(0);
+        await Assert.That(() => Invoke(provider, operation, body: content)).ThrowsExactly<ArgumentException>();
+        await AssertNoTrafficAsync(provider);
     }
 
     /// <summary>
-    /// Rejects a comment reference whose id the provider cannot read as an argument error, before credentials
-    /// are read or the provider is reached.
+    /// Rejects an unreadable comment ID before credentials or provider calls.
     /// </summary>
     [Test]
-    public async Task Comments_RejectAnUnreadableCommentReferenceBeforeCredentials()
+    [Arguments(ProviderOperation.Reply)]
+    [Arguments(ProviderOperation.Edit)]
+    [Arguments(ProviderOperation.Delete)]
+    public async Task Comments_RejectAnUnreadableCommentReferenceBeforeCredentials(ProviderOperation operation)
     {
-        // Arrange
         using ConnectorHarness provider = Sut;
         CommentReferenceDto unreadable = provider.Comment with { CommentId = "not-a-number" };
 
-        // Act
-        Func<Task>[] operations =
-        [
-            () => provider.Comments.ReplyAsync(provider.Origin, unreadable, "Reply", CancellationToken.None),
-            () => provider.Comments.EditAsync(provider.Origin, unreadable, "Edit", CancellationToken.None),
-            () => provider.Comments.DeleteAsync(provider.Origin, unreadable, CancellationToken.None)
-        ];
-
-        // Assert
-        foreach (Func<Task> operation in operations)
-        {
-            await Assert.That(operation).ThrowsExactly<ArgumentException>();
-        }
-
-        await Assert.That(provider.CredentialReads).IsEqualTo(0);
-        await Assert.That(provider.ProviderCalls).IsEqualTo(0);
+        await Assert.That(() => Invoke(provider, operation, comment: unreadable)).ThrowsExactly<ArgumentException>();
+        await AssertNoTrafficAsync(provider);
     }
 
     /// <summary>
-    /// Returns a task from every call and delivers the failure through it, also for input that is refused
-    /// before anything else happens. A caller that collects tasks before awaiting them never sees a throw from
-    /// the call itself.
+    /// Returns a faulted task even when validation fails before the first provider call.
     /// </summary>
     [Test]
-    public async Task Operations_DeliverEveryFailureThroughTheReturnedTask()
+    [Arguments(ProviderOperation.Get, "Body", true)]
+    [Arguments(ProviderOperation.Details, "Body", true)]
+    [Arguments(ProviderOperation.Post, " ", false)]
+    [Arguments(ProviderOperation.Post, "Body", true)]
+    [Arguments(ProviderOperation.Reply, "Reply", false)]
+    [Arguments(ProviderOperation.Edit, "Edit", false)]
+    [Arguments(ProviderOperation.Delete, "Body", false)]
+    public async Task Operations_DeliverEveryFailureThroughTheReturnedTask(ProviderOperation operation, string body, bool invalidIdentity)
     {
-        // Arrange
         using ConnectorHarness provider = Sut;
-        PullRequestLocatorDto unusable = provider.Identity with { Reference = "external:42" };
+        PullRequestLocatorDto? identity = invalidIdentity ? provider.Identity with { Reference = "external:42" } : null;
         CommentReferenceDto unreadable = provider.Comment with { CommentId = "not-a-number" };
 
-        // Act
-        Func<Task>[] operations =
-        [
-            () => provider.Queries.GetAsync(provider.Origin, unusable, CancellationToken.None),
-            () => provider.Queries.GetDetailsAsync(provider.Origin, unusable, CancellationToken.None),
-            () => provider.Comments.PostAsync(provider.Origin, provider.Identity, " ", null, CancellationToken.None),
-            () => provider.Comments.PostAsync(provider.Origin, unusable, "Body", null, CancellationToken.None),
-            () => provider.Comments.ReplyAsync(provider.Origin, unreadable, "Reply", CancellationToken.None),
-            () => provider.Comments.EditAsync(provider.Origin, unreadable, "Edit", CancellationToken.None),
-            () => provider.Comments.DeleteAsync(provider.Origin, unreadable, CancellationToken.None)
-        ];
+        Task pending = Invoke(provider, operation, identity: identity, comment: unreadable, body: body);
 
-        // Assert
-        foreach (Func<Task> operation in operations)
+        if (invalidIdentity)
         {
-            Task pending = operation();
-            await Assert.That(() => pending).Throws<Exception>();
+            await Assert.That(() => pending).ThrowsExactly<PullRequestAccessException>();
+        }
+        else
+        {
+            await Assert.That(() => pending).ThrowsExactly<ArgumentException>();
         }
     }
 
     /// <summary>
-    /// Honors a call that is already cancelled in all seven operations, before credentials are read or the
-    /// provider is reached.
+    /// Honors pre-cancellation before credentials or provider calls.
     /// </summary>
     [Test]
-    public async Task Operations_HonorACancelledCallBeforeCredentials()
+    [Arguments(ProviderOperation.List)]
+    [Arguments(ProviderOperation.Get)]
+    [Arguments(ProviderOperation.Details)]
+    [Arguments(ProviderOperation.Post)]
+    [Arguments(ProviderOperation.Reply)]
+    [Arguments(ProviderOperation.Edit)]
+    [Arguments(ProviderOperation.Delete)]
+    public async Task Operations_HonorACancelledCallBeforeCredentials(ProviderOperation operation)
     {
-        // Arrange
         using ConnectorHarness provider = Sut;
         var cancelled = new CancellationToken(canceled: true);
         provider.Expect(cancelled);
 
-        // Act
-        Func<Task>[] operations =
-        [
-            () => provider.Queries.ListActiveAsync(provider.Origin, cancelled),
-            () => provider.Queries.GetAsync(provider.Origin, provider.Identity, cancelled),
-            () => provider.Queries.GetDetailsAsync(provider.Origin, provider.Identity, cancelled),
-            () => provider.Comments.PostAsync(provider.Origin, provider.Identity, "Body", null, cancelled),
-            () => provider.Comments.ReplyAsync(provider.Origin, provider.Comment, "Reply", cancelled),
-            () => provider.Comments.EditAsync(provider.Origin, provider.Comment, "Edit", cancelled),
-            () => provider.Comments.DeleteAsync(provider.Origin, provider.Comment, cancelled)
-        ];
+        await Assert.That(() => Invoke(provider, operation, cancellationToken: cancelled)).Throws<OperationCanceledException>();
+        await AssertNoTrafficAsync(provider);
+    }
 
-        // Assert
-        foreach (Func<Task> operation in operations)
+    /// <summary>
+    /// Names the public operation so a failing contract case identifies its entry point.
+    /// </summary>
+    public enum ProviderOperation
+    {
+        List,
+        Get,
+        Details,
+        Post,
+        Reply,
+        Edit,
+        Delete
+    }
+
+    private static Task Invoke(ConnectorHarness provider, ProviderOperation operation, string? origin = null,
+        PullRequestLocatorDto? identity = null, CommentReferenceDto? comment = null, string body = "Body", CancellationToken cancellationToken = default)
+    {
+        origin ??= provider.Origin;
+        return operation switch
         {
-            await Assert.That(operation).Throws<OperationCanceledException>();
-        }
+            ProviderOperation.List => provider.Queries.ListActiveAsync(origin, cancellationToken),
+            ProviderOperation.Get => provider.Queries.GetAsync(origin, identity ?? provider.Identity, cancellationToken),
+            ProviderOperation.Details => provider.Queries.GetDetailsAsync(origin, identity ?? provider.Identity, cancellationToken),
+            ProviderOperation.Post => provider.Comments.PostAsync(origin, identity ?? provider.Identity, body, null, cancellationToken),
+            ProviderOperation.Reply => provider.Comments.ReplyAsync(origin, comment ?? provider.Comment, body, cancellationToken),
+            ProviderOperation.Edit => provider.Comments.EditAsync(origin, comment ?? provider.Comment, body, cancellationToken),
+            ProviderOperation.Delete => provider.Comments.DeleteAsync(origin, comment ?? provider.Comment, cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+    }
 
+    private static async Task AssertNoTrafficAsync(ConnectorHarness provider)
+    {
         await Assert.That(provider.CredentialReads).IsEqualTo(0);
         await Assert.That(provider.ProviderCalls).IsEqualTo(0);
     }

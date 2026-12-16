@@ -184,20 +184,20 @@ public sealed class WorkItemIndexTests : IDisposable
     [Arguments("Plain text with no dossier headings.")]
     [Arguments("# Another source\n\n## Custom section\n| Different | Columns |\n| --- | --- |\n")]
     [Arguments("# Dossier: <title>\n\n## Facts\nAn incomplete source report remains valid Markdown.")]
-    public async Task Upload_PreservesSourceFormattingWithoutApplyingAReportSchema(string markdown)
+    public async Task Upload_PreservesSourceFormattingWithoutApplyingAReportSchema(string markdown, CancellationToken cancellationToken)
     {
         // Arrange
         (string? database, Guid folderId) = await PrepareAsync(_directory.Path);
-        IndexTestApplication.IndexToolCalls tools = Sut.Tools(new Authorization());
+        IndexTestApplication.IndexToolCalls tools = Sut.Tools(new Authorization(), cancellationToken);
 
         // Act
-        CallToolResult saved = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "report.md",
-            Encode(markdown), null, null, CancellationToken.None);
+        CallToolResult saved = await tools.UploadAsync(Guid.NewGuid(), s_workspaceId, "research", folderId, "report.md",
+            Encode(markdown), null, null);
 
         // Assert
         await Assert.That(saved.IsError).IsNotEqualTo(true);
         var id = saved.StructuredContent!.Value.GetProperty("receipt").GetProperty("documentId").GetString()!;
-        await Assert.That(tools.Read(s_workspaceId, "research", id).StructuredContent!.Value.GetProperty("markdown").GetString()).IsEqualTo(markdown);
+        await Assert.That((await tools.ReadAsync(s_workspaceId, "research", id)).StructuredContent!.Value.GetProperty("markdown").GetString()).IsEqualTo(markdown);
         await Assert.That(await CountAsync(database)).IsEqualTo(1L);
     }
 
@@ -208,7 +208,7 @@ public sealed class WorkItemIndexTests : IDisposable
     [Arguments("filename")]
     [Arguments("utf8")]
     [Arguments("size")]
-    public async Task Upload_RejectsInvalidDestinationNamesEncodingAndOversizedBodies(string defect)
+    public async Task Upload_RejectsInvalidDestinationNamesEncodingAndOversizedBodies(string defect, CancellationToken cancellationToken)
     {
         // Arrange
         (string? database, Guid folderId) = await PrepareAsync(_directory.Path);
@@ -220,10 +220,10 @@ public sealed class WorkItemIndexTests : IDisposable
         };
 
         // Act
-        CallToolResult result = Sut.Tools(new Authorization()).Upload(Guid.NewGuid(),
+        CallToolResult result = await Sut.Tools(new Authorization(), cancellationToken).UploadAsync(Guid.NewGuid(),
             defect == "workspace" ? Guid.NewGuid() : s_workspaceId, defect == "index" ? "other" : "research",
             defect == "folder" ? Guid.NewGuid() : folderId, defect == "filename" ? "../work-item-42.md" : "work-item-42.md",
-            contentBase64, null, null, CancellationToken.None);
+            contentBase64, null, null);
 
         // Assert
         await Assert.That(result.IsError).IsTrue();
@@ -231,23 +231,23 @@ public sealed class WorkItemIndexTests : IDisposable
     }
 
     [Test]
-    public async Task Upload_CancellationAndPayloadFailureLeaveNoPartialDocument()
+    public async Task Upload_CancellationAndPayloadFailureLeaveNoPartialDocument(CancellationToken cancellationToken)
     {
         // Arrange
         (string? database, Guid folderId) = await PrepareAsync(_directory.Path);
-        IndexTestApplication.IndexToolCalls tools = Sut.Tools(new Authorization());
+        IndexTestApplication.IndexToolCalls tools = Sut.Tools(new Authorization(), cancellationToken);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
         // Act
-        Func<CallToolResult> act = () => tools.Upload(Guid.NewGuid(),
+        Func<Task> act = () => tools.UploadAsync(Guid.NewGuid(),
             s_workspaceId, "research", folderId, "work-item-42.md", Encode(Dossier), null, null, cancellation.Token);
 
         // Assert
         await Assert.That(act).Throws<OperationCanceledException>();
         await Assert.That(await CountAsync(database)).IsEqualTo(0L);
         await SqlAsync(database, "CREATE TRIGGER FailDossier BEFORE INSERT ON IndexDocumentPayloads BEGIN SELECT RAISE(ABORT, 'test rollback'); END;");
-        CallToolResult failed = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "work-item-42.md", Encode(Dossier), null, null, CancellationToken.None);
+        CallToolResult failed = await tools.UploadAsync(Guid.NewGuid(), s_workspaceId, "research", folderId, "work-item-42.md", Encode(Dossier), null, null);
         await Assert.That(failed.IsError).IsTrue();
         await Assert.That(await CountAsync(database)).IsEqualTo(0L);
     }
@@ -255,20 +255,20 @@ public sealed class WorkItemIndexTests : IDisposable
     [Test]
     [Arguments(null, "report")]
     [Arguments("Chosen report title", "Chosen report title")]
-    public async Task Upload_UsesExplicitMetadataOrTheFilenameInsteadOfParsingSourceHeadings(string? title, string expected)
+    public async Task Upload_UsesExplicitMetadataOrTheFilenameInsteadOfParsingSourceHeadings(string? title, string expected, CancellationToken cancellationToken)
     {
         // Arrange
         (string? database, Guid folderId) = await PrepareAsync(_directory.Path);
-        IndexTestApplication.IndexToolCalls tools = Sut.Tools(new Authorization());
+        IndexTestApplication.IndexToolCalls tools = Sut.Tools(new Authorization(), cancellationToken);
 
         // Act
-        CallToolResult result = tools.Upload(Guid.NewGuid(), s_workspaceId, "research", folderId, "report.md",
-            Encode(Dossier), title, null, CancellationToken.None);
+        CallToolResult result = await tools.UploadAsync(Guid.NewGuid(), s_workspaceId, "research", folderId, "report.md",
+            Encode(Dossier), title, null);
 
         // Assert
         await Assert.That(result.IsError).IsNotEqualTo(true);
         await Assert.That(result.StructuredContent!.Value.GetProperty("created").GetBoolean()).IsTrue();
-        JsonElement metadata = await Assert.That(tools.Sources(s_workspaceId, "research").StructuredContent!.Value.GetProperty("documents").EnumerateArray()).HasSingleItem();
+        JsonElement metadata = await Assert.That((await tools.SourcesAsync(s_workspaceId, "research")).StructuredContent!.Value.GetProperty("documents").EnumerateArray()).HasSingleItem();
         await Assert.That(metadata.GetProperty("title").GetString()).IsEqualTo(expected);
     }
 

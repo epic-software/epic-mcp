@@ -154,22 +154,6 @@ public sealed class AdapterTests : IDisposable
     }
 }
 
-/// <summary>
-/// Randomness isolates storage paths; semantic fixture identities remain fixed.
-/// </summary>
-internal sealed class TemporaryDirectory : IDisposable
-{
-    internal string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "epic-contracts", Guid.NewGuid().ToString("N"));
-    internal TemporaryDirectory() => Directory.CreateDirectory(Path);
-    public void Dispose()
-    {
-        // Connections are pooled, so the provider still holds the database file. A connection that a test
-        // never returned stays open and makes the delete fail, which is how a leak shows up.
-        EpicDatabase.ReleasePooledConnections();
-        Directory.Delete(Path, recursive: true);
-    }
-}
-
 internal static class FixtureIds
 {
     internal static readonly Guid Repository = new("10000000-0000-0000-0000-000000000001");

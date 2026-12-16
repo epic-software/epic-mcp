@@ -134,7 +134,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
     {
         // Arrange
         RecentSelections seed = await s_recentSelections.Value;
-        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient);
+        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient, cancellationToken: cancellationToken);
         var chat = new { authority = RecentAccount, threadId = "new-chat-" + module };
 
         // Act
@@ -161,7 +161,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
     {
         // Arrange
         RecentSelections seed = await s_recentSelections.Value;
-        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient);
+        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient, cancellationToken: cancellationToken);
         Dictionary<string, object?> arguments = new() { ["module"] = "index" };
         if (otherAccount)
         {
@@ -191,7 +191,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
     {
         // Arrange
         RecentSelections seed = await s_recentSelections.Value;
-        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient);
+        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient, cancellationToken: cancellationToken);
         string unique = Guid.NewGuid().ToString("N");
         var chat = new { authority = RecentAccount, threadId = "chat-" + unique, projectId = "project-" + unique };
         Dictionary<string, object?> arguments = new() { ["module"] = "index", ["context"] = chat };
@@ -224,7 +224,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         RecentSelections seed = await s_recentSelections.Value;
         Dictionary<string, string?> environment = seed.Environment();
         environment["MCP_ALLOWED_WORKSPACES"] = CatalogSeed.Workspace.ToString("D");
-        await using ServerProcess limited = await ServerProcess.StartAsync(RecentModules, extra: environment, capabilities: ServerProcess.AppsClient);
+        await using ServerProcess limited = await ServerProcess.StartAsync(RecentModules, extra: environment, capabilities: ServerProcess.AppsClient, cancellationToken: cancellationToken);
         var chat = new { authority = RecentAccount, threadId = "limited-chat" };
 
         // Act
@@ -242,7 +242,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         RecentSelections seed = await s_recentSelections.Value;
         Dictionary<string, string?> environment = seed.Environment();
         environment["MCP_ALLOWED_ACTIONS"] = "workspace.read";
-        await using ServerProcess readOnly = await ServerProcess.StartAsync("workspace", extra: environment, capabilities: ServerProcess.AppsClient);
+        await using ServerProcess readOnly = await ServerProcess.StartAsync("workspace", extra: environment, capabilities: ServerProcess.AppsClient, cancellationToken: cancellationToken);
         var chat = new { authority = RecentAccount, threadId = "read-only-chat" };
 
         // Act
@@ -266,7 +266,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         // Arrange
         // The table is renamed, so this case has its own database.
         RecentSelections seed = await SeedRecentSelectionsAsync();
-        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient);
+        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient, cancellationToken: cancellationToken);
         await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = seed.Database, Pooling = false }.ToString()))
         {
             await connection.OpenAsync(cancellationToken);
@@ -302,7 +302,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         // Arrange
         // Keep the populated feed independent of other cases that use the shared Application host.
         await using ServerProcess server = await ServerProcess.StartAsync("workspace,reviews,workspace-catalog", seedCatalog: true,
-            capabilities: ServerProcess.AppsClient);
+            capabilities: ServerProcess.AppsClient, cancellationToken: cancellationToken);
         McpClient client = server.Client;
         const string flag = "workflow-retry";
         var request = new

@@ -99,8 +99,20 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
     /// <returns>A read failure.</returns>
     internal static WorkspaceStorageException ReadUnavailable() => new(outcomeUnknown: false, readFailure: true);
 
+    /// <summary>
+    /// Opens a handle that shares committed rows but keeps its own workspace limit.
+    /// </summary>
+    internal IWorkspaceCheckoutStore WithAccess(WorkspaceAccess access)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        return new ScopedStore(this, access);
+    }
+
     /// <inheritdoc />
-    public T Read<T>(Func<IWorkspaceCheckoutReader, T> read, CancellationToken cancellationToken)
+    public T Read<T>(Func<IWorkspaceCheckoutReader, T> read, CancellationToken cancellationToken) =>
+        Read(read, access: null, cancellationToken);
+
+    private T Read<T>(Func<IWorkspaceCheckoutReader, T> read, WorkspaceAccess? access, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(read);
         lock (_gate)
@@ -112,7 +124,7 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
                 throw failure;
             }
 
-            var session = new Session(_committed, Access, writable: false);
+            var session = new Session(_committed, access ?? Access, writable: false);
             try
             {
                 return read(session);
@@ -125,7 +137,10 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
     }
 
     /// <inheritdoc />
-    public T Write<T>(Func<IWorkspaceCheckoutWriter, T> write, CancellationToken cancellationToken)
+    public T Write<T>(Func<IWorkspaceCheckoutWriter, T> write, CancellationToken cancellationToken) =>
+        Write(write, access: null, cancellationToken);
+
+    private T Write<T>(Func<IWorkspaceCheckoutWriter, T> write, WorkspaceAccess? access, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(write);
         lock (_gate)
@@ -140,7 +155,7 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
             }
 
             Rows staged = _committed.Copy();
-            var session = new Session(staged, Access, writable: true);
+            var session = new Session(staged, access ?? Access, writable: true);
             T result;
             try
             {
@@ -173,6 +188,17 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
 
             return result;
         }
+    }
+
+    private sealed class ScopedStore(InMemoryWorkspaceCheckoutStore store, WorkspaceAccess access) : IWorkspaceCheckoutStore
+    {
+        /// <inheritdoc />
+        public T Read<T>(Func<IWorkspaceCheckoutReader, T> read, CancellationToken cancellationToken) =>
+            store.Read(read, access, cancellationToken);
+
+        /// <inheritdoc />
+        public T Write<T>(Func<IWorkspaceCheckoutWriter, T> write, CancellationToken cancellationToken) =>
+            store.Write(write, access, cancellationToken);
     }
 
     /// <summary>

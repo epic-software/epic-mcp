@@ -2,6 +2,7 @@
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <Compile Include="../Fixtures/WorkspaceCheckoutStoreContract.cs" Link="Fixtures/WorkspaceCheckoutStoreContract.cs" />
     <Compile Include="../Fixtures/FixedProviderCredentials.cs" Link="Fixtures/FixedProviderCredentials.cs" />
     <PackageReference Include="TUnit.Mocks" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />

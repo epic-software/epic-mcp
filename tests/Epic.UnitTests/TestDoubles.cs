@@ -3,7 +3,6 @@ using Epic.Reviews;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.PullRequests;
-using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
@@ -67,24 +66,6 @@ internal sealed class FindingStorageDouble : IFindingStorageService
             return ValueTask.CompletedTask;
         }
     }
-}
-
-/// <summary>
-/// Answers catalog registration lookups for one repository and fails every other catalog call.
-/// </summary>
-internal sealed class RepositoryCatalogDouble(Guid repositoryId, params HostedRepository[] hosted) : IWorkspaceCatalogQueryService
-{
-    internal int Lookups { get; private set; }
-
-    public RepositoryRegistration? FindRepository(Guid id, CancellationToken cancellationToken = default)
-    {
-        Lookups++;
-        return id == repositoryId ? new(id, hosted) : null;
-    }
-
-    public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    public WorkspaceSummary? FindWorkspace(Guid workspaceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }
 
 /// <summary>

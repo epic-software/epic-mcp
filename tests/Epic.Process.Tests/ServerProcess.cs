@@ -40,59 +40,63 @@ internal sealed class ServerProcess : IAsyncDisposable
     }
     public const string Token = "epic-test-token-with-at-least-32-characters";
 
-    public static async Task<ServerProcess> StartAsync(string? selection, string? hostDirectory = null, Dictionary<string, string?>? extra = null, ClientCapabilities? capabilities = null, bool seedCatalog = false)
+    public static async Task<ServerProcess> StartAsync(string? selection, string? hostDirectory = null, Dictionary<string, string?>? extra = null,
+        ClientCapabilities? capabilities = null, bool seedCatalog = false, CancellationToken cancellationToken = default)
     {
         var server = new ServerProcess();
-        Directory.CreateDirectory(Path.GetDirectoryName(server.ShutdownPath)!);
-        var environment = new Dictionary<string, string?>
-        {
-            ["MCP_MODULES"] = selection,
-            ["MCP_DEFAULT_MODULE"] = null,
-            ["MCP_MODULE_ROOT"] = null,
-            ["MCP_UI_URL"] = "http://127.0.0.1:0",
-            ["MCP_UI_TOKEN"] = Token,
-            ["MCP_TEST_DIAGNOSTICS"] = "1",
-            ["MCP_TEST_SHUTDOWN_FILE"] = server.ShutdownPath,
-            ["EPIC_DATABASE"] = Path.ChangeExtension(server.ShutdownPath, ".db"),
-            ["MCP_FINDINGS_SEED_DEMO"] = null,
-            ["MCP_ALLOWED_ACTIONS"] = null,
-            ["MCP_ALLOWED_WORKSPACES"] = null,
-            ["EPIC_FIXTURE"] = null,
-            ["DOTNET_ROOT"] = Path.GetDirectoryName(Dotnet)
-        };
-        if (extra is not null)
-        {
-            foreach (KeyValuePair<string, string?> pair in extra)
-            {
-                environment[pair.Key] = pair.Value;
-            }
-        }
-
-        if (environment["EPIC_DATABASE"] is { } database)
-        {
-            if (!File.Exists(database))
-            {
-                await TestDatabase.CreateAsync(database);
-            }
-            // Finding registration admits only catalog repositories; tests that register Findings seed the fixture repository.
-            if (seedCatalog)
-            {
-                await Epic.Testing.CatalogSeed.EnsureRepositoryAsync(database);
-            }
-        }
-        var transport = new StdioClientTransport(new()
-        {
-            Command = Dotnet,
-            Arguments = [HostAssembly(hostDirectory ?? PublishRoot)],
-            WorkingDirectory = Repository,
-            EnvironmentVariables = environment,
-            StandardErrorLines = server.ObserveLog,
-            ShutdownTimeout = TimeSpan.FromSeconds(10)
-        });
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-        string phase = "connecting the MCP client";
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        string phase = "preparing the database";
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(server.ShutdownPath)!);
+            var environment = new Dictionary<string, string?>
+            {
+                ["MCP_MODULES"] = selection,
+                ["MCP_DEFAULT_MODULE"] = null,
+                ["MCP_MODULE_ROOT"] = null,
+                ["MCP_UI_URL"] = "http://127.0.0.1:0",
+                ["MCP_UI_TOKEN"] = Token,
+                ["MCP_TEST_DIAGNOSTICS"] = "1",
+                ["MCP_TEST_SHUTDOWN_FILE"] = server.ShutdownPath,
+                ["EPIC_DATABASE"] = Path.ChangeExtension(server.ShutdownPath, ".db"),
+                ["MCP_FINDINGS_SEED_DEMO"] = null,
+                ["MCP_ALLOWED_ACTIONS"] = null,
+                ["MCP_ALLOWED_WORKSPACES"] = null,
+                ["EPIC_FIXTURE"] = null,
+                ["DOTNET_ROOT"] = Path.GetDirectoryName(Dotnet)
+            };
+            if (extra is not null)
+            {
+                foreach (KeyValuePair<string, string?> pair in extra)
+                {
+                    environment[pair.Key] = pair.Value;
+                }
+            }
+
+            if (environment["EPIC_DATABASE"] is { } database)
+            {
+                if (!File.Exists(database))
+                {
+                    await TestDatabase.CreateAsync(database, cancellationToken);
+                }
+                // Finding registration admits only catalog repositories; tests that register Findings seed the fixture repository.
+                if (seedCatalog)
+                {
+                    await CatalogSeed.EnsureRepositoryAsync(database, cancellationToken: cancellationToken);
+                }
+            }
+
+            phase = "connecting the MCP client";
+            var transport = new StdioClientTransport(new()
+            {
+                Command = Dotnet,
+                Arguments = [HostAssembly(hostDirectory ?? PublishRoot)],
+                WorkingDirectory = Repository,
+                EnvironmentVariables = environment,
+                StandardErrorLines = server.ObserveLog,
+                ShutdownTimeout = TimeSpan.FromSeconds(10)
+            });
+            timeout.CancelAfter(TimeSpan.FromMinutes(1));
             var clientOptions = new McpClientOptions { DiscoverProbeTimeout = Timeout.InfiniteTimeSpan, Capabilities = capabilities };
             server.Client = await McpClient.CreateAsync(transport, clientOptions, cancellationToken: timeout.Token);
             phase = "waiting for the host startup log";
@@ -101,26 +105,13 @@ internal sealed class ServerProcess : IAsyncDisposable
         }
         catch (Exception error)
         {
-            try
-            {
-                if (server.Client is not null)
-                {
-                    await server.Client.DisposeAsync();
-                }
-            }
-            finally
-            {
-                server._stopped = true;
-                await server.DisposeAsync();
-            }
-
             string logs = string.Join(Environment.NewLine, server.Errors);
-            if (error is OperationCanceledException && timeout.IsCancellationRequested)
-            {
-                throw new TimeoutException($"Published host startup timed out after one minute while {phase}.{Environment.NewLine}{logs}", error);
-            }
-
-            throw new InvalidOperationException(logs, error);
+            Exception failure = error is OperationCanceledException && cancellationToken.IsCancellationRequested ? error
+                : error is OperationCanceledException && timeout.IsCancellationRequested
+                    ? new TimeoutException($"Published host startup timed out after one minute while {phase}.{Environment.NewLine}{logs}", error)
+                    : new InvalidOperationException($"Published host startup failed while {phase}.{Environment.NewLine}{logs}", error);
+            await FixtureCleanup.RunAsync(failure, server.DisposeClientAsync, server.DisposeHttpAsync, server.WriteStderrAsync);
+            throw;
         }
     }
 
@@ -141,47 +132,45 @@ internal sealed class ServerProcess : IAsyncDisposable
         return JsonElement.Parse(body);
     }
 
-    public async Task StopAsync()
+    public ValueTask StopAsync(CancellationToken cancellationToken = default)
     {
         if (_stopped)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
         _stopped = true;
-        if (Client is not null)
-        {
-            try
-            {
-                using HttpResponseMessage response = await Http.PostAsync("/_test/stop", null);
-                response.EnsureSuccessStatusCode();
-                // Disposing first can complete the session without stdio process details.
-                ClientCompletionDetails completion = await Client.Completion.WaitAsync(TimeSpan.FromSeconds(10));
-                ExitCode = ((StdioClientCompletionDetails)completion).ExitCode;
-            }
-            finally
-            {
-                await Client.DisposeAsync();
-            }
-        }
+        return FixtureCleanup.RunAsync(() => RequestShutdownAsync(cancellationToken), DisposeClientAsync);
     }
-    public async ValueTask DisposeAsync()
+
+    private async ValueTask RequestShutdownAsync(CancellationToken cancellationToken)
     {
-        try
-        {
-            await StopAsync();
-        }
-        finally
-        {
-            Http.Dispose();
-            await File.WriteAllLinesAsync(Path.ChangeExtension(ShutdownPath, ".stderr.log"), Errors);
-        }
+        using HttpResponseMessage response = await Http.PostAsync("/_test/stop", null, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        // Disposing first can complete the session without stdio process details.
+        ClientCompletionDetails completion = await Client.Completion
+            .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        ExitCode = ((StdioClientCompletionDetails)completion).ExitCode;
     }
+
+    private ValueTask DisposeClientAsync() => Client?.DisposeAsync() ?? ValueTask.CompletedTask;
+
+    private ValueTask DisposeHttpAsync()
+    {
+        Http.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    private ValueTask WriteStderrAsync() =>
+        new(File.WriteAllLinesAsync(Path.ChangeExtension(ShutdownPath, ".stderr.log"), Errors));
+
+    public ValueTask DisposeAsync() => FixtureCleanup.RunAsync(() => StopAsync(), DisposeHttpAsync, WriteStderrAsync);
 
     private static string HostAssembly(string directory) =>
         Path.Combine(directory, directory == FixtureRoot ? "Epic.CompositionHost.dll" : "Epic.Mcp.Host.dll");
 
-    public static async Task<(int ExitCode, string Error, string Output)> FailedStartAsync(string selection, string? root = null, Dictionary<string, string?>? extra = null)
+    public static async Task<(int ExitCode, string Error, string Output)> FailedStartAsync(string selection, string? root = null,
+        Dictionary<string, string?>? extra = null, CancellationToken cancellationToken = default)
     {
         var start = new ProcessStartInfo(Dotnet) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
         start.ArgumentList.Add(HostAssembly(root ?? PublishRoot));
@@ -190,7 +179,7 @@ internal sealed class ServerProcess : IAsyncDisposable
         if (extra?.ContainsKey("EPIC_DATABASE") != true)
         {
             var database = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".db");
-            await TestDatabase.CreateAsync(database);
+            await TestDatabase.CreateAsync(database, cancellationToken);
             start.Environment["EPIC_DATABASE"] = database;
         }
         if (extra is not null)
@@ -201,18 +190,67 @@ internal sealed class ServerProcess : IAsyncDisposable
             }
         }
 
-        using System.Diagnostics.Process process = System.Diagnostics.Process.Start(start)!;
-        Task<string> error = process.StandardError.ReadToEndAsync();
-        Task<string> output = process.StandardOutput.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        try { await process.WaitForExitAsync(timeout.Token); }
-        catch (OperationCanceledException) { process.Kill(entireProcessTree: true); throw; }
-        string stderr = await error;
-        string stdout = await output;
         string evidence = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".startup");
-        await File.WriteAllTextAsync(evidence + ".stderr.log", stderr.ReplaceLineEndings("\r\n"));
-        await File.WriteAllTextAsync(evidence + ".stdout.log", stdout.ReplaceLineEndings("\r\n"));
-        return (process.ExitCode, stderr, stdout);
+        return await CaptureFailedStartAsync(start, evidence, cancellationToken);
+    }
+
+    /// <summary>
+    /// Joins the startup probe and retains its output even when the caller or watchdog stops it.
+    /// </summary>
+    internal static async Task<(int ExitCode, string Error, string Output)> CaptureFailedStartAsync(
+        ProcessStartInfo start, string evidence, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using System.Diagnostics.Process process = System.Diagnostics.Process.Start(start)
+            ?? throw new InvalidOperationException("The startup probe did not create a process.");
+        // Keep draining both streams after cancellation so the failure retains the child's last output.
+        Task<string> error = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        Task<string> output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        try
+        {
+            await process.WaitForExitAsync(timeout.Token);
+        }
+        catch (Exception errorDuringExit)
+        {
+            Exception failure = errorDuringExit is OperationCanceledException && !cancellationToken.IsCancellationRequested
+                ? new TimeoutException($"The startup probe did not exit within 45 seconds. Evidence prefix is {evidence}.", errorDuringExit)
+                : errorDuringExit;
+            await FixtureCleanup.RunAsync(failure, KillAndJoinAsync, SaveOutputAsync);
+            throw;
+        }
+
+        await SaveOutputAsync();
+        return (process.ExitCode, await error, await output);
+
+        async ValueTask KillAndJoinAsync()
+        {
+            if (!process.HasExited)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException) when (process.HasExited)
+                {
+                    // A child can exit between HasExited and Kill.
+                }
+            }
+
+            using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await process.WaitForExitAsync(shutdown.Token);
+        }
+
+        ValueTask SaveOutputAsync() => FixtureCleanup.RunAsync(
+            () => SaveAsync(error, ".stderr.log"),
+            () => SaveAsync(output, ".stdout.log"));
+
+        async ValueTask SaveAsync(Task<string> reader, string suffix)
+        {
+            string text = await reader.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            await File.WriteAllTextAsync(evidence + suffix, text.ReplaceLineEndings("\r\n"), CancellationToken.None);
+        }
     }
 
     public static async Task<IList<T>> ListOrEmptyAsync<T>(Func<ValueTask<IList<T>>> list)

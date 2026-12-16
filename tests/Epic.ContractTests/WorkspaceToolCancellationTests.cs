@@ -83,7 +83,7 @@ public sealed class WorkspaceToolCancellationTests
     {
         using var directory = new TemporaryDirectory();
         string database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database, cancellationToken);
+        await TestDatabase.CreateAsync(database, cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(database, cancellationToken: cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(database, new Guid("10000000-0000-0000-0000-000000000002"), cancellationToken);
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

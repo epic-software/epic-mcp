@@ -216,10 +216,13 @@ public sealed class SupersededHistoryTests
             .IsEquivalentTo(s_superseded, CollectionOrdering.Matching);
     }
 
+    /// <summary>
+    /// Keeps the stale preparer moving forward after a competing preparer finishes the migration.
+    /// </summary>
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task Prepare_AnotherPreparerWinsAfterHistoryRead_OnlyMovesForward(bool superseded)
+    public async Task Prepare_AnotherPreparerWinsAfterHistoryRead_OnlyMovesForward(bool superseded, CancellationToken cancellationToken)
     {
         // Arrange
         using var directory = new TemporaryDirectory();
@@ -234,17 +237,20 @@ public sealed class SupersededHistoryTests
         var competing = new PrepareBeforeFirstWrite(path);
         DbContextOptions<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>(EpicDbContextFactory.Options(path))
             .AddInterceptors(competing).Options;
+        // The interceptor completes a second migration before the first can write. This scenario checks ordering.
+        using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        watchdog.CancelAfter(TimeSpan.FromMinutes(2));
 
         // Act
         await using (var stale = new EpicDbContext(options))
         {
-            await EpicDatabaseMigrator.ApplyAsync(stale, CancellationToken.None);
+            await EpicDatabaseMigrator.ApplyAsync(stale, watchdog.Token, preparationTimeout: CancellationToken.None);
         }
 
         // Assert
         await Assert.That(competing.Completed).IsTrue();
         await using EpicDbContext reopened = EpicDbContextFactory.Create(path);
-        await Assert.That(await reopened.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(reopened.Database.GetMigrations(), CollectionOrdering.Matching);
+        await Assert.That(await reopened.Database.GetAppliedMigrationsAsync(watchdog.Token)).IsEquivalentTo(reopened.Database.GetMigrations(), CollectionOrdering.Matching);
         await AssertNoTemporaryTablesOrBrokenReferencesAsync(reopened);
     }
 
@@ -784,7 +790,8 @@ public sealed class SupersededHistoryTests
             if (!Completed)
             {
                 // The first preparer read its original history, but has not yet taken the writer lock.
-                await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+                await using EpicDbContext other = EpicDbContextFactory.Create(path);
+                await EpicDatabaseMigrator.ApplyAsync(other, cancellationToken, preparationTimeout: CancellationToken.None);
                 Completed = true;
             }
 

@@ -5,6 +5,7 @@
     <Compile Include="../Fixtures/WebPayload.cs" Link="Fixtures/WebPayload.cs" />
     <ProjectReference Include="../Fixtures/Epic.CompositionHost/Epic.CompositionHost.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="../Fixtures/TestDatabase.cs" Link="Fixtures/TestDatabase.cs" />
+    <Compile Include="../Fixtures/FixtureCleanup.cs" Link="Fixtures/FixtureCleanup.cs" />
     <Compile Include="../Fixtures/DesignerRequirementCoverage.cs" Link="Fixtures/DesignerRequirementCoverage.cs" />
     <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
     <Compile Include="../Fixtures/CatalogSeed.cs" Link="Fixtures/CatalogSeed.cs" />

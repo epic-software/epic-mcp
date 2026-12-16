@@ -29,7 +29,7 @@ public sealed class WorkspaceAppTests
             ["Kestrel__Endpoints__Other__Url"] = "http://127.0.0.2:0",
             ["ASPNETCORE_URLS"] = "http://127.0.0.3:0",
             ["ASPNETCORE_PREFERHOSTINGURLS"] = "true"
-        });
+        }, cancellationToken: cancellationToken);
 
         // Act
         using HttpResponseMessage response = await server.Http.GetAsync("/", cancellationToken);
@@ -46,7 +46,7 @@ public sealed class WorkspaceAppTests
     [Arguments("workspace")]
     public async Task OpenEpic_OptionalWorkspaceCatalogCanRecover(string module, CancellationToken cancellationToken)
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index,designer", seedCatalog: true, capabilities: s_apps);
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index,designer", seedCatalog: true, capabilities: s_apps, cancellationToken: cancellationToken);
         string database = Path.ChangeExtension(server.ShutdownPath, ".db");
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database }.ToString());
         await connection.OpenAsync(cancellationToken);
@@ -74,7 +74,7 @@ public sealed class WorkspaceAppTests
     [Test]
     public async Task OpenEpic_UnreadableContextBindings_PreservesTheChatContext(CancellationToken cancellationToken)
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index", seedCatalog: true, capabilities: s_apps);
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index", seedCatalog: true, capabilities: s_apps, cancellationToken: cancellationToken);
         string database = Path.ChangeExtension(server.ShutdownPath, ".db");
         await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database }.ToString());
         await connection.OpenAsync(cancellationToken);
@@ -103,7 +103,7 @@ public sealed class WorkspaceAppTests
     {
         // Arrange
         await using ServerProcess server = await ServerProcess.StartAsync("workspace,index", Sut,
-            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "index.read" }, capabilities: s_apps, seedCatalog: true);
+            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "index.read" }, capabilities: s_apps, seedCatalog: true, cancellationToken: cancellationToken);
 
         // Act
         CallToolResult opened = await server.Client.CallToolAsync("epic_open", cancellationToken: cancellationToken);
@@ -125,7 +125,7 @@ public sealed class WorkspaceAppTests
     {
         // Arrange
         await using ServerProcess server = await ServerProcess.StartAsync("workspace,index,designer", Sut,
-            capabilities: s_apps, seedCatalog: true);
+            capabilities: s_apps, seedCatalog: true, cancellationToken: cancellationToken);
         Dictionary<string, object?> arguments = new() { ["context"] = new { authority = "wire-tests" } };
 
         // Act
@@ -144,7 +144,7 @@ public sealed class WorkspaceAppTests
     public async Task OpenEpic_StaleExplicitWorkspaceOnDefaultView_ReturnsAuthorizedCatalog(CancellationToken cancellationToken)
     {
         await using ServerProcess server = await ServerProcess.StartAsync("workspace,index,reviews,workspace-catalog", Sut,
-            capabilities: s_apps, seedCatalog: true);
+            capabilities: s_apps, seedCatalog: true, cancellationToken: cancellationToken);
         Dictionary<string, object?> arguments = new() { ["workspaceId"] = new Guid("10000000-0000-0000-0000-000000000042") };
 
         CallToolResult opened = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
@@ -166,7 +166,7 @@ public sealed class WorkspaceAppTests
     [Arguments("designer")]
     public async Task OpenEpic_AuthorityWithoutStableIdentities_LaunchesUnlinked(string module, CancellationToken cancellationToken)
     {
-        await using ServerProcess server = await ServerProcess.StartAsync("index,designer", Sut, capabilities: s_apps, seedCatalog: true);
+        await using ServerProcess server = await ServerProcess.StartAsync("index,designer", Sut, capabilities: s_apps, seedCatalog: true, cancellationToken: cancellationToken);
         CallToolResult opened = await server.Client.CallToolAsync("epic_open", new Dictionary<string, object?>
         {
             ["module"] = module,
@@ -539,7 +539,7 @@ public sealed class WorkspaceAppTests
     {
         // Arrange
         await using ServerProcess server = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog", ServerProcess.FixtureRoot,
-            extra: new() { ["EPIC_FIXTURE"] = "hosted-flag-source", ["EPIC_PROVIDER_CREDENTIAL_SCOPES"] = null }, seedCatalog: true);
+            extra: new() { ["EPIC_FIXTURE"] = "hosted-flag-source", ["EPIC_PROVIDER_CREDENTIAL_SCOPES"] = null }, seedCatalog: true, cancellationToken: cancellationToken);
         const string flagId = "published-hosted-flag";
         const string branch = "release/retry";
         const string commit = "a123456789012345678901234567890123456789";
@@ -582,7 +582,7 @@ public sealed class WorkspaceAppTests
     {
         // Arrange
         await using ServerProcess server = await ServerProcess.StartAsync("reviews,workspace,workspace-catalog",
-            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read" }, capabilities: s_apps);
+            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read" }, capabilities: s_apps, cancellationToken: cancellationToken);
 
         // Act
         JsonElement capabilities = await server.Http.GetFromJsonAsync<JsonElement>("/api/capabilities", cancellationToken);

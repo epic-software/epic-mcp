@@ -176,12 +176,9 @@ public sealed class IndexAdmissionTests : IDisposable
     private static async Task<(string Path, Guid Workspace, IndexTestApplication Documents)> PrepareAsync(TemporaryDirectory directory)
     {
         string path = System.IO.Path.Combine(directory.Path, "epic.db");
-        await Epic.Testing.TestDatabase.CreateAsync(path);
         var workspace = Guid.NewGuid();
-        await using EpicDbContext db = EpicDbContextFactory.Create(path);
-        db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "admission", "Admission");
-        var documents = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
-        documents.Catalogs.CreateIndex(workspace, "research", "Research", "", CancellationToken.None);
+        IndexTestApplication documents = await IndexTestApplication.CreateAsync(path, workspace, "admission", "Admission", "research",
+            TestContext.Current!.Execution.CancellationToken);
         return (path, workspace, documents);
     }
 }

@@ -112,7 +112,12 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
     }
     'test' {
       if ($Suite -in 'all', 'dotnet') {
-        Invoke-Checked dotnet @('test', '--solution', 'Epic.slnx', '-c', $Configuration, '--report-trx', '--results-directory', 'artifacts/test-results', '--results-directory-layout', 'per-module')
+        $inventory = Get-Content -LiteralPath 'scripts/tests/test-inventory.json' -Raw | ConvertFrom-Json -AsHashtable
+        $resultRoot = Join-Path $repository ('artifacts/test-results/' + [Guid]::NewGuid().ToString('N'))
+        $minimum = ($inventory.dotnet.Values | Measure-Object -Sum).Sum
+        Invoke-Checked dotnet @('test', '--solution', 'Epic.slnx', '-c', $Configuration, '--minimum-expected-tests', [string]$minimum,
+          '--report-trx', '--results-directory', $resultRoot, '--results-directory-layout', 'per-module')
+        & (Join-Path $repository 'scripts/tests/Assert-TestInventory.ps1') -ResultsDirectory $resultRoot -ModuleMinimums $inventory.dotnet -ProviderMinimums $inventory.providerCases
       }
       if ($Suite -in 'all', 'integration') {
         & (Join-Path $repository 'scripts/tests/Test-Integration.ps1') -Configuration $Configuration

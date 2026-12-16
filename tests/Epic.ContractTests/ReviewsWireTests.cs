@@ -31,7 +31,7 @@ public sealed class ReviewsWireTests
     {
         // Arrange
         var provider = new Provider();
-        await using WireFixture fixture = await WireFixture.StartAsync(new ReviewsModule(), provider, provider);
+        await using WireFixture fixture = await WireFixture.StartAsync(new ReviewsModule(), provider, provider, cancellationToken: cancellationToken);
         Guid workspace = await SeedAsync(fixture, repositories: 2);
         var notified = new ConcurrentQueue<string>();
         var reported = new TaskCompletionSource();
@@ -74,7 +74,7 @@ public sealed class ReviewsWireTests
     public async Task ReviewPrompt_ListedAndRendered_NamesTheToolsAndQuotesTheArguments(CancellationToken cancellationToken)
     {
         // Arrange
-        await using WireFixture fixture = await WireFixture.StartAsync(new ReviewsModule());
+        await using WireFixture fixture = await WireFixture.StartAsync(new ReviewsModule(), cancellationToken: cancellationToken);
 
         // Act
         McpClientPrompt prompt = await Assert.That(await fixture.Client.ListPromptsAsync(cancellationToken: cancellationToken)).HasSingleItem();
@@ -107,7 +107,7 @@ public sealed class ReviewsWireTests
     {
         // Arrange
         var provider = new Provider();
-        await using WireFixture fixture = await WireFixture.StartAsync(new ReviewsModule(), provider, provider);
+        await using WireFixture fixture = await WireFixture.StartAsync(new ReviewsModule(), provider, provider, cancellationToken: cancellationToken);
         Guid workspace = await SeedAsync(fixture, repositories: 1);
 
         // Act

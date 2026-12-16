@@ -34,7 +34,7 @@ public sealed class CheckoutOperationRunnerTests
         });
         CancellationToken given = await started.Task.WaitAsync(s_patience, cancellationToken);
         await Assert.That(given.IsCancellationRequested).IsFalse();
-        runner.Dispose();
+        await Task.Run(runner.Dispose, CancellationToken.None).WaitAsync(s_patience, cancellationToken);
 
         await Assert.That(cancelled).IsTrue();
     }
@@ -46,32 +46,51 @@ public sealed class CheckoutOperationRunnerTests
     public async Task Dispose_RunningAndFaultingWork_WaitsForBothWithoutThrowing(CancellationToken cancellationToken)
     {
         var runner = new CheckoutOperationRunner();
-        var slowStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var faultStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool slowEnded = false;
-        bool faultReached = false;
+        var slowCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var faultCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFault = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var slowEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var faultReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         runner.Start(async token =>
         {
-            slowStarted.SetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
-            slowEnded = true;
+            slowCanceled.SetResult();
+            await releaseSlow.Task;
+            slowEnded.SetResult();
         });
         runner.Start(async token =>
         {
-            faultStarted.SetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
-            faultReached = true;
+            faultCanceled.SetResult();
+            await releaseFault.Task;
+            faultReached.SetResult();
             throw new InvalidOperationException("The work escaped its own settlement.");
         });
         runner.Start(_ => throw new InvalidOperationException("The work faulted before the shutdown."));
-        await Task.WhenAll(slowStarted.Task, faultStarted.Task).WaitAsync(s_patience, cancellationToken);
+        Task<(bool SlowEnded, bool FaultReached)> shutdown = Task.Run(() =>
+        {
+            runner.Dispose();
+            return (SlowEnded: slowEnded.Task.IsCompletedSuccessfully, FaultReached: faultReached.Task.IsCompletedSuccessfully);
+        }, CancellationToken.None);
 
-        await Assert.That(runner.Dispose).ThrowsNothing();
+        try
+        {
+            await Task.WhenAll(slowCanceled.Task, faultCanceled.Task).WaitAsync(s_patience, cancellationToken);
+            releaseSlow.SetResult();
+            await slowEnded.Task.WaitAsync(s_patience, cancellationToken);
+            await Assert.That(shutdown.IsCompleted).IsFalse();
+        }
+        finally
+        {
+            releaseSlow.TrySetResult();
+            releaseFault.SetResult();
+            await shutdown.WaitAsync(s_patience, CancellationToken.None);
+        }
 
-        await Assert.That(slowEnded).IsTrue();
-        await Assert.That(faultReached).IsTrue();
+        (bool SlowEnded, bool FaultReached) completed = await shutdown;
+        await Assert.That(completed.SlowEnded).IsTrue();
+        await Assert.That(completed.FaultReached).IsTrue();
     }
 
     /// <summary>
@@ -139,22 +158,31 @@ public sealed class CheckoutOperationRunnerTests
     public async Task RunAsync_Dispose_CancelsTheWorkTokenAndWaitsForTheWork(CancellationToken cancellationToken)
     {
         var runner = new CheckoutOperationRunner();
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        bool ended = false;
+        var canceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         Task<bool> run = runner.RunAsync(async token =>
         {
-            started.SetResult();
             await Task.Delay(Timeout.InfiniteTimeSpan, token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            await Task.Delay(TimeSpan.FromMilliseconds(100), CancellationToken.None);
-            ended = true;
+            canceled.SetResult();
+            await release.Task;
             return token.IsCancellationRequested;
         }, cancellationToken);
-        await started.Task.WaitAsync(s_patience, cancellationToken);
-        await runner.DisposeAsync().AsTask().WaitAsync(s_patience, cancellationToken);
+        Task shutdown = runner.DisposeAsync().AsTask();
 
-        await Assert.That(ended).IsTrue();
-        await Assert.That(await run.WaitAsync(s_patience, cancellationToken)).IsTrue();
+        try
+        {
+            await canceled.Task.WaitAsync(s_patience, cancellationToken);
+            await Assert.That(shutdown.IsCompleted).IsFalse();
+        }
+        finally
+        {
+            release.SetResult();
+            await shutdown.WaitAsync(s_patience, CancellationToken.None);
+        }
+
+        await Assert.That(run.IsCompletedSuccessfully).IsTrue();
+        await Assert.That(await run).IsTrue();
     }
 
     /// <summary>

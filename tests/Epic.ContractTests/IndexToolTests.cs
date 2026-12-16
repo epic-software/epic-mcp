@@ -39,21 +39,21 @@ public sealed class IndexToolTests : IDisposable
     public async Task Tools_SeededIndex_MatchTheDeclaredOutputSchemas(CancellationToken cancellationToken)
     {
         // Arrange
-        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync(cancellationToken);
         var declared = (await ToolSurface.ListAsync(new IndexModule(), cancellationToken: cancellationToken))
             .ToDictionary(tool => tool.Name);
         var results = new List<(string Name, CallToolResult Result)>();
-        CallToolResult Call(string name, object arguments)
+        async Task<CallToolResult> CallAsync(string name, object arguments)
         {
-            CallToolResult result = tools.Call(name, arguments);
+            CallToolResult result = await tools.CallAsync(name, arguments);
             results.Add((name, result));
             return result;
         }
 
         // Act
-        Call("index_create", new { workspaceId = s_workspace, shortKey = "other", title = "Other" });
-        Guid folder = Member(Call("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources" }), "id").GetGuid();
-        string document = Member(Member(Call("index_upload", new
+        await CallAsync("index_create", new { workspaceId = s_workspace, shortKey = "other", title = "Other" });
+        Guid folder = Member(await CallAsync("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources" }), "id").GetGuid();
+        string document = Member(Member(await CallAsync("index_upload", new
         {
             uploadId = Guid.NewGuid(),
             workspaceId = s_workspace,
@@ -62,19 +62,19 @@ public sealed class IndexToolTests : IDisposable
             fileName = "Evidence.md",
             contentText = "# Evidence\n" + Passage + "\n"
         }), "receipt"), "documentId").GetString()!;
-        Call("index_catalog", new { });
-        Call("index_sources", new { workspaceId = s_workspace, shortKey = Index });
-        Call("index_document_read", new { workspaceId = s_workspace, shortKey = Index, documentId = document });
-        Guid request = Member(Call("index_document_summary_request",
+        await CallAsync("index_catalog", new { });
+        await CallAsync("index_sources", new { workspaceId = s_workspace, shortKey = Index });
+        await CallAsync("index_document_read", new { workspaceId = s_workspace, shortKey = Index, documentId = document });
+        Guid request = Member(await CallAsync("index_document_summary_request",
             new { workspaceId = s_workspace, shortKey = Index, documentId = document, suggestTitle = true }), "requestId").GetGuid();
-        Call("index_document_summary_read", new { requestId = request });
-        Call("index_document_summary_save", new { requestId = request, sentences = new[] { "Evidence for the claim." }, suggestedTitle = "Evidence" });
-        Call("index_document_summary_status", new { requestId = request });
+        await CallAsync("index_document_summary_read", new { requestId = request });
+        await CallAsync("index_document_summary_save", new { requestId = request, sentences = new[] { "Evidence for the claim." }, suggestedTitle = "Evidence" });
+        await CallAsync("index_document_summary_status", new { requestId = request });
         DossierDraft draft = Draft(document);
-        Guid revision = Member(Call("index_dossier_save", new { workspaceId = s_workspace, shortKey = Index, draft }), "revisionId").GetGuid();
-        Call("index_dossier_list", new { workspaceId = s_workspace, shortKey = Index });
-        Call("index_dossier_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
-        Call("index_dossier_page_read", new
+        Guid revision = Member(await CallAsync("index_dossier_save", new { workspaceId = s_workspace, shortKey = Index, draft }), "revisionId").GetGuid();
+        await CallAsync("index_dossier_list", new { workspaceId = s_workspace, shortKey = Index });
+        await CallAsync("index_dossier_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
+        await CallAsync("index_dossier_page_read", new
         {
             workspaceId = s_workspace,
             shortKey = Index,
@@ -82,9 +82,9 @@ public sealed class IndexToolTests : IDisposable
             revisionId = revision,
             pageId = draft.Subpages[0].Page.Id
         });
-        Call("index_dossier_source_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId, revisionId = revision, documentId = document });
-        Call("index_dossier_draft_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
-        Call("index_dossier_upload", new
+        await CallAsync("index_dossier_source_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId, revisionId = revision, documentId = document });
+        await CallAsync("index_dossier_draft_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
+        await CallAsync("index_dossier_upload", new
         {
             workspaceId = s_workspace,
             shortKey = Index,
@@ -93,7 +93,7 @@ public sealed class IndexToolTests : IDisposable
             fileName = "Notes.md",
             contentText = "# Notes\n"
         });
-        Call("index_dossier_activity", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
+        await CallAsync("index_dossier_activity", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
 
         // Assert
         await Assert.That(results.Select(result => result.Name).Distinct()).IsEquivalentTo(declared.Keys);
@@ -105,12 +105,12 @@ public sealed class IndexToolTests : IDisposable
     /// that the text is third-party data.
     /// </summary>
     [Test]
-    public async Task Read_LongDocument_ReturnsBoundedPartsThatJoinToTheWholeText()
+    public async Task Read_LongDocument_ReturnsBoundedPartsThatJoinToTheWholeText(CancellationToken cancellationToken)
     {
         // Arrange
-        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync(cancellationToken);
         string markdown = string.Concat(Enumerable.Range(0, 3000).Select(line => $"Line {line:D4} of the document.\n"));
-        string document = Upload(tools, Folder(tools), "Long.md", markdown);
+        string document = await UploadAsync(tools, await FolderAsync(tools), "Long.md", markdown);
         var parts = new StringBuilder();
         int? offset = 0;
         var reads = 0;
@@ -118,7 +118,7 @@ public sealed class IndexToolTests : IDisposable
         // Act
         while (offset is { } next)
         {
-            CallToolResult result = tools.Call("index_document_read", new { workspaceId = s_workspace, shortKey = Index, documentId = document, offset = next });
+            CallToolResult result = await tools.CallAsync("index_document_read", new { workspaceId = s_workspace, shortKey = Index, documentId = document, offset = next });
             JsonElement content = result.StructuredContent!.Value;
             await Assert.That(content.EnumerateObject().First().Name).IsEqualTo("dataNotice");
             string part = content.GetProperty("markdown").GetString()!;
@@ -138,14 +138,14 @@ public sealed class IndexToolTests : IDisposable
     /// Text a model uploads is stored as UTF-8 without a byte order mark and reads back unchanged.
     /// </summary>
     [Test]
-    public async Task Upload_Text_StoresUtf8WithoutByteOrderMark()
+    public async Task Upload_Text_StoresUtf8WithoutByteOrderMark(CancellationToken cancellationToken)
     {
         // Arrange
-        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync(cancellationToken);
         const string markdown = "# Résumé\r\nCafé 😀\n";
 
         // Act
-        string document = Upload(tools, Folder(tools), "Text.md", markdown);
+        string document = await UploadAsync(tools, await FolderAsync(tools), "Text.md", markdown);
 
         // Assert
         IndexSources sources = await tools.Application.Catalogs.SourcesAsync(s_workspace, Index, CancellationToken.None);
@@ -161,11 +161,11 @@ public sealed class IndexToolTests : IDisposable
     [Arguments("both")]
     [Arguments("neither")]
     [Arguments("oversized")]
-    public async Task Upload_InvalidContent_IsRejectedAndStoresNothing(string form)
+    public async Task Upload_InvalidContent_IsRejectedAndStoresNothing(string form, CancellationToken cancellationToken)
     {
         // Arrange
-        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
-        Guid folder = Folder(tools);
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync(cancellationToken);
+        Guid folder = await FolderAsync(tools);
         object arguments = form switch
         {
             "both" => new
@@ -191,7 +191,7 @@ public sealed class IndexToolTests : IDisposable
         };
 
         // Act
-        CallToolResult actual = tools.Call("index_upload", arguments);
+        CallToolResult actual = await tools.CallAsync("index_upload", arguments);
 
         // Assert
         await Assert.That(actual.IsError).IsTrue();
@@ -218,28 +218,28 @@ public sealed class IndexToolTests : IDisposable
     [Arguments("readInvalidDocumentId", ModuleFailure.Validation, "MOD103", null)]
     [Arguments("writeInvalidFolderName", ModuleFailure.Validation, "MOD103", WriteOutcome.Rejected)]
     public async Task Call_MissingScopeOrBrokenRule_ReportsItsClassification(string scenario, ModuleFailure failure, string code,
-        WriteOutcome? outcome)
+        WriteOutcome? outcome, CancellationToken cancellationToken)
     {
         // Arrange
-        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync(cancellationToken);
         var uploadId = Guid.NewGuid();
         var missingFolder = Guid.NewGuid();
         var missingWorkspace = Guid.NewGuid();
         const string content = "SGVsbG8=";
 
         // Act
-        CallToolResult actual = scenario switch
+        CallToolResult actual = await (scenario switch
         {
-            "readMissingIndex" => tools.Sources(s_workspace, "absent"),
-            "readMissingDocument" => tools.Read(s_workspace, Index, "abcdefgh"),
-            "writeMissingIndex" => tools.Call("index_folder_create", new { workspaceId = s_workspace, shortKey = "absent", name = "Sources" }),
-            "uploadMissingWorkspace" => tools.Upload(uploadId, missingWorkspace, Index, missingFolder, "Source.md", content, null, null, CancellationToken.None),
-            "uploadMissingIndex" => tools.Upload(uploadId, s_workspace, "absent", missingFolder, "Source.md", content, null, null, CancellationToken.None),
-            "uploadMissingFolder" => tools.Upload(uploadId, s_workspace, Index, missingFolder, "Source.md", content, null, null, CancellationToken.None),
-            "uploadMissingDossier" => tools.UploadDossierSource(s_workspace, Index, Guid.NewGuid(), uploadId, "Source.md", content),
-            "readInvalidDocumentId" => tools.Read(s_workspace, Index, "NOT-AN-ID"),
-            _ => tools.Call("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources/Nested" })
-        };
+            "readMissingIndex" => tools.SourcesAsync(s_workspace, "absent"),
+            "readMissingDocument" => tools.ReadAsync(s_workspace, Index, "abcdefgh"),
+            "writeMissingIndex" => tools.CallAsync("index_folder_create", new { workspaceId = s_workspace, shortKey = "absent", name = "Sources" }),
+            "uploadMissingWorkspace" => tools.UploadAsync(uploadId, missingWorkspace, Index, missingFolder, "Source.md", content, null, null),
+            "uploadMissingIndex" => tools.UploadAsync(uploadId, s_workspace, "absent", missingFolder, "Source.md", content, null, null),
+            "uploadMissingFolder" => tools.UploadAsync(uploadId, s_workspace, Index, missingFolder, "Source.md", content, null, null),
+            "uploadMissingDossier" => tools.UploadDossierSourceAsync(s_workspace, Index, Guid.NewGuid(), uploadId, "Source.md", content),
+            "readInvalidDocumentId" => tools.ReadAsync(s_workspace, Index, "NOT-AN-ID"),
+            _ => tools.CallAsync("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources/Nested" })
+        });
 
         // Assert
         await Assert.That(actual.IsError).IsTrue();
@@ -257,9 +257,9 @@ public sealed class IndexToolTests : IDisposable
     [Arguments("index_document_summary_request", WriteOutcome.Rejected)]
     [Arguments("index_dossier_source_read", null)]
     [Arguments("index_dossier_save", WriteOutcome.Rejected)]
-    public async Task Call_NullDocumentIdentity_ReportsValidation(string tool, WriteOutcome? outcome)
+    public async Task Call_NullDocumentIdentity_ReportsValidation(string tool, WriteOutcome? outcome, CancellationToken cancellationToken)
     {
-        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync(cancellationToken);
         DossierDraft draft = Draft("abcdefgh") with { SourceIds = [null!] };
         object args = tool switch
         {
@@ -269,31 +269,24 @@ public sealed class IndexToolTests : IDisposable
             _ => new { workspaceId = s_workspace, shortKey = Index, draft }
         };
 
-        CallToolResult actual = tools.Call(tool, args);
+        CallToolResult actual = await tools.CallAsync(tool, args);
 
         await Assert.That(actual.IsError).IsTrue();
         await Assert.That(actual.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Validation);
         await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(outcome);
     }
 
-    private async Task<IndexTestApplication.IndexToolCalls> ArrangeAsync()
+    private async Task<IndexTestApplication.IndexToolCalls> ArrangeAsync(CancellationToken cancellationToken)
     {
-        await Epic.Testing.TestDatabase.CreateAsync(Database);
-        await using (EpicDbContext db = EpicDbContextFactory.Create(Database))
-        {
-            db.InsertWorkspace(s_workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "tools", "Tools");
-        }
-
-        var store = new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database));
-        store.CreateIndex(new KnowledgeIndex(s_workspace, Index, "Research", ""), CancellationToken.None);
-        return new IndexTestApplication(store).Tools(new CapabilityAuthorization(null));
+        IndexTestApplication app = await IndexTestApplication.CreateAsync(Database, s_workspace, "tools", "Tools", Index, cancellationToken);
+        return app.Tools(new CapabilityAuthorization(null), cancellationToken);
     }
 
-    private static Guid Folder(IndexTestApplication.IndexToolCalls tools) =>
-        Member(tools.Call("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources" }), "id").GetGuid();
+    private static async Task<Guid> FolderAsync(IndexTestApplication.IndexToolCalls tools) =>
+        Member(await tools.CallAsync("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources" }), "id").GetGuid();
 
-    private static string Upload(IndexTestApplication.IndexToolCalls tools, Guid folder, string fileName, string markdown) =>
-        Member(Member(tools.Call("index_upload", new
+    private static async Task<string> UploadAsync(IndexTestApplication.IndexToolCalls tools, Guid folder, string fileName, string markdown) =>
+        Member(Member(await tools.CallAsync("index_upload", new
         {
             uploadId = Guid.NewGuid(),
             workspaceId = s_workspace,

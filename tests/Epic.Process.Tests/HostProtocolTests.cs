@@ -47,7 +47,7 @@ public sealed class HostProtocolTests
         string level, string? outcome, CancellationToken cancellationToken)
     {
         await using ServerProcess server = await ServerProcess.StartAsync("designer,index,reviews,workspace-catalog", Sut,
-            seedCatalog: true, capabilities: ServerProcess.AppsClient);
+            seedCatalog: true, capabilities: ServerProcess.AppsClient, cancellationToken: cancellationToken);
         var connectionString = new SqliteConnectionStringBuilder { DataSource = Path.ChangeExtension(server.ShutdownPath, ".db") };
         await using (var connection = new SqliteConnection(connectionString.ToString()))
         {
@@ -150,7 +150,7 @@ public sealed class HostProtocolTests
     public async Task HttpUi_HostAndOriginHeaders_ServeOnlyTheListeningAddress(CancellationToken cancellationToken)
     {
         // Arrange
-        await using ServerProcess server = await ServerProcess.StartAsync("workspace", Sut);
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace", Sut, cancellationToken: cancellationToken);
         string port = server.Http.BaseAddress!.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         (string? Host, string? Origin)[] cases =
         [
