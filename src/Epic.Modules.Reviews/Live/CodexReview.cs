@@ -54,7 +54,8 @@ internal static class CodexReview
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
         };
-        foreach (string name in new[] { "OPENAI_API_KEY", "CODEX_API_KEY", "EPIC_GITHUB_TOKEN", "EPIC_ADO_PAT", "GITHUB_TOKEN", "GH_TOKEN" })
+        foreach (string name in info.Environment.Keys.Where(k => k.StartsWith("EPIC_", StringComparison.OrdinalIgnoreCase) ||
+            k is "OPENAI_API_KEY" or "CODEX_API_KEY" or "GITHUB_TOKEN" or "GH_TOKEN").ToArray())
         {
             info.Environment.Remove(name);
         }

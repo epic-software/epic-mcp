@@ -43,7 +43,11 @@ export function projectReviews(findings: Immutable<readonly FindingSummary[]>, f
   findingDetails.forEach(detail => { findingMap.set(detail.summary.id, detail.summary) })
   flagDetails.forEach(detail => { flagMap.set(detail.summary.id, detail.summary) })
   const revisions = new Map<string, ConcernContentRevisionViewModel>()
-  const put = (repositoryId: string, revision: Immutable<RevisionSummary | EvidenceRevision>) => revisions.set(repositoryId + "\0" + revision.id, projectRevision(repositoryId, revision))
+  const put = (repositoryId: string, revision: Immutable<RevisionSummary | EvidenceRevision>) => {
+    const key = repositoryId + "\0" + revision.id
+    const content = projectRevision(repositoryId, revision)
+    revisions.set(key, { ...content, location: content.location ?? revisions.get(key)?.location })
+  }
   for (const finding of findingMap.values()) {
     put(finding.scope.repositoryId, finding.revision)
   }

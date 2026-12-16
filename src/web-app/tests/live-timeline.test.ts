@@ -1,12 +1,25 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import selective from "../../../tests/Payloads/reviews_live_read/selective.json" with { type: "json" }
 import completed from "../../../tests/Payloads/reviews_live_apply/completed.json" with { type: "json" }
+import { liveParsers } from "../src/features/reviews/live-tools.ts"
 import { checkpoints, duration } from "../src/features/reviews/live-timeline.ts"
 
-const scan = { ...completed.scans[0], timing: undefined }
+const scan = liveParsers.reviews_live_apply(completed, "").scans![0]
+
+test("selecting a second flag keeps the first pending without inventing confirmations", () => {
+  const pair = liveParsers.reviews_live_read(selective, "").scans![0]
+  assert.equal(pair.tracks?.length, 2)
+  assert.notEqual(pair.tracks![0].revision, pair.tracks![1].revision)
+  const selected = pair.tracks![1]
+  assert.equal(selected.index, 1)
+  assert.equal(selected.preview, null)
+  const end = checkpoints(pair).at(-1)!
+  assert.deepEqual([end.checked, end.open, end.confirmed], [2, 2, 0])
+})
 
 test("live review counts agent reports once and keeps the unverified flag open", () => {
-  const events = checkpoints({ ...scan, assignments: [scan.assignments[0], { ...scan.assignments[1], verdict: "flag" }] })
+  const events = checkpoints({ ...scan, assignments: [scan.assignments[0], { ...scan.assignments[1]!, verdict: "flag" }] })
   assert.deepEqual(events.map(event => event.kind), ["queued", "started", "flagged", "flagged", "verifying", "confirmed"])
   assert.deepEqual(events.map(event => event.steps), [[0, 0], [1, 1], [1, 2], [2, 2], [2, 2], [3, 2]])
   assert.deepEqual(events.map(event => event.open), [0, 0, 1, 2, 2, 1])
@@ -18,7 +31,7 @@ test("live review counts agent reports once and keeps the unverified flag open",
 
 test("a refutation closes a flag while an inconclusive check leaves it open", () => {
   for (const verdict of ["refuted", "inconclusive"]) {
-    const verification = { ...scan.verification, result: { ...scan.verification.result, verdict } }
+    const verification = { ...scan.verification!, result: { ...scan.verification!.result, verdict } }
     const final = checkpoints({ ...scan, verification, finding: null }).at(-1)!
     assert.equal(final.open, verdict === "refuted" ? 0 : 1)
     assert.equal(final.confirmed, 0)

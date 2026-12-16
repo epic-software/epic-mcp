@@ -70,5 +70,29 @@ export function checkpoints(scan: Scan): Checkpoint[] {
     add("completed", scan.timing?.ended ? Date.parse(scan.timing.ended) : events.at(-1)!.at, "Review complete",
       open ? "Unverified flags remain private." : "No flags were raised.")
   }
+  // Resolution attempts change the lifecycle, not the original number of reports or findings.
+  const history = (scan.tracks ?? []).flatMap(track => [
+    ...track.history.map(action => ({ track, action, at: Date.parse(action.at) })),
+    ...(track.pending ? [{ track, action: null, at: Date.parse(track.pending.started) }] : []),
+  ]).sort((a, b) => a.at - b.at)
+  for (const { track, action, at } of history) {
+    const n = track.index
+    const title = scan.assignments[n]!.title
+    if (!action) {
+      add("verifying", at, track.pending?.resolution ? "Checking resolution" : "Independent check started", title, n)
+    } else if (action.proof && !action.request.resolution) {
+      steps[n] = 3
+      if (action.outcome !== "inconclusive") open--
+      if (action.outcome === "confirmed") confirmed++
+      add(action.outcome === "confirmed" ? "confirmed" : action.outcome === "refuted" ? "refuted" : "inconclusive",
+        at, action.outcome === "confirmed" ? "Finding confirmed locally" : action.outcome === "refuted" ? "Flag ruled out" : "Check inconclusive", title, n)
+    } else if (action.proof) {
+      add(action.outcome === "inconclusive" ? "inconclusive" : action.state === "Resolved" ? "confirmed" : "flagged",
+        at, action.outcome === "inconclusive" ? "Resolution inconclusive" : action.state === "Resolved" ? "Resolution verified" : "Finding reopened", title, n)
+    } else {
+      add(action.outcome === "Decision" ? "completed" : action.outcome === "Stopped" ? "stopped" : "failed", at,
+        action.outcome === "Decision" ? action.state : "Check " + action.outcome.toLowerCase(), action.reason || title, n)
+    }
+  }
   return events
 }

@@ -25,8 +25,18 @@ public sealed record Approval(SharedReview Finding, string Signature);
 /// <summary>A durable receipt allows a retry after the first response was lost.</summary>
 public sealed record ReviewReceipt(Guid ScanId, string Owner, DateTimeOffset At, ScanStep Step);
 
+/// <summary>Only the approved original and the latest attested lifecycle facts may cross the device boundary.</summary>
+public sealed record FindingUpdate(SharedReview Finding, Guid FlagId, string Revision, int Version, string State,
+    string Head, string Branch, string Model, string Level, DateTimeOffset CheckedAt, string CheckHash, string Verdict);
+
+/// <summary>Bind the lifecycle and version to the enrolled signing device.</summary>
+public sealed record SignedUpdate(FindingUpdate Update, string Signature);
+
+/// <summary>Record server time and the authenticated name independently of client-provided text.</summary>
+public sealed record FindingReceipt(FindingUpdate Update, DateTimeOffset At, string? Author);
+
 /// <summary>The workspace sees only the approved projection and its server timestamp.</summary>
-public sealed record PublishedReview(SharedReview Finding, DateTimeOffset PublishedAt);
+public sealed record PublishedReview(SharedReview Finding, DateTimeOffset PublishedAt, FindingReceipt[]? History = null);
 
 /// <summary>A source is pinned by identity, revision and the exact text that the reviewer approved for analysis.</summary>
 public sealed record ContextPin(string Source, string Key, string Revision, string Title, string Text);
@@ -36,10 +46,40 @@ public sealed record ReviewIntent(string Question, string[] Checks, string[] Fil
 
 /// <summary>The provider's response ID and resolved model distinguish independent calls.</summary>
 public sealed record Observation(string ResponseId, string Model, DateTimeOffset Started, DateTimeOffset Finished,
-    string Verdict, string Title, string Impact, string File, int Line, string Evidence, string Control);
+    string Verdict, string Title, string Impact, string File, int Line, string Evidence, string Control)
+{
+    /// <summary>The investigator freezes the allegation before independent inspection.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BehaviorClaim? Claim { get; init; }
+
+    /// <summary>The verifier returns observations for both frozen cases.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BehaviorCheck? Check { get; init; }
+}
 
 /// <summary>A failed cleanliness check never produces a VerificationRun.</summary>
-public sealed record VerificationRun(Guid FlagId, string Branch, string Head, string Tree, string InputHash, Observation Result);
+public sealed record VerificationRun(Guid FlagId, string Branch, string Head, string Tree, string InputHash, Observation Result)
+{
+    /// <summary>Pin an attempt even when two checks use the same head.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewRequest? Request { get; init; }
+
+    /// <summary>Only a local executable check can supply these values.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BehaviorCheck? Measured { get; init; }
+
+    /// <summary>Evidence must identify the runtime as well as the model.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Provider { get; init; }
+
+    /// <summary>Keep policy changes attributable.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Policy { get; init; }
+
+    /// <summary>Every resolution reuses the original intent.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? IntentDigest { get; init; }
+}
 
 /// <summary>Retain the platform clock for phases with no agent response, including cancellations.</summary>
 public sealed record ScanTiming(DateTimeOffset? Running = null, DateTimeOffset? Verifying = null, DateTimeOffset? Ended = null);
@@ -56,37 +96,23 @@ public sealed record ReviewScan(Guid LocalWorkspace, Guid RepositoryId, ReviewAc
     /// <summary>A Flag is the immutable first assertion of one investigator.</summary>
     public Guid FlagId(int index) => new(SHA256.HashData(Encoding.UTF8.GetBytes($"{Manifest.ScanId:D}/{index}")).AsSpan(0, 16));
 
-    /// <summary>Prevents an incomplete or self-confirmed claim from entering the promotion path.</summary>
-    public ReviewScan Verify(VerificationRun run)
+    /// <summary>Historical single-proof receipts stay readable and cannot authorize new checks.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FlagReview[]? Tracks { get; init; }
+
+    /// <summary>Only a complete investigation can open a private verification queue.</summary>
+    public ReviewScan FinishInvestigation() => this with
     {
-        int position = Array.FindIndex(Assignments, a => a?.Verdict == "flag");
-        Observation result = run.Result;
-        if (Step.Phase != "Verifying" || Verification != null || position < 0 || run.FlagId != FlagId(position) ||
-            run.Head != Manifest.Head || run.Branch != Manifest.Branch || string.IsNullOrWhiteSpace(run.Tree) ||
-            string.IsNullOrWhiteSpace(result.ResponseId) || string.IsNullOrWhiteSpace(result.Model) ||
-            Assignments.Any(a => a == null || a.ResponseId == result.ResponseId) ||
-            result.Verdict is not ("confirmed" or "refuted" or "inconclusive"))
-        {
-            throw new InvalidOperationException("The proof does not match the scan.");
-        }
+        Tracks = [.. Assignments.Select((item, index) => (item, index)).Where(x => x.item?.Verdict == "flag")
+            .Select(x => FlagReview.Create(this, x.index))]
+    };
 
-        Observation claim = Assignments[position]!;
-        if (result.Verdict != "confirmed")
-        {
-            return this with { Verification = run };
-        }
-
-        if (result.File != claim.File || result.Line != claim.Line || string.IsNullOrWhiteSpace(result.Control) ||
-            string.IsNullOrWhiteSpace(result.Evidence) || result.Control == result.Evidence)
-        {
-            throw new InvalidOperationException("Confirmation needs the same location, independent evidence and a control.");
-        }
-
-        var finding = new SharedReview(Account.WorkspaceId, Account.Owner, Manifest.ScanId, Guid.NewGuid(), Manifest.Repository,
-            Manifest.Branch, Manifest.Head, Manifest.Digest, claim.Title, claim.Impact, $"{claim.File}:{claim.Line}",
-            claim.Model, result.Model, result.Finished, Hash(new { claim, run }));
-        return this with { Verification = run, Finding = finding };
-    }
+    /// <summary>The journal rejects concurrent writers on the same scan sequence.</summary>
+    public ReviewScan Record(FlagReview track) => this with
+    {
+        Tracks = [.. Tracks!.Select(x => x.FlagId == track.FlagId ? track : x)],
+        Step = Step with { Sequence = Step.Sequence + 1 }
+    };
 
     /// <summary>Stable web JSON binds the approved values to the server's receipt.</summary>
     public static string Hash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value, JsonSerializerOptions.Web)));

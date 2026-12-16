@@ -44,6 +44,23 @@ internal sealed class ReviewHost(HostConnection host, HostSettings settings)
         return result;
     }
 
+    /// <summary>A lost reply must never create a second publication or a new model call.</summary>
+    internal async Task<FindingReceipt> ShareAsync(ReviewAccount account, SignedUpdate signed, CancellationToken token)
+    {
+        string path = $"/workspaces/{account.WorkspaceId:D}/scans/{signed.Update.Finding.ScanId:D}/updates";
+        FindingReceipt receipt;
+        try
+        {
+            receipt = await SendAsync<FindingReceipt>(path, signed, token);
+        }
+        catch (HostUnavailableException) when (!token.IsCancellationRequested)
+        {
+            receipt = await SendAsync<FindingReceipt>(path, signed, token);
+        }
+
+        return receipt.Update == signed.Update ? receipt : throw new ReviewValidationException("Approval receipt mismatch.");
+    }
+
     private async Task<T> SendAsync<T>(string path, object? body, CancellationToken token)
     {
         const int Limit = 2_000_000;
@@ -92,6 +109,19 @@ internal sealed class ReviewDevice : IDisposable
 
     /// <summary>The administrator enrolls this fingerprint against the user and repository.</summary>
     internal string Fingerprint => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(PublicKey)));
+
+    /// <summary>Sign the projection recomputed locally, never a browser-supplied record.</summary>
+    internal SignedUpdate Approve(ReviewScan scan, FlagReview track, string? digest)
+    {
+        if (scan.Manifest.PublicKey != PublicKey || track.Preview is not { } preview || track.ApprovalDigest != digest ||
+            preview.Finding.Owner != scan.Account.Owner || preview.Finding.ScanId != scan.Manifest.ScanId)
+        {
+            throw new ReviewValidationException("Review the current finding before sharing it.");
+        }
+
+        return new(preview, Convert.ToBase64String(_key.SignData(JsonSerializer.SerializeToUtf8Bytes(preview, JsonSerializerOptions.Web),
+            HashAlgorithmName.SHA256)));
+    }
 
     /// <summary>A click applies only to the exact preview digest.</summary>
     internal Approval Sign(ReviewScan scan, string? preview)

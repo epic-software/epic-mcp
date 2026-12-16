@@ -4,8 +4,8 @@ Use a review to challenge a rule that matters to users. For example, can any ent
 
 ## Run the pilot
 
-- Use the Windows MCP host and the matching platform release with Reviews API v1. The platform operator applies its SQL migration before deployment.
-- Prepare the local database with the matching migration program. Back up the database before upgrading. The Reviews module now requires the `ConnectedReviewScans` migration, including when opening an existing installation. Existing manual Flags and Findings keep their old meaning.
+- Use the Windows MCP host and the matching platform release with Reviews API v1 and its signed updates endpoint. The original host cannot accept per-flag publications. The platform reuses its existing review ledger.
+- Back up SQLite and apply the matching migration program through `FlagVerificationHistory`. It preserves the previous proof and finding links. Old reports lack the structured claim required for rechecking. Start a new scan to verify a fix for one of those reports. Manual Flags and Findings keep their existing meaning.
 - Keep the existing connected settings `EPIC_HOSTED_URL` and `EPIC_HOSTED_CLIENT_ID`. Sign in with the normal Epic command. Enable `workspace,workspace-catalog,reviews,designer,index,backlog` in `MCP_MODULES` to use all three pickers. A connected module cannot start when `MCP_ALLOWED_WORKSPACES` is set. Use an MCP client with app tools enabled.
 - Set `EPIC_REVIEW_MODEL` to an accessible model. To use the signed-in Codex CLI, set `EPIC_REVIEW_CODEX` to its absolute executable path and verify `codex login status` under the same Windows account. Each check starts a separate ephemeral read-only turn with user configuration, shell tools, apps, hooks and web search disabled. Source travels over standard input. A CLI failure stops the check without retrying through an API key.
 - The CLI reports a thread ID. Epic records it with the requested model because the CLI stream does not certify the resolved model version. For direct Responses API use, leave `EPIC_REVIEW_CODEX` unset and supply `OPENAI_API_KEY` to the process. That route records the returned model and response ID. The default request is `gpt-4.1`.
@@ -14,16 +14,18 @@ Use a review to challenge a rule that matters to users. For example, can any ent
 - Select optional Designer scenarios, connected Index pages and Backlog obligations. Read the resulting text under **Preview intent**. A stale selection needs to be selected again. Review the connected destination and the selected files before sharing any code with the provider.
 - Expand **Device and repository enrollment**. Ask the platform operator to confirm and allow the displayed account, device and repository pairing for the configured workspace. Copy the entire displayed setting. The short label identifies the configuration entry. Its value must retain all three complete identifiers. Keep the private signing key in the Windows account that runs Epic. Replacing the key requires new enrollment.
 - Choose **Queue scan**. The first accepted manifest locks the brief. **Stop** cancels remaining work and cannot undo a request already sent. **Re-run** copies the question and references into an editable child. **Frozen intent** shows the original input even after a source changes.
-- Inspect a confirmed Finding under **Preview promotion**. Check **All fields sent to Epic**, including the destination and provenance, and approve only material safe for all admitted users. **Keep private** makes no publication request. A second signed-in person reads approved results under **Workspace findings** without needing the original checkout.
+- Select a flag in the live queue or under **Findings** and **My findings**. Read its claim, expected result and allowed control. Choose **Verify flag** and confirm the independent check. An investigation can finish while its flags still await verification.
+- Inspect the confirmed finding under **Preview promotion**. Review the destination, exact fields and proof identity before approval. **Keep private** makes no publication request. A second admitted person reads approved results under **Workspace findings** without needing the original checkout.
+- Use **Start work** or **Propose fix** to record progress. Dismissal requires a private reason. To verify a fix, check out a clean new commit on the same mapped repository. Choose **Verify resolution**, review the branch and commit and confirm. For a resolved finding choose **Check for regression** on a later commit. Each new public version requires its own preview and approval.
 
 ## Data boundaries
 
 | Destination | Data | Why |
 | --- | --- | --- |
-| Local SQLite database | Frozen brief, source versions, scan and assignment history, actual model and response IDs, observations, verification evidence and Finding | A reviewer can reconstruct a decision and compare reruns. Only the authenticated owner's partition of a local workspace is selected. |
-| Model provider | Question, one check, approved context text and selected Git blobs. The verifier also receives the disputed file and line. | A fresh tool-free request has no access to the prior conversation or a working tree. Each scan costs up to three requests. The client requests `store=false`. |
+| Local SQLite database | Frozen brief, source versions, scan and assignment history, model attribution, execution IDs, checks, controls and decisions | A reviewer can reconstruct a decision and compare reruns. Only the authenticated owner’s partition of a local workspace is selected. |
+| Model provider | Question, one check, approved context text and selected Git blobs. A verifier also sees the location hint, two probe inputs and possible outcome labels. | An isolated request can evaluate the same behavior without the prior diagnosis or conversation. Budget one call per assignment plus one for each requested verification that passes preflight. |
 | Connected queue | Owner, repository and input fingerprints, branch, head, requested model, device public key, timestamps, progress and optional projection hash | The host can freeze a scan and reject conflicting retries without receiving the private brief or Flags. |
-| Connected workspace | One approved projection per scan, with owner, location, impact, target, resolved model identities, proof digest and timestamps | Other reviewers can act on the decision. Private traces and unselected observations stay on the PC. |
+| Connected workspace | Signed versions per approved finding with original owner, location, impact, target, model attribution, proof digests, status, checked target, evidence level and times | Other reviewers can act on the decision. Private traces, dismissal reasons and unselected observations stay on the PC. |
 
 ## Reading the monitor
 
@@ -38,16 +40,16 @@ Use a review to challenge a rule that matters to users. For example, can any ent
 - The sheet follows the selected scan even when a different scan starts. Escape closes it. Stop needs a separate confirmation so a misclick cannot cancel a worker.
 - The queue shows the requested model while a check is pending. A flag shows the model from the agent report. Run details retains assignments that raised no flag.
 - Review evidence quotes the frozen question. Expand Investigator evidence or Verification record for the reports, control and checkout facts. Verified means an independent check confirmed the flag. Promoted means the workspace accepted the approved record.
-- Preview promotion shows the exact shared fields. Keep private dismisses it. Scan and Findings open the same Workspace findings list. Local flags and pull request findings stay separate. The receipt uses You or Workspace member because the shared record stores the initiator ID without a display name.
+- Scan and Findings open the same Workspace findings list. My findings groups private scan records. The existing list retains manual and pull request records. Approved history uses the name supplied by the platform or a membership label. Local detail retains the revision location when the full evidence provides no excerpt.
 - Where a mapped repository matches the approved repository fingerprint, the MCP reads up to five lines from the recorded Git commit on this PC. An unavailable file leaves the location visible. The excerpt is never added to the shared record.
 - The pilot uses recorded agent models, checks and selected files in place of the prototype's example agent names, policy and scope. The audit record and enrollment details remain available in the private views.
 
 ## Acceptance and limits
 
-- **connected-review-execution** requires an app-only tool surface, an authenticated queue receipt, one frozen target and at most two concurrent assignments. Only a fresh independent response for the same location with evidence and a control can confirm the first Flag in assignment order. A dirty or changed checkout creates no verification row. Each promotion must match the exact preview. See [client contract tests](../tests/Epic.ContractTests/LiveReviewTests.cs) and [published host checks](../tests/Epic.Process.Tests/CompositionTests.cs).
+- **connected-review-execution** requires an app-only tool surface, an authenticated queue receipt, one frozen target and at most two concurrent assignments. The owner selects which flag to verify. One independent verification can run per scan at a time. Dirty or changed checkouts create no proof. See [client contract tests](../tests/Epic.ContractTests/LiveReviewTests.cs) and [published host checks](../tests/Epic.Process.Tests/CompositionTests.cs).
 - **connected-live-review** covers the [browser workflow](../tests/Epic.ContractTests/Requirements/epic-shell-browser-acceptance.json). Desktop and narrow layouts use the same commands.
 - The [Designer tests](../tests/Epic.ContractTests/DesignerTests.cs) pin a scenario without a flow. The [connected Index tests](../tests/Epic.ContractTests/ConnectedMode/ConnectedDossierToolTests.cs) resolve a selected subpage. Backlog choices, empty scans, rejected claims, inconclusive checks and a reused response ID are covered by the client contract tests.
-- The verifier reviews code statically against the frozen intent. It receives committed UTF-8 blobs, up to 96 KB total. It cannot run the repository's tests. The supervisor reads status, branch, HEAD and tree before and after the call. Only the immutable commit supplies input. There is no continuous filesystem monitor.
+- The verifier reads committed UTF-8 blobs, up to 96 KB total. The supervisor checks status, branch, HEAD and tree before and after the call. A filesystem watcher also rejects observed changes during execution. Only committed blobs supply input. See the [verification decisions](review-decisions.md) for proof levels, refusal and regression rules.
 - The host trusts the enrolled supervisor. A signature binds the approved bytes to a device. It cannot establish that the PC or its operator is trustworthy.
 - The latest 20 private scans and 100 shared results are listed. Scans live in a separate set of relational tables to isolate the older manual acceptance and direct registration paths. They cannot confer connected verification status.
 - The process owns the running tasks. Closing the page preserves progress while the process runs. A terminated process does not automatically retry paid work. Reopen, inspect progress and stop an interrupted scan before a fresh run. During an outage, the host may lack the final checkpoint.
@@ -58,6 +60,8 @@ Use a review to challenge a rule that matters to users. For example, can any ent
 - [Connected setup](security-configuration.md#connected-mode)
 - [Live commands](../src/Epic.Modules.Reviews/Live/LiveReviewTools.cs)
 - [Execution and verification](../src/Epic.Modules.Reviews/Live/LiveReviews.cs)
+- [Flag history](../src/Epic.Reviews/Live/FlagReview.cs)
+- [Independent checks](../src/Epic.Modules.Reviews/Live/VerificationWorker.cs)
 - [Local storage](../src/Epic.Reviews.Data.Sql/Live/ScanJournal.cs)
 - [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)
 - [Structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)

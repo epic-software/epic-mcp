@@ -9,6 +9,7 @@ using Epic.Backlog;
 using Epic.Backlog.Domain;
 using Epic.ContractTests.LocalCopy;
 using Epic.Infra.Hosted.Http;
+using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Modules.Reviews;
 using Epic.Modules.Reviews.Live;
@@ -19,6 +20,9 @@ using Epic.Reviews.Live;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
+using Epic.Database.Migrations;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.ContractTests;
@@ -37,7 +41,8 @@ public sealed class LiveReviewTests
         ProcessStartInfo info = CodexReview.StartInfo("codex", "review-model", "isolated", "answer.json");
         await Assert.That(info.ArgumentList.Contains("--ephemeral") && info.ArgumentList.Contains("--ignore-user-config")
             && info.ArgumentList.Contains("read-only") && info.ArgumentList.Contains("review-model")
-            && info.RedirectStandardInput && !info.Environment.ContainsKey("OPENAI_API_KEY")).IsTrue();
+            && info.RedirectStandardInput && !info.Environment.ContainsKey("OPENAI_API_KEY")
+            && !info.Environment.Keys.Any(name => name.StartsWith("EPIC_", StringComparison.OrdinalIgnoreCase))).IsTrue();
         const string events = """
             {"type":"thread.started","thread_id":"first"}
             {"type":"turn.started"}
@@ -54,6 +59,57 @@ public sealed class LiveReviewTests
         await Assert.That(missing.Available).IsFalse();
     }
 
+    /// <summary>The migration retains the earlier foreign key chain and remains repeatable.</summary>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    public async Task EarlierProofSurvivesUpgrade(CancellationToken cancellationToken)
+    {
+        using var temp = new TemporaryDirectory();
+        string database = Path.Combine(temp.Path, "historical.db");
+        await TestDatabase.CreateAsync(database, cancellationToken);
+        await using (EpicDbContext context = EpicDbContextFactory.Create(database))
+        {
+            await context.GetService<IMigrator>().MigrateAsync("ConnectedReviewScans", cancellationToken);
+        }
+
+        using var db = new SqliteConnection($"Data Source={database};Pooling=False;Foreign Keys=True");
+        await db.OpenAsync(cancellationToken);
+        using SqliteCommand sql = db.CreateCommand();
+        sql.CommandText = """
+            INSERT INTO ReviewScans VALUES ('scan', 3, 'scope', 1, 'checkpoint');
+            INSERT INTO ReviewScanFlags VALUES ('scan', 'flag', 3, 'claim');
+            INSERT INTO ReviewVerificationRuns VALUES ('scan', 'flag', 'head', 'branch', 'actor', 'model', 2, 'proof');
+            INSERT INTO ReviewScanFindings VALUES ('finding', 'scan', 'flag', 'original');
+            """;
+        await sql.ExecuteNonQueryAsync(cancellationToken);
+        await db.CloseAsync();
+        await Epic.Database.Migrations.EpicDatabaseMigrator.ApplyAsync(database, cancellationToken);
+        await Epic.Database.Migrations.EpicDatabaseMigrator.ApplyAsync(database, cancellationToken);
+        await db.OpenAsync(cancellationToken);
+        sql.CommandText = """
+            SELECT f.Payload || ':' || p.Payload FROM ReviewScanFindings AS f JOIN ReviewVerificationRuns AS p
+                USING (ScanId, FlagId, RequestId)
+            """;
+        await Assert.That(await sql.ExecuteScalarAsync(cancellationToken)).IsEqualTo("original:proof");
+        await ReviewsPersistence.VerifySchemaAsync(database, cancellationToken);
+        sql.CommandText = "UPDATE __EFMigrationsHistory SET MigrationId = 'withheld' WHERE MigrationId = '20261216000317_FlagVerificationHistory'";
+        await sql.ExecuteNonQueryAsync(cancellationToken);
+        await Assert.That(() => ReviewsPersistence.VerifySchemaAsync(database, cancellationToken).AsTask()).Throws<SqliteSchemaException>();
+        sql.CommandText = "UPDATE __EFMigrationsHistory SET MigrationId = '20261216000317_FlagVerificationHistory' WHERE MigrationId = 'withheld'";
+        await sql.ExecuteNonQueryAsync(cancellationToken);
+        sql.CommandText = "PRAGMA foreign_key_check";
+        await Assert.That(await sql.ExecuteScalarAsync(cancellationToken)).IsNull();
+        sql.CommandText = "INSERT INTO ReviewFlagActions VALUES ('scan', 'request', 'flag', 'revision', 'actor', 'Refused', 3, 'action')";
+        await sql.ExecuteNonQueryAsync(cancellationToken);
+        await db.CloseAsync();
+        await using EpicDbContext rollback = EpicDbContextFactory.Create(database);
+        await Assert.That(() => rollback.GetService<IMigrator>().MigrateAsync("ConnectedReviewScans", cancellationToken))
+            .Throws<SqliteException>();
+        await db.OpenAsync(cancellationToken);
+        sql.CommandText = "SELECT Payload FROM ReviewFlagActions";
+        await Assert.That(await sql.ExecuteScalarAsync(cancellationToken)).IsEqualTo("action");
+    }
+
     /// <summary>Dirty verification creates no proof. A successful one needs a separate, exact approval.</summary>
     [Test]
     [EpicRequirement("connected-review-execution")]
@@ -63,6 +119,10 @@ public sealed class LiveReviewTests
     [Arguments(false, "inconclusive")]
     [Arguments(false, "none")]
     [Arguments(false, "self")]
+    [Arguments(false, "wrong")]
+    [Arguments(false, "control")]
+    [Arguments(false, "transient")]
+    [Arguments(false, "stop")]
     public async Task PrivateChecksAndPromotion(bool dirty, string outcome, CancellationToken cancellationToken)
     {
         using var temp = new TemporaryDirectory();
@@ -71,7 +131,7 @@ public sealed class LiveReviewTests
         string folder = Directory.CreateDirectory(Path.Combine(temp.Path, "source")).FullName;
         await GitAsync(folder, cancellationToken, "init", "-b", "main");
         await GitAsync(folder, cancellationToken, "remote", "add", "origin", "https://example.test/team/source.git");
-        await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "bool Allow(bool dispatched) => true;\r\n", cancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), (outcome == "refuted" ? "bool Allow(bool dispatched) => !dispatched;\r\n" : "bool Allow(bool dispatched) => true;\r\n"), cancellationToken);
         await GitAsync(folder, cancellationToken, "add", "Rules.cs");
         await GitAsync(folder, cancellationToken, "-c", "user.name=Review", "-c", "user.email=review@example.test", "commit", "-m", "Seed");
         MakeGitObjectsWritable(folder);
@@ -85,7 +145,7 @@ public sealed class LiveReviewTests
         using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
         var host = new ReviewHost(new HostConnection(ConnectedIndex.Settings, transport, new PersonOnThisPc()), ConnectedIndex.Settings);
         using var device = new ReviewDevice(ECDsa.Create(ECCurve.NamedCurves.nistP256));
-        var model = new Responses(dirty ? folder : null, outcome);
+        var model = new Responses(dirty || outcome == "transient" ? folder : null, outcome);
         using var agent = new ReviewAgent(new HttpClient(model), "test", "review-model");
         var checkout = new ReviewCheckout(new Assignment(new(local, "Workspace", repository, "Source", null, folder)));
         var live = new LiveReviews(host, device, new ReviewSources(services), checkout, journal, agent);
@@ -106,57 +166,100 @@ public sealed class LiveReviewTests
         while (scan.Step.Phase is not ("Completed" or "Failed"));
 
         bool flagged = outcome != "none";
-        bool proof = flagged && outcome != "self" && !dirty;
-        await Assert.That(model.Calls).IsEqualTo(flagged ? 3 : 2);
+        await Assert.That(model.Calls).IsEqualTo(2);
         await Assert.That(scan.Intent.Question).IsEqualTo(draft.Question!);
         await Assert.That(scan.Timing?.Running >= scan.QueuedAt && scan.Timing?.Ended >= scan.Timing?.Running).IsTrue();
-        await Assert.That(scan.Timing?.Verifying != null).IsEqualTo(flagged);
-        if (flagged)
-        {
-            await Assert.That(scan.Timing!.Verifying >= scan.Timing.Running && scan.Timing.Verifying <= scan.Timing.Ended).IsTrue();
-        }
-        await Assert.That(scan.Assignments.Count(a => a?.Verdict == "flag")).IsEqualTo(flagged ? 1 : 0);
+        await Assert.That(scan.Tracks!.Length).IsEqualTo(!flagged ? 0 : outcome == "confirmed" ? 2 : 1);
         await Assert.That(api.Promotions).IsEqualTo(0);
         await Assert.That(api.Leaked).IsFalse();
-        await Assert.That(scan.Verification != null).IsEqualTo(proof);
-        await Assert.That(scan.Finding != null).IsEqualTo(proof && outcome == "confirmed");
+        if (!flagged)
+        {
+            return;
+        }
+
+        LiveCommand Command(string action, FlagReview target) => new(action, scanId, FlagId: target.FlagId, Revision: target.Revision,
+            RequestId: Guid.NewGuid(), Version: scan.Step.Sequence, Digest: target.ApprovalDigest);
+        async Task<FlagReview> WaitAsync(int index)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            do
+            {
+                await Task.Delay(75, timeout.Token);
+                scan = (await live.ExecuteAsync(local, new("read"), timeout.Token)).Scans!.Single();
+            }
+            while (scan.Tracks![index].Pending != null);
+            return scan.Tracks[index];
+        }
+
+        int selected = scan.Tracks.Length - 1;
+        LiveCommand verify = Command("verify", scan.Tracks[selected]);
+        await Assert.That(async () => await live.ExecuteAsync(local, verify with { Revision = "stale" }, cancellationToken))
+            .Throws<ReviewValidationException>();
+        await live.ExecuteAsync(local, verify, cancellationToken);
+        await live.ExecuteAsync(local, verify, cancellationToken);
+        if (outcome == "stop")
+        {
+            await model.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+            await live.ExecuteAsync(local, verify with { Action = "cancelCheck" }, cancellationToken);
+        }
+
+        FlagReview track = await WaitAsync(selected);
+        await live.ExecuteAsync(local, verify, cancellationToken);
+        if (selected > 0)
+        {
+            LiveCommand crossFlag = Command("verify", scan.Tracks![0]) with { RequestId = verify.RequestId };
+            await Assert.That(async () => await live.ExecuteAsync(local, crossFlag, cancellationToken))
+                .Throws<ReviewValidationException>();
+        }
+
+        await Assert.That(model.Calls).IsEqualTo(3);
+        bool valid = !dirty && outcome is not ("self" or "stop" or "transient");
+        VerificationRun? proof = track.History.Single().Proof;
+        await Assert.That(proof != null).IsEqualTo(valid);
+        await Assert.That(track.Finding != null).IsEqualTo(valid && outcome == "confirmed");
         using var db = new SqliteConnection($"Data Source={database}");
         await db.OpenAsync(cancellationToken);
         using SqliteCommand count = db.CreateCommand();
         count.CommandText = "SELECT COUNT(*) FROM ReviewVerificationRuns";
-        await Assert.That((long)(await count.ExecuteScalarAsync(cancellationToken))!).IsEqualTo(proof ? 1L : 0L);
+        await Assert.That((long)(await count.ExecuteScalarAsync(cancellationToken))!).IsEqualTo(valid ? 1L : 0L);
         if (dirty)
         {
-            await Assert.That(scan.Step.Phase).IsEqualTo("Failed");
+            await Assert.That(track.History.Single().Outcome).IsEqualTo("Refused");
             await Assert.That(async () => await live.ExecuteAsync(local, draft, cancellationToken)).Throws<ReviewValidationException>();
             return;
         }
 
         if (outcome != "confirmed")
         {
-            await Assert.That(scan.Step.Phase).IsEqualTo(outcome == "self" ? "Failed" : "Completed");
-            if (proof)
+            if (valid)
             {
-                await Assert.That(scan.Verification!.Result.Verdict).IsEqualTo(outcome);
+                await Assert.That(proof!.Result.Verdict).IsEqualTo(outcome == "refuted" ? "refuted" : "inconclusive");
             }
 
-            await Assert.That(async () => await live.ExecuteAsync(local, new("publish", scanId), cancellationToken))
+            await Assert.That(async () => await live.ExecuteAsync(local, Command("share", track), cancellationToken))
                 .Throws<ReviewValidationException>();
             await Assert.That(api.Promotions).IsEqualTo(0);
             return;
         }
 
-        await Assert.That(scan.Verification!.Result.Model).IsEqualTo("resolved-model");
-        await Assert.That(scan.Verification.Head).IsEqualTo(scan.Manifest.Head);
-        await Assert.That(scan.Verification.Branch).IsEqualTo("main");
-        await Assert.That(async () => await live.ExecuteAsync(local, new("publish", scanId, Digest: "changed"), cancellationToken))
+        await Assert.That(proof!.Result.Model).IsEqualTo("resolved-model");
+        await Assert.That(proof.Head).IsEqualTo(scan.Manifest.Head);
+        await Assert.That(proof.Branch).IsEqualTo("main");
+        await Assert.That(proof.Measured!.ControlActual).IsEqualTo("true");
+        await Assert.That(proof.IntentDigest).IsEqualTo(scan.Manifest.Digest);
+        await Assert.That(track.Preview!.Level).IsEqualTo("Reproduced");
+        await Assert.That(scan.Tracks![0].State).IsEqualTo("Pending");
+        LiveCommand publish = Command("share", track);
+        await Assert.That(async () => await live.ExecuteAsync(local, publish with { Digest = "changed" }, cancellationToken))
             .Throws<ReviewValidationException>();
-        var publish = new LiveCommand("publish", scanId, Digest: scan.Step.ProjectionHash);
         await live.ExecuteAsync(local, publish, cancellationToken);
         LiveResult repeated = await live.ExecuteAsync(local, publish, cancellationToken);
-        await Assert.That(repeated.Scans!.Single().PublishedAt.HasValue).IsTrue();
+        scan = repeated.Scans!.Single();
+        track = scan.Tracks![selected];
+        await Assert.That(track.PublishedAt.HasValue).IsTrue();
         await Assert.That(api.Promotions).IsEqualTo(1);
-        var excerpt = new LiveCommand("excerpt", scanId, Digest: scan.Finding!.ProofHash);
+        var excerpt = new LiveCommand("excerpt", scanId, Digest: track.Finding!.ProofHash);
         await Assert.That(async () => await live.ExecuteAsync(local, excerpt with { Digest = "other" }, cancellationToken))
             .Throws<ReviewValidationException>();
         await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "changed since verification\r\n", cancellationToken);
@@ -175,10 +278,10 @@ public sealed class LiveReviewTests
         await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "first\r\nsecond\r\nthird\r\nchanged after promotion\r\nfifth\r\nsixth\r\nlast\r\n", cancellationToken);
         await GitAsync(folder, cancellationToken, "-c", "user.name=Review", "-c", "user.email=review@example.test", "commit", "-am", "New head");
         MakeGitObjectsWritable(folder);
-        await Assert.That(await checkout.ExcerptAsync(local, scan.Finding with { Location = "Rules.cs:999" }, cancellationToken)).IsNull();
-        await Assert.That(await checkout.ExcerptAsync(local, scan.Finding with { Location = "../Rules.cs:1" }, cancellationToken)).IsNull();
+        await Assert.That(await checkout.ExcerptAsync(local, track.Finding with { Location = "Rules.cs:999" }, cancellationToken)).IsNull();
+        await Assert.That(await checkout.ExcerptAsync(local, track.Finding with { Location = "../Rules.cs:1" }, cancellationToken)).IsNull();
         SourceTree newer = await checkout.CaptureAsync(local, repository, ["Rules.cs"], cancellationToken);
-        ReviewExcerpt? middle = await checkout.ExcerptAsync(local, scan.Finding with { Head = newer.Head, Location = "Rules.cs:4" }, cancellationToken);
+        ReviewExcerpt? middle = await checkout.ExcerptAsync(local, track.Finding with { Head = newer.Head, Location = "Rules.cs:4" }, cancellationToken);
         await Assert.That(middle!.FirstLine).IsEqualTo(2);
         await Assert.That(middle.Line).IsEqualTo(4);
         await Assert.That(string.Join("|", middle.Lines)).IsEqualTo("second|third|changed after promotion|fifth|sixth");
@@ -187,10 +290,49 @@ public sealed class LiveReviewTests
         await Assert.That(sharedResult.Excerpt!.Lines.Single()).IsEqualTo("bool Allow(bool dispatched) => true;");
         await Assert.That(sharedResult.Scans).IsNull();
         await Assert.That(sharedResult.Account.Owner).IsEqualTo(api.Reader);
+        api.Reader = "owner";
+        await live.ExecuteAsync(local, Command("decide", track) with { Decision = "FixProposed" }, cancellationToken);
+        track = await WaitAsync(selected);
+        await Assert.That(async () => await live.ExecuteAsync(local, Command("decide", track) with { Decision = "Resolved" }, cancellationToken))
+            .Throws<ReviewValidationException>();
+        await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "bool Allow(bool dispatched) => !dispatched;\r\n", cancellationToken);
+        await GitAsync(folder, cancellationToken, "-c", "user.name=Review", "-c", "user.email=review@example.test", "commit", "-am", "Fix");
+        MakeGitObjectsWritable(folder);
+        ReviewTarget fix = (await live.ExecuteAsync(local, new("target", scanId), cancellationToken)).Target!;
+        LiveCommand resolve = Command("resolve", track) with { Head = fix.Head, Branch = fix.Branch };
+        await live.ExecuteAsync(local, resolve with { Branch = "other", RequestId = Guid.NewGuid() }, cancellationToken);
+        track = await WaitAsync(selected);
+        await Assert.That(track.History.Last().Outcome).IsEqualTo("Refused");
+        resolve = resolve with { Version = scan.Step.Sequence };
+        await live.ExecuteAsync(local, resolve, cancellationToken);
+        track = await WaitAsync(selected);
+        await Assert.That(track.State).IsEqualTo("Resolved");
+        await Assert.That(track.History.Last().Proof!.Measured!.Actual).IsEqualTo("false");
+        await Assert.That(track.History.Last().Proof!.Measured!.ControlActual).IsEqualTo("true");
+        await Assert.That(track.Preview!.Version).IsEqualTo(2);
+        await Assert.That(track.Preview.Head).IsEqualTo(fix.Head);
+        await Assert.That(track.Finding!.Head).IsEqualTo(scan.Manifest.Head);
+        await live.ExecuteAsync(local, resolve, cancellationToken);
+        await Assert.That(model.Calls).IsEqualTo(4);
+        await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "bool Allow(bool dispatched) => true; // changed\r\n", cancellationToken);
+        await GitAsync(folder, cancellationToken, "-c", "user.name=Review", "-c", "user.email=review@example.test", "commit", "-am", "Unsupported");
+        MakeGitObjectsWritable(folder);
+        ReviewTarget unknown = (await live.ExecuteAsync(local, new("target", scanId), cancellationToken)).Target!;
+        await live.ExecuteAsync(local, Command("resolve", track) with { Head = unknown.Head, Branch = unknown.Branch }, cancellationToken);
+        track = await WaitAsync(selected);
+        await Assert.That(track.History.Last().Outcome).IsEqualTo("inconclusive");
+        await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "bool Allow(bool dispatched) => true;\r\n", cancellationToken);
+        await GitAsync(folder, cancellationToken, "-c", "user.name=Review", "-c", "user.email=review@example.test", "commit", "-am", "Regression");
+        MakeGitObjectsWritable(folder);
+        ReviewTarget regression = (await live.ExecuteAsync(local, new("target", scanId), cancellationToken)).Target!;
+        await live.ExecuteAsync(local, Command("resolve", track) with { Head = regression.Head, Branch = regression.Branch }, cancellationToken);
+        track = await WaitAsync(selected);
+        await Assert.That(track.State).IsEqualTo("Reopened");
+        await Assert.That((long)(await count.ExecuteScalarAsync(cancellationToken))!).IsEqualTo(4L);
         await GitAsync(folder, cancellationToken, "remote", "set-url", "origin", "https://example.test/other/repo.git");
         await Assert.That((await live.ExecuteAsync(local, excerpt, cancellationToken)).Excerpt).IsNull();
         await Assert.That(api.Promotions).IsEqualTo(1);
-        await Assert.That(model.Calls).IsEqualTo(3);
+        await Assert.That(model.Calls).IsEqualTo(6);
     }
 
     /// <summary>Live tools are registered only for a connected app.</summary>
@@ -267,11 +409,25 @@ public sealed class LiveReviewTests
         var scan = new ReviewScan(local, repository, account, manifest, intent, at, new(3, "Investigating", 2), [first, second]);
         string scope = host.Scope(account, local);
         journal.Append(scope, scan, 0);
-        scan = (scan with { Step = new(4, "Verifying", 2) }).Verify(new(scan.FlagId(0), "main", manifest.Head, "tree", "input",
-            first with { ResponseId = "third", Started = at.AddSeconds(12), Finished = at.AddSeconds(22), Verdict = "confirmed", Control = "Pending orders can still be cancelled." }));
-        SharedReview finding = scan.Finding! with { FindingId = new Guid("40000000-0000-0000-0000-000000000004") };
+        var legacy = new VerificationRun(scan.FlagId(0), "main", manifest.Head, "tree", "input",
+            first with { ResponseId = "third", Started = at.AddSeconds(12), Finished = at.AddSeconds(22), Verdict = "confirmed", Control = "Pending orders can still be cancelled." });
+        scan = scan with { Verification = legacy };
+        var finding = new SharedReview(account.WorkspaceId, account.Owner, scanId, new Guid("40000000-0000-0000-0000-000000000004"),
+            manifest.Repository, manifest.Branch, manifest.Head, manifest.Digest, first.Title, first.Impact, "Rules.cs:1",
+            first.Model, legacy.Result.Model, legacy.Result.Finished, ReviewScan.Hash(new { claim = first, run = legacy }));
         journal.Append(scope, scan with { Finding = finding, Step = new(5, "Completed", 2, ReviewScan.Hash(finding)) });
         await Capture("reviews_live_apply", "stop", "completed");
+        // A second completed investigation carries two independently addressable observations.
+        var next = new Guid("60000000-0000-0000-0000-000000000006");
+        BehaviorClaim claim = new("Allow(true)", "false", "true", "Allow(false)", "true", "Dispatched orders are rejected");
+        ReviewScan pair = new ReviewScan(local, repository, account, manifest with { ScanId = next }, intent, at.AddMinutes(1),
+            new(4, "Completed", 2), [first with { Claim = claim }, second with
+            {
+                Verdict = "flag", Title = "Batch ignores dispatch", Claim = claim, File = first.File, Line = first.Line
+            }]).FinishInvestigation();
+        journal.Append(scope, pair with { Step = new(3, "Investigating", 1) }, 0);
+        journal.Append(scope, pair, 1);
+        await Capture("reviews_live_read", "read", "selective");
     }
 
     private sealed class Allowed : ICapabilityAuthorization
@@ -360,6 +516,15 @@ public sealed class LiveReviewTests
 
             string body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
             ScanStep step;
+            if (path.EndsWith("/updates", StringComparison.Ordinal))
+            {
+                SignedUpdate approval = JsonSerializer.Deserialize<SignedUpdate>(body, JsonSerializerOptions.Web)!;
+                _published = new(approval.Update.Finding, DateTimeOffset.UtcNow);
+                Leaked |= body.Contains("bool Allow", StringComparison.Ordinal) || body.Contains("True for dispatched", StringComparison.Ordinal);
+                Promotions++;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new FindingReceipt(approval.Update, DateTimeOffset.UtcNow, "Reviewer")) };
+            }
+
             if (path.EndsWith("/findings", StringComparison.Ordinal))
             {
                 if (request.Method == HttpMethod.Get)
@@ -396,6 +561,9 @@ public sealed class LiveReviewTests
         private readonly TaskCompletionSource _parallel = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _calls;
 
+        /// <summary>Make the stop race deterministic.</summary>
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         /// <summary>The duplicate queue request must not cost any more invocations.</summary>
         internal int Calls => _calls;
 
@@ -411,13 +579,32 @@ public sealed class LiveReviewTests
             await _parallel.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
             if (number == 3 && dirty != null)
             {
-                await File.WriteAllTextAsync(Path.Combine(dirty, "untracked.txt"), "changed\r\n", cancellationToken);
+                string path = Path.Combine(dirty, "untracked.txt");
+                await File.WriteAllTextAsync(path, "changed\r\n", cancellationToken);
+                if (outcome == "transient")
+                {
+                    File.Delete(path);
+                    await Task.Delay(200, cancellationToken);
+                }
             }
 
-            string verdict = number switch { 1 when outcome != "none" => "flag", 1 or 2 => "none", _ => outcome == "self" ? "confirmed" : outcome };
+            if (number == 3 && outcome == "stop")
+            {
+                Entered.SetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
+            string verdict = number switch
+            {
+                1 when outcome != "none" => "flag", 2 when outcome == "confirmed" => "flag", 1 or 2 => "none",
+                _ => outcome == "inconclusive" ? "inconclusive" : "observed"
+            };
             int identity = number == 3 && outcome == "self" ? 1 : number;
             string text = JsonSerializer.Serialize(new { verdict, title = "Dispatch is ignored", impact = "Cancelled after dispatch",
-                file = "Rules.cs", line = 1, evidence = "True for dispatched", control = "True for pending" });
+                file = "Rules.cs", line = 1, evidence = "True for dispatched", control = "True for pending",
+                trigger = outcome == "wrong" && number == 3 ? "Another behavior" : "Allow(true)", expected = "false",
+                observed = "true", controlCase = "Allow(false)", controlExpected = "true", falsifier = "Dispatch is rejected",
+                actual = outcome == "refuted" || number == 4 ? "false" : "true", controlActual = outcome == "control" ? "false" : "true" });
             return new(HttpStatusCode.OK)
             {
                 Content = JsonContent.Create(new { status = "completed", id = "response-" + identity, model = "resolved-model",

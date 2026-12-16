@@ -14,7 +14,7 @@ internal sealed partial class LiveReviewTools(LiveReviews live, ICapabilityAutho
 {
     /// <summary>Reads the current owner's private state or an authorized source preview.</summary>
     /// <param name="workspaceId">The local workspace holding the checkout.</param>
-    /// <param name="request">A read, shared, excerpt, sources or preview command.</param>
+    /// <param name="request">A read, shared, excerpt, target, sources or preview command.</param>
     /// <param name="cancellationToken">Ends the read.</param>
     [McpServerTool(Name = "reviews_live_read", Title = "Read Live review", ReadOnly = true, Destructive = false,
         Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(LiveResult))]
@@ -24,11 +24,11 @@ internal sealed partial class LiveReviewTools(LiveReviews live, ICapabilityAutho
 
     /// <summary>Only a reviewer in the app can accept the previewed input or projection.</summary>
     /// <param name="workspaceId">The local workspace holding the checkout.</param>
-    /// <param name="request">A queue, stop or publish command.</param>
+    /// <param name="request">A scan, flag verification, resolution, triage or approval command.</param>
     /// <param name="cancellationToken">Cancels the command before acceptance.</param>
     [McpServerTool(Name = "reviews_live_apply", Title = "Act on Live review", ReadOnly = false, Destructive = false,
         Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(LiveResult))]
-    [Description("Queues a reviewed brief, stops execution or approves one exact verified Finding for the connected workspace.")]
+    [Description("Queues or stops work, verifies a flag or fix, records triage or approves a single workspace update.")]
     public partial Task<CallToolResult> ApplyAsync(Guid workspaceId, LiveCommand request, CancellationToken cancellationToken) =>
         InvokeAsync(workspaceId, request, true, cancellationToken);
 
@@ -38,7 +38,7 @@ internal sealed partial class LiveReviewTools(LiveReviews live, ICapabilityAutho
         if (write)
         {
             actions.Add(WorkspaceActions.Write);
-            actions.Add(request.Action == "publish" ? ReviewsActions.Publish : ReviewsActions.Register);
+            actions.Add(request.Action is "publish" or "share" ? ReviewsActions.Publish : ReviewsActions.Register);
         }
 
         foreach (string? source in (request.Context ?? []).Select(x => x.Source).Append(request.Source).Distinct())
@@ -51,7 +51,7 @@ internal sealed partial class LiveReviewTools(LiveReviews live, ICapabilityAutho
 
         return ReviewsToolPolicy.RunAsync<LiveResult>(authorization, actions, async () =>
         {
-            if (write != (request.Action is "queue" or "stop" or "publish"))
+            if (write != (request.Action is "queue" or "stop" or "publish" or "verify" or "resolve" or "cancelCheck" or "decide" or "share"))
             {
                 throw new ReviewValidationException("Use the matching Live review action.");
             }

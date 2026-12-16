@@ -13,7 +13,8 @@ internal sealed record SourceChoice(string Source, string Key, string Revision);
 /// <summary>All writes apply to a specific scan or preview. A rerun gets a new identity.</summary>
 internal sealed record LiveCommand(string Action, Guid? ScanId = null, Guid? ParentId = null, Guid? RepositoryId = null,
     string? Question = null, string[]? Checks = null, string[]? Files = null, SourceChoice[]? Context = null,
-    string? Source = null, string? Digest = null);
+    string? Source = null, string? Digest = null, Guid? FlagId = null, Guid? RequestId = null, string? Revision = null,
+    string? Decision = null, string? Reason = null, int? Version = null, string? Head = null, string? Branch = null);
 
 /// <summary>Provides only a registered identifier and friendly name to the browser.</summary>
 internal sealed record CheckoutChoice(Guid Id, string Name);
@@ -21,17 +22,24 @@ internal sealed record CheckoutChoice(Guid Id, string Name);
 /// <summary>The app shows this immutable target and the exact brief before asking for consent.</summary>
 internal sealed record PreparedScan(ScanManifest Manifest, ReviewIntent Intent, string Fingerprint);
 
+/// <summary>Allow review of the proposed target before committing any model usage.</summary>
+internal sealed record ReviewTarget(string Branch, string Head);
+
 /// <summary>Live state comes from private checkpoints and the separately authorized workspace list.</summary>
 internal sealed record LiveResult(ReviewAccount Account, CheckoutChoice[] Repositories, string Model, bool Available,
     ReviewScan[]? Scans = null, ContextPin[]? Sources = null, PreparedScan? Preview = null, PublishedReview[]? Shared = null)
 {
+    /// <summary>No working copy contents are sent in the target preview.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewTarget? Target { get; init; }
+
     /// <summary>Source is returned only to an explicit local read. The signed projection stays unchanged.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ReviewExcerpt? Excerpt { get; init; }
 }
 
 /// <summary>One initiating PC owns execution. The connected service owns queue acceptance and promotion receipts.</summary>
-internal sealed class LiveReviews(ReviewHost host, ReviewDevice device, ReviewSources sources, ReviewCheckout checkout,
+internal sealed partial class LiveReviews(ReviewHost host, ReviewDevice device, ReviewSources sources, ReviewCheckout checkout,
     ScanJournal journal, ReviewAgent agent)
 {
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _active = new();
@@ -55,8 +63,10 @@ internal sealed class LiveReviews(ReviewHost host, ReviewDevice device, ReviewSo
             case "shared":
                 return result with { Shared = await host.SharedAsync(account, token) };
             case "excerpt":
-                SharedReview? recorded = journal.Read(scope, id).SingleOrDefault()?.Finding ??
-                    (await host.SharedAsync(account, token)).SingleOrDefault(entry => entry.Finding.ScanId == id)?.Finding;
+                ReviewScan? local = journal.Read(scope, id).SingleOrDefault();
+                SharedReview? recorded = local?.Tracks?.FirstOrDefault(t => t.Finding?.ProofHash == request.Digest)?.Finding ??
+                    local?.Finding ?? (await host.SharedAsync(account, token))
+                        .SingleOrDefault(entry => entry.Finding.ScanId == id && entry.Finding.ProofHash == request.Digest)?.Finding;
                 if (recorded == null || recorded.WorkspaceId != account.WorkspaceId || recorded.ProofHash != request.Digest)
                 {
                     throw new ReviewValidationException("The selected finding is no longer available.");
@@ -126,6 +136,18 @@ internal sealed class LiveReviews(ReviewHost host, ReviewDevice device, ReviewSo
                     await AdvanceAsync(scope, stopped, "Stopped", token);
                 }
 
+                return Read();
+            case "target":
+                ReviewScan original = Current(id);
+                SourceTree candidate = await checkout.CaptureAsync(workspace, original.RepositoryId, original.Intent.Files, token);
+                if (candidate.Repository != original.Manifest.Repository)
+                {
+                    throw new ReviewValidationException("The repository binding changed.");
+                }
+
+                return result with { Target = new(candidate.Branch, candidate.Head) };
+            case "verify" or "resolve" or "decide" or "cancelCheck" or "share":
+                await ApplyFlagAsync(scope, Current(id), request, token);
                 return Read();
             case "publish":
                 ReviewScan confirmed = Current(id);
@@ -198,19 +220,8 @@ internal sealed class LiveReviews(ReviewHost host, ReviewDevice device, ReviewSo
                 scan = await AdvanceAsync(scope, scan with { Assignments = completed }, "Investigating", token, index);
             }
 
-            int position = Array.FindIndex(scan.Assignments, a => a?.Verdict == "flag");
-            if (position >= 0)
-            {
-                scan = await AdvanceAsync(scope, scan, "Verifying", token);
-                await RequireSameAsync(scan, source, token);
-                Observation independent = await agent.RunAsync(scan.Intent, source, scan.Intent.Checks[position], scan.Assignments[position], token);
-                await RequireSameAsync(scan, source, token);
-                token.ThrowIfCancellationRequested();
-                scan = scan.Verify(new(scan.FlagId(position), source.Branch, source.Head, source.Tree, ReviewScan.Hash(source.Files), independent));
-            }
-
             token.ThrowIfCancellationRequested();
-            await AdvanceAsync(scope, scan, "Completed", token);
+            await AdvanceAsync(scope, scan.FinishInvestigation(), "Completed", token);
         }
         catch (Exception error)
         {

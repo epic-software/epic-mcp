@@ -1,4 +1,4 @@
-.reviews-live, .reviews-drawer {
+.reviews-live, .reviews-drawer, .reviews-collection {
   --signal: #007589;
   --second: #7953c1;
   --positive: #00775d;
@@ -25,7 +25,7 @@
   font-size: 14px;
   line-height: 1.5;
 }
-.reviews-live:where(.dark *), .reviews-drawer:where(.dark *) {
+.reviews-live:where(.dark *), .reviews-drawer:where(.dark *), .reviews-collection:where(.dark *) {
   --signal: #50e2ef;
   --second: #bf9cff;
   --positive: #6cf1cd;
@@ -503,6 +503,79 @@
   .reviews-live .stream li:first-child { animation: epic-review-enter .24s ease-out; }
   .reviews-live .plot svg > g path { transition: d .48s ease; }
 }
+.reviews-live .review-filters, .reviews-drawer .review-commands { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.reviews-live .review-filters label, .reviews-live .review-filters select {
+  display: flex; align-items: center; gap: 9px; border: 1px solid var(--border);
+  background: var(--card); padding: 10px 14px; border-radius: 12px; color: var(--foreground); font-size: 13px;
+}
+.reviews-live .review-filters label { flex: 1 1 260px; color: var(--muted-foreground); }
+.reviews-live .review-filters input { flex: 1; min-width: 0; color: var(--foreground); outline: none; }
+.reviews-live .review-filters label:focus-within { outline: 2px solid var(--signal); }
+.reviews-drawer .review-state {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 12px;
+  color: var(--signal); background: var(--soft); font-size: 13px; font-weight: 600; overflow-wrap: anywhere;
+}
+.reviews-drawer .review-state span { display: inline-flex; align-items: center; gap: 7px; }
+.reviews-drawer .review-state small { margin-left: auto; font-size: 12px; font-weight: 400; }
+.reviews-drawer .review-trail { margin: 14px 0 0 6px; border-left: 1px solid var(--border); padding-left: 19px; }
+.reviews-drawer .review-trail li { position: relative; font-size: 13px; padding-bottom: 16px; }
+.reviews-drawer .review-trail li::before {
+  content: ""; position: absolute; width: 9px; height: 9px; background: var(--signal); border-radius: 50%;
+  left: -24px; top: 6px; box-shadow: 0 0 0 4px var(--card);
+}
+.reviews-drawer .review-trail small { display: block; margin: 3px 0; }
+.reviews-drawer .review-trail code, .reviews-drawer .review-state code { font-size: 12px; }
+.reviews-drawer .review-commands [data-slot="button"] { padding-inline: 14px; }
+.reviews-collection {
+  background: radial-gradient(ellipse at 32% 0, color-mix(in srgb, var(--signal) 5%, transparent), transparent 58%), var(--back);
+  min-height: calc(100dvh - 100px); overflow-wrap: anywhere;
+}
+.reviews-collection .collection-kicker {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 9px; color: var(--signal); font-size: 11px;
+  font-weight: 600; letter-spacing: .085em; text-transform: uppercase;
+}
+.reviews-collection .collection-kicker span { letter-spacing: normal; }
+.reviews-collection h1 { font-size: clamp(26px, 3.2vw, 39px); font-weight: 600; letter-spacing: -.045em; line-height: 1.17; }
+.reviews-collection h1 [data-slot="badge"] { font-size: 13px; letter-spacing: normal; background: var(--soft); color: var(--signal); padding: 5px 10px; }
+.reviews-collection :is(header, .collection-tools, .collection-actions) :is(button, [data-slot="button"]) {
+  border-radius: 999px; font-weight: 600; font-size: 12px;
+}
+.reviews-collection :is(button, a, input):focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.reviews-collection [role="tablist"] { width: 100%; justify-content: flex-start; background: transparent; gap: 5px; border-bottom: 1px solid var(--border); padding-bottom: 12px; height: auto; }
+.reviews-collection [role="tab"] { padding: 9px 13px; border-radius: 9px; color: var(--muted-foreground); font-weight: 600; font-size: 13px; }
+.reviews-collection [role="tab"][aria-selected="true"] { background: var(--soft); color: var(--signal); border-color: transparent; box-shadow: none; }
+.reviews-collection [role="tab"]::after { display: none; }
+.reviews-collection [role="tab"] svg { width: 15px; height: 15px; }
+.reviews-collection .collection-tools input { border-radius: 10px; background: var(--card); border-color: var(--border); }
+.reviews-collection .collection-table th { background: var(--soft); color: var(--muted-foreground); font-size: 12px; height: 44px; }
+.reviews-collection .collection-table :is(td, th, tr) { border-color: var(--border); }
+.reviews-collection .collection-group { background: color-mix(in srgb, var(--soft) 55%, var(--card)); }
+.reviews-collection .collection-table tr:hover td:not(.collection-group) { background: color-mix(in srgb, var(--card) 94%, var(--signal)); }
+.reviews-collection .collection-table td:first-child a { color: var(--signal); }
+.reviews-collection .collection-table td:nth-child(2) a { font-size: 14px; line-height: 1.45; }
+.reviews-collection .collection-source {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px; cursor: pointer;
+  font-size: 13px; color: var(--signal); background: var(--soft); width: 100%; border-radius: 12px;
+}
+.reviews-collection .collection-source:hover { box-shadow: inset 0 0 0 1px var(--signal); }
+.reviews-collection .collection-source span { margin-left: auto; font-size: 12px; }
+.reviews-collection .collection-meta svg, .reviews-collection .collection-record h2 svg { color: var(--signal); }
+.reviews-collection .collection-commit { display: inline-flex; gap: 6px; font-size: 12px; align-items: center; color: var(--signal); }
+.reviews-collection .collection-commit code { background: var(--soft); border-radius: 6px; padding: 3px 7px; }
+.reviews-collection .collection-evidence, .reviews-collection .collection-record {
+  border-radius: 16px; background: var(--card); border: 1px solid var(--border); padding: clamp(16px, 2vw, 26px);
+}
+.reviews-collection .collection-record h2 { font-size: 15px; font-weight: 600; letter-spacing: -.02em; }
+.reviews-collection .collection-record dt { color: var(--muted-foreground); font-size: 12px; }
+.reviews-collection .collection-number { display: grid; place-items: center; border-radius: 8px; width: 30px; height: 30px; background: var(--soft); color: var(--signal); font-size: 12px; }
+.reviews-collection .collection-evidence aside { border-color: transparent; background: var(--soft); border-left: 3px solid var(--signal); }
+.reviews-collection .collection-evidence h3 svg { color: var(--signal); }
+@media (max-width: 650px) {
+  .reviews-collection [role="tablist"] { flex-wrap: wrap; }
+  .reviews-collection [role="tab"] { font-size: 12px; padding: 7px; }
+  .reviews-collection .collection-layout { gap: 14px; }
+}
+
 @container (width < 940px) {
   .reviews-live .monitor { grid-template-columns: minmax(0, 1fr); }
   .reviews-live .stream ol { min-height: auto; }

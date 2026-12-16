@@ -38,7 +38,7 @@ export function ActivityLog({ scan }: { scan: Scan }) {
   return <section>
     <h3>Activity · UTC</h3>
     <ol className="activity-log" aria-label="Run activity in UTC">
-      {checkpoints(scan).map(event => <ActivityItem key={event.title} {...event} />)}
+      {checkpoints(scan).map((event, index) => <ActivityItem key={index} {...event} />)}
       {scan.publishedAt && <ActivityItem kind="promoted" at={Date.parse(scan.publishedAt)} title="Promoted"
         detail="Finding shared with the workspace." />}
     </ol>

@@ -16,9 +16,16 @@ internal sealed record ReviewExcerpt(int FirstLine, int Line, string[] Lines);
 /// <summary>Resolve the directory through Workspace instead of accepting a caller-supplied path.</summary>
 internal sealed class ReviewCheckout(IWorkspaceRepositoryAssignments assignments)
 {
+    private static readonly string[] s_operations = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer", "index.lock"];
+
     /// <summary>Only repositories that can be inspected on this PC are offered.</summary>
     internal RepositoryCheckout[] Choices(Guid workspace) =>
         [.. assignments.ListRepositories(workspace).Where(x => !string.IsNullOrEmpty(x.CheckoutPath))];
+
+    /// <summary>Inspect the mapped checkout before any independent work.</summary>
+    internal ReviewIsolation Observe(Guid workspace, Guid repository) =>
+        new(Choices(workspace).SingleOrDefault(x => x.RepositoryId == repository)?.CheckoutPath
+            ?? throw new ReviewValidationException("Map the repository to a checkout in this workspace."));
 
     /// <summary>Read the selected blobs at a clean HEAD. Repeating this gate at verification rejects drift.</summary>
     internal async Task<SourceTree> CaptureAsync(Guid workspace, Guid repository, string[] paths, CancellationToken token)
@@ -35,7 +42,10 @@ internal sealed class ReviewCheckout(IWorkspaceRepositoryAssignments assignments
         string head = await Git("rev-parse", "--verify", "HEAD");
         string branch = await Git("symbolic-ref", "--short", "HEAD");
         string tree = await Git("rev-parse", "HEAD^{tree}");
-        if ((await Git("rev-parse", "--show-prefix")).Length != 0 ||
+        string gitDir = await Git("rev-parse", "--absolute-git-dir");
+        if (s_operations
+            .Select(name => Path.Combine(gitDir, name)).Any(p => Directory.Exists(p) || File.Exists(p)) ||
+            (await Git("rev-parse", "--show-prefix")).Length != 0 ||
             (await Git("status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none")).Length != 0 ||
             (await Git("ls-files", "-v")).Split('\n').Any(x => x.Length != 0 && x[0] != 'H'))
         {

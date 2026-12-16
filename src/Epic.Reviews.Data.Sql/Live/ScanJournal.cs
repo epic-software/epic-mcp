@@ -7,7 +7,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <summary>Immutable local checkpoints keep private evidence outside legacy acceptance and registration paths.</summary>
 public sealed class ScanJournal(IDbContextFactory<ReviewsDbContext> factory)
 {
-    /// <summary>A scan can create at most one proof and one Finding. Both share the Flag's identity.</summary>
+    /// <summary>Each flag can have multiple attempts but only one original finding.</summary>
     internal static void Configure(ModelBuilder model)
     {
         model.Entity<ScanCheckpoint>(row =>
@@ -25,15 +25,21 @@ public sealed class ScanJournal(IDbContextFactory<ReviewsDbContext> factory)
         model.Entity<ScanProof>(row =>
         {
             row.ToTable("ReviewVerificationRuns");
-            row.HasKey(x => new { x.ScanId, x.FlagId });
-            row.HasIndex(x => x.ScanId).IsUnique();
-            row.HasOne<ScanFlag>().WithOne().HasForeignKey<ScanProof>(x => new { x.ScanId, x.FlagId });
+            row.HasKey(x => new { x.ScanId, x.FlagId, x.RequestId });
+            row.HasOne<ScanFlag>().WithMany().HasForeignKey(x => new { x.ScanId, x.FlagId });
         });
         model.Entity<ScanFinding>(row =>
         {
             row.ToTable("ReviewScanFindings");
             row.HasKey(x => x.FindingId);
-            row.HasOne<ScanProof>().WithOne().HasForeignKey<ScanFinding>(x => new { x.ScanId, x.FlagId });
+            row.HasIndex(x => new { x.ScanId, x.FlagId }).IsUnique();
+            row.HasOne<ScanProof>().WithOne().HasForeignKey<ScanFinding>(x => new { x.ScanId, x.FlagId, x.RequestId });
+        });
+        model.Entity<ScanAction>(row =>
+        {
+            row.ToTable("ReviewFlagActions");
+            row.HasKey(x => new { x.ScanId, x.RequestId });
+            row.HasOne<ScanFlag>().WithMany().HasForeignKey(x => new { x.ScanId, x.FlagId });
         });
     }
 
@@ -53,7 +59,7 @@ public sealed class ScanJournal(IDbContextFactory<ReviewsDbContext> factory)
     }
 
     /// <summary>A single transaction adds evidence and the checkpoint that exposes it to Live review.</summary>
-    public void Append(string scope, ReviewScan scan, int? assignment = null)
+    public void Append(string scope, ReviewScan scan, int? assignment = null, FlagReview? changed = null)
     {
         using ReviewsDbContext db = factory.CreateDbContext();
         Guid id = scan.Manifest.ScanId;
@@ -73,11 +79,36 @@ public sealed class ScanJournal(IDbContextFactory<ReviewsDbContext> factory)
             }
         }
 
-        db.SaveChanges();
+        if (changed is { Pending: null, History.Length: > 0 })
+        {
+            ReviewAction action = changed.History[^1];
+            Guid request = action.Request.Id;
+            db.Add(new ScanAction(id, changed.FlagId, request, changed.Revision, action.Request.Actor, action.Outcome,
+                action.At.UtcTicks, JsonSerializer.Serialize(action, JsonSerializerOptions.Web)));
+            if (action.Proof is { } proof)
+            {
+                db.Add(new ScanProof(id, proof.FlagId, proof.Head, proof.Branch, action.Request.Actor, proof.Result.Model,
+                    proof.Result.Finished.UtcTicks, JsonSerializer.Serialize(proof, JsonSerializerOptions.Web), request));
+                if (!action.Request.Resolution && changed.Finding is { } created)
+                {
+                    db.Add(new ScanFinding(created.FindingId, id, proof.FlagId, JsonSerializer.Serialize(created, JsonSerializerOptions.Web), request));
+                }
+            }
+        }
+
+        try
+        {
+            db.SaveChanges();
+        }
+        catch (DbUpdateException error) when (error.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 })
+        {
+            throw new Epic.Reviews.Contracts.ReviewValidationException("Another process changed this review. Refresh and retry.", error);
+        }
     }
 
     private sealed record ScanCheckpoint(Guid ScanId, int Sequence, string Scope, long Queued, string Payload);
     private sealed record ScanFlag(Guid ScanId, Guid FlagId, int Sequence, string Payload);
-    private sealed record ScanProof(Guid ScanId, Guid FlagId, string Head, string Branch, string Actor, string Model, long Finished, string Payload);
-    private sealed record ScanFinding(Guid FindingId, Guid ScanId, Guid FlagId, string Payload);
+    private sealed record ScanProof(Guid ScanId, Guid FlagId, string Head, string Branch, string Actor, string Model, long Finished, string Payload, Guid RequestId = default);
+    private sealed record ScanFinding(Guid FindingId, Guid ScanId, Guid FlagId, string Payload, Guid RequestId = default);
+    private sealed record ScanAction(Guid ScanId, Guid FlagId, Guid RequestId, string Revision, string Actor, string Outcome, long At, string Payload);
 }

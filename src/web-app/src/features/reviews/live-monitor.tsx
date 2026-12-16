@@ -17,7 +17,8 @@ function Plot({ events, index, until, scan, seek }: {
   const x = (ms: number) => 10 + Math.min(1, (ms - start) / width) * 688
   const colors = ["var(--signal)", "var(--second)"]
   const verifying = scan.assignments.findIndex(a => a?.verdict === "flag")
-  const total = (n: number) => n === verifying && (scan.verification || scan.timing?.verifying || scan.step.phase === "Verifying") ? 3 : 2
+  const total = (n: number) => scan.tracks?.some(t => t.index === n && (t.pending || t.history.some(a => a.proof))) ||
+    n === verifying && (scan.verification || scan.timing?.verifying || scan.step.phase === "Verifying") ? 3 : 2
   const y = (level: number, n: number) => 144 - level * 40 + (scan.manifest.agents === 1 ? 0 : n ? 2 : -2)
   const trace = (n: number) => events.slice(0, index + 1).map((event, i) => {
     const end = x(event.at)
@@ -83,7 +84,7 @@ function Plot({ events, index, until, scan, seek }: {
 export function Monitor({ scan, paused, pause, show }: {
   scan: Scan; paused: boolean; pause: (value: boolean) => void; show: (index?: number) => void
 }) {
-  const live = inProgress(scan)
+  const live = inProgress(scan) || !!scan.tracks?.some(t => t.pending)
   const events = checkpoints(scan)
   const last = events.length - 1
   const [frame, setFrame] = useState<number>()
@@ -110,7 +111,7 @@ export function Monitor({ scan, paused, pause, show }: {
   }
   const elapsedEnd = Math.max(events[last].at, live ? clock : scan.timing?.ended ? Date.parse(scan.timing.ended) : 0)
   const state = playing ? "Replaying" : frame !== undefined || paused ? "Paused" :
-    scan.step.phase === "Verifying" ? "Verifying" : scan.step.phase === "Published" ? "Completed" : scan.step.phase
+    scan.tracks?.some(t => t.pending) || scan.step.phase === "Verifying" ? "Verifying" : scan.step.phase === "Published" ? "Completed" : scan.step.phase
   const date = new Date(scan.queuedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })
   return <>
     <div className="monitor" data-live={live && !paused}>
@@ -121,7 +122,7 @@ export function Monitor({ scan, paused, pause, show }: {
         </div>
         <ol aria-live="polite" aria-relevant="additions text" aria-label="Recent review events">
           {events.slice(0, index + 1).slice(-4).reverse().map((event, i) =>
-            <li key={event.title}>
+            <li key={events.indexOf(event)}>
               <span aria-hidden="true" className={"pin" + (i === 0 ? " latest" : "")} data-kind={event.kind}>
                 {event.kind === "failed" ? <X size={11} /> : <Check size={11} />}
               </span>
@@ -135,13 +136,13 @@ export function Monitor({ scan, paused, pause, show }: {
     </div>
     <div className="follow">
       <span title={scan.account.owner}>You · {date} · UTC</span>
-      {index < last && <button onClick={() => seek(index + 1)}><SkipForward size={14} />Next event</button>}
-      {live ? <button onClick={() => { setFrame(undefined); pause(!paused) }}>
+      {index < last && <button type="button" onClick={() => seek(index + 1)}><SkipForward size={14} />Next event</button>}
+      {live ? <button type="button" onClick={() => { setFrame(undefined); pause(!paused) }}>
         {paused ? <Play size={14} /> : <Pause size={14} />}{paused ? "Resume following" : "Pause following"}</button> :
-        <button onClick={() => { if (!playing && index === last) setFrame(0); setPlaying(!playing) }}>
+        <button type="button" onClick={() => { if (!playing && index === last) setFrame(0); setPlaying(!playing) }}>
           {playing ? <Pause size={14} /> : <RotateCcw size={14} />}{playing ? "Pause replay" : index < last ? "Resume replay" : "Replay updates"}
         </button>}
-      {frame !== undefined && !live && <button onClick={() => seek(last)}>Latest</button>}
+      {frame !== undefined && !live && <button type="button" onClick={() => seek(last)}>Latest</button>}
     </div>
   </>
 }

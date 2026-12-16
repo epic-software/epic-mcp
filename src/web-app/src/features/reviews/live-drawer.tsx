@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { ArrowRight, BadgeCheck, Bot, ChevronRight, CircleCheck, CircleHelp, CloudUpload, FileCode2, Flag, GitBranch, Quote, RotateCcw, ShieldCheck } from "lucide-react"
 import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../components/ui/sheet"
 import { ActivityLog, RunStatus } from "./live-activity"
 import { inProgress } from "./live-timeline"
-import type { LiveState, liveTools, Pin, Preview, Scan } from "./live-tools"
+import type { LiveState, liveTools, Pin, Preview, Receipt, Scan, Track } from "./live-tools"
 
 const moment = (value: string) => new Date(value).toLocaleString("en-GB", {
   day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "UTC",
@@ -18,13 +18,13 @@ export function ReviewDrawer({ title, description, dismiss, busy, children }: {
   const opener = useRef<HTMLElement | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const sheet = useRef<HTMLDivElement>(null)
-  function focusHeading() {
+  const focusHeading = useCallback(() => {
     sheet.current?.scrollTo(0, 0)
     heading.current?.focus({ preventScroll: true })
-  }
+  }, [])
   useLayoutEffect(() => {
     if (title && opener.current) focusHeading()
-  }, [title])
+  }, [title, focusHeading])
   return <Sheet open={Boolean(title)} onOpenChange={open => { if (!open && !busy) dismiss() }}>
     <SheetContent ref={sheet} className="reviews-drawer" side="right" showCloseButton={!busy}
       onOpenAutoFocus={event => {
@@ -82,8 +82,8 @@ export function Intent({ scan, parent, rerun }: {
       ["Question", intent.question],
       ...intent.checks.map((check, i): [string, string] => ["Agent " + (i + 1), check]),
       ["Scope", intent.files.join("\n")],
-      ["Branch", <Branch name={manifest.branch} />],
-      ["Commit", <code className="commit-sha">{manifest.head}</code>],
+      ["Branch", <Branch key="Branch" name={manifest.branch} />],
+      ["Commit", <code key="Commit" className="commit-sha">{manifest.head}</code>],
       ["Parent", parent],
     ]} />
     <section>
@@ -99,17 +99,18 @@ export function RunDetails({ scan, inspect }: { scan: Scan; inspect: () => void 
   const { manifest, verification, step } = scan
   return <>
     <Facts rows={[
-      ["Initiated by", <span title={scan.account.owner}>You · {moment(scan.queuedAt)}</span>],
-      ["Status", <RunStatus phase={step.phase} />],
-      ["Branch", <Branch name={manifest.branch} />],
-      ["HEAD", <code className="commit-sha">{manifest.head}</code>],
+      ["Initiated by", <span key="Initiated by" title={scan.account.owner}>You · {moment(scan.queuedAt)}</span>],
+      ["Status", <RunStatus key="Status" phase={step.phase} />],
+      ["Branch", <Branch key="Branch" name={manifest.branch} />],
+      ["HEAD", <code key="HEAD" className="commit-sha">{manifest.head}</code>],
       ...scan.intent.checks.map((_, i): [string, string] => {
         const report = scan.assignments[i]
         const status = report ? report.verdict === "flag" ? "Flag raised" : "No flag" :
           inProgress(scan) ? step.phase === "Queued" ? "Queued" : "Running" : "No report"
         return ["Agent " + (i + 1), (report?.model || manifest.model) + " · " + status]
       }),
-      ["Verification", verification ? verification.result.model + " · " + verification.result.verdict :
+      ["Verification", scan.tracks?.length ? scan.tracks.map(t => "Agent " + (t.index + 1) + " · " +
+        (t.pending ? "Checking" : t.state)).join(" / ") : verification ? verification.result.model + " · " + verification.result.verdict :
         step.phase === "Verifying" ? "Running" : "No completed run"],
     ]} />
     <button type="button" className="jump" onClick={inspect}>Inspect immutable intent<ChevronRight size={16} /></button>
@@ -143,7 +144,7 @@ function ShortText({ text }: { text: string }) {
   const [clipped, setClipped] = useState(false)
   useLayoutEffect(() => {
     const node = paragraph.current
-    if (!node || expanded) return
+    if (!node || expanded || !text) return
     const measure = () => setClipped(node.scrollHeight > node.clientHeight)
     measure()
     const observer = new ResizeObserver(measure)
@@ -191,9 +192,10 @@ export function Evidence({ scan, index, proceed, api }: { scan: Scan; index: num
   const report = scan.assignments[index]
   if (!report) return null
   const selected = index === scan.assignments.findIndex(item => item?.verdict === "flag")
-  const proof = selected ? scan.verification : null
-  const finding = selected && scan.finding
-  const status = report.verdict !== "flag" ? "No flag" : finding ? scan.publishedAt ? "Promoted" : "Verified" :
+  const track = scan.tracks?.find(t => t.index === index)
+  const proof = track?.history.filter(a => a.proof && !a.request.resolution).at(-1)?.proof ?? (selected ? scan.verification : null)
+  const finding = track?.finding ?? (selected && scan.finding)
+  const status = report.verdict !== "flag" ? "No flag" : finding ? track?.publishedAt || scan.publishedAt ? "Promoted" : "Verified" :
     proof?.result.verdict === "refuted" ? "Ruled out" : proof ? "Inconclusive" : "Flag"
   return <>
     <Summary title={report.title || "Agent report"} impact={report.impact} status={status}
@@ -201,18 +203,25 @@ export function Evidence({ scan, index, proceed, api }: { scan: Scan; index: num
     {finding ? <LocalExcerpt key={finding.findingId} api={api} finding={finding} /> :
       report.file && <SourceLocation value={report.file + ":" + report.line} />}
     {proof ? <section className="verification" data-verdict={proof.result.verdict}>
-      <h3><ShieldCheck size={16} aria-hidden="true" />Independent check · {proof.result.verdict}</h3>
+      <h3><ShieldCheck size={16} aria-hidden="true" />{track?.history.some(a => a.request.resolution) ? "Original check" : "Independent check"} · {proof.result.verdict}</h3>
       <ShortText text={proof.result.evidence} />
       <small>{proof.result.model} · {moment(proof.result.finished)}</small>
     </section> : report.verdict === "flag" && <p className="code-note">
-      {inProgress(scan) ? "Awaiting independent verification." : selected ?
-        "No independent result recorded." : "Only the first flag in assignment order gets an independent check in this pilot."}
+      {track ? "Private flag · Independent verification required" : inProgress(scan) ?
+        "Awaiting completed assignments." : "No independent result. Re-run to capture a testable claim."}
     </p>}
     <blockquote className="review-question">
       <strong><Quote size={14} aria-hidden="true" />Your review question</strong>
       <ShortText text={scan.intent.question} />
     </blockquote>
     <div className="evidence-folds">
+      {report.claim && <details>
+        <summary>Behavior under review</summary>
+        <Facts rows={[
+          ["Trigger", report.claim.trigger], ["Expected", report.claim.expected], ["Reported", report.claim.observed],
+          ["Control", report.claim.controlCase], ["Allowed", report.claim.controlExpected], ["Would disprove", report.claim.falsifier],
+        ]} />
+      </details>}
       <details>
         <summary>Investigator evidence</summary>
         <p>{report.evidence || "No violation reported."}</p>
@@ -224,36 +233,46 @@ export function Evidence({ scan, index, proceed, api }: { scan: Scan; index: num
         {proof.result.control && <p><b>Control</b> · {proof.result.control}</p>}
         <Facts rows={[
           ["Verifier", proof.result.model], ["Checked", moment(proof.result.finished)],
-          ["Branch", <Branch name={proof.branch} />], ["Execution", "Clean before and after · committed files only"],
-          ["HEAD", <code className="commit-sha">{proof.head}</code>], ["Tree", proof.tree],
+          ["Branch", <Branch key="Branch" name={proof.branch} />], ["Execution", "Clean before and after · committed files only"],
+          ["HEAD", <code key="HEAD" className="commit-sha">{proof.head}</code>], ["Tree", proof.tree],
         ]} />
       </details>}
     </div>
-    {finding && <Button className="primary" onClick={proceed}>{scan.publishedAt ? "Workspace receipt" : "Preview promotion"} <ArrowRight /></Button>}
+    {!track && finding && <Button className="primary" onClick={proceed}>{scan.publishedAt ? "Workspace receipt" : "Preview promotion"} <ArrowRight /></Button>}
   </>
 }
 
-export function Projection({ finding, workspace, publishedAt, api, owner }: {
+export function Projection({ finding, workspace, publishedAt, api, owner, history, preview }: {
   finding: Finding; workspace: string; publishedAt?: string; api: LiveApi; owner?: string
+  history?: Receipt[] | null; preview?: Track["preview"]
 }) {
+  const update = preview ?? history?.at(-1)?.update
   return <>
     <Summary title={finding.title} impact={finding.impact} status={publishedAt ? "Promoted" : "Verified"}
       caption={publishedAt ? <span role="status">Shared in {workspace} · {moment(publishedAt)}</span> :
         <span>Private · Awaiting approval</span>} />
     {!publishedAt && <p className="notice">Members with Reviews access in {workspace} can read this Finding once you approve it.</p>}
     <Facts rows={[
-      ["Source", <SourceLocation value={finding.location} />],
-      ["Branch", <Branch name={finding.branch} />],
-      ["HEAD", <code className="commit-sha">{finding.head}</code>],
+      ["Source", <SourceLocation key="Source" value={finding.location} />],
+      ["Branch", <Branch key="Branch" name={finding.branch} />],
+      ["HEAD", <code key="HEAD" className="commit-sha">{finding.head}</code>],
       ["Investigator", finding.investigator],
-      ["Initiated by", finding.owner === owner ? "You" : "Workspace member"],
+      ["Initiated by", history?.[0]?.author || (finding.owner === owner ? "You" : "Workspace member")],
     ]} />
+    {update && <div className="review-state"><strong>{update.state.replace(/([a-z])([A-Z])/g, "$1 $2")}</strong>
+      <span>{update.level} · {update.branch} · <code>{update.head.slice(0, 8)}</code></span>
+    </div>}
     {publishedAt && <LocalExcerpt showLocation={false} key={finding.findingId} api={api} finding={finding} />}
     <section className="verification">
       <h3><ShieldCheck size={16} aria-hidden="true" />Independently verified</h3>
       <p>{finding.verifier} · {moment(finding.verifiedAt)}</p>
     </section>
-    <details><summary>All fields sent to Epic</summary><pre>{JSON.stringify(finding, null, 2)}</pre></details>
+    {history && <ol className="review-trail" aria-label="Workspace history">{history.map(({ update, author, at }) =>
+      <li key={update.version}><strong>{update.state.replace(/([a-z])([A-Z])/g, "$1 $2")}</strong>
+        <small>{author || (owner === finding.owner ? "You" : "Workspace member")} · {moment(at)}</small>
+        <p>{update.model} · {update.level} · <code>{update.head.slice(0, 8)}</code></p>
+      </li>)}</ol>}
+    <details><summary>All fields sent to Epic</summary><pre>{JSON.stringify(preview ?? history ?? finding, null, 2)}</pre></details>
     {!publishedAt && <section><h3>Stays private</h3>
       <p>Your question, context, other observations, full evidence and source code.</p>
     </section>}
