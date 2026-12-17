@@ -60,6 +60,9 @@ partial class _20261217090154_KeepBacklogSnapshots
                 b.HasIndex("WorkspaceId", "OperationId")
                     .IsUnique();
 
+                b.HasIndex(new[] { "WorkspaceId", "Sequence" }, "IX_BacklogRevisions_Names")
+                    .HasFilter("BacklogName IS NOT NULL");
+
                 b.ToTable("BacklogRevisions");
             });
 

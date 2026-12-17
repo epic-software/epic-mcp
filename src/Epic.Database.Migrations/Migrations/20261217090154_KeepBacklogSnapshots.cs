@@ -29,11 +29,21 @@ public partial class _20261217090154_KeepBacklogSnapshots : Migration
                     principalColumn: "WorkspaceId",
                     onDelete: ReferentialAction.Restrict);
             });
+
+        migrationBuilder.CreateIndex(
+            name: "IX_BacklogRevisions_Names",
+            table: "BacklogRevisions",
+            columns: new[] { "WorkspaceId", "Sequence" },
+            filter: "BacklogName IS NOT NULL");
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropIndex(
+            name: "IX_BacklogRevisions_Names",
+            table: "BacklogRevisions");
+
         migrationBuilder.DropTable(
             name: "BacklogSnapshots");
     }

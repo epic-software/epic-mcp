@@ -32,6 +32,9 @@ public static class BacklogLedger
         row.HasKey(r => new { r.WorkspaceId, r.BacklogId, r.Sequence });
         row.Property(r => r.BacklogName).HasMaxLength(100);
         row.HasIndex(r => new { r.WorkspaceId, r.OperationId }).IsUnique();
+        // Only the revisions that name a backlog, in the order the naming read takes them, so that read does not grow with
+        // the history. The filter is plain SQL that SQLite and SQL Server both accept.
+        row.HasIndex(r => new { r.WorkspaceId, r.Sequence }, "IX_BacklogRevisions_Names").HasFilter("BacklogName IS NOT NULL");
         row.Property(r => r.Fingerprint).HasMaxLength(64);
         row.Property(r => r.Actor).HasMaxLength(500);
 
@@ -47,7 +50,11 @@ public static class BacklogLedger
         Func<CancellationToken, Task<PlanningCatalogue>> catalogue, CancellationToken cancellationToken) =>
         (await LoadAsync(db, workspaceId, backlogId, catalogue, cancellationToken).ConfigureAwait(false)).Snapshot;
 
-    private sealed record Loaded(PlanSnapshot Snapshot, PlanReplay Replay, long SnapshotSequence);
+    /// <param name="Snapshot">The replayed plan and its choices.</param>
+    /// <param name="Replay">The replay that produced the plan, which an append continues.</param>
+    /// <param name="SnapshotSequence">The sequence of the snapshot the replay resumed from, or 0.</param>
+    /// <param name="LatestSnapshot">The sequence of the latest stored snapshot of the backlog, usable or not, or 0.</param>
+    private sealed record Loaded(PlanSnapshot Snapshot, PlanReplay Replay, long SnapshotSequence, long LatestSnapshot);
 
     private static async Task<Loaded> LoadAsync(DbContext db, Guid workspaceId, Guid backlogId,
         Func<CancellationToken, Task<PlanningCatalogue>> catalogue, CancellationToken cancellationToken)
@@ -69,12 +76,13 @@ public static class BacklogLedger
 
         BacklogChoice[] choices = [.. names.Select(n => new BacklogChoice(n.Key, n.Value))
             .OrderByDescending(b => b.Id == workspaceId).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase)];
-        // Replay only the revisions after the latest snapshot, which its ancestors rebuild. Without one, or when one of them
-        // cannot be read, the replay starts at the first revision.
+        // Replay only the revisions after the latest snapshot, which its ancestors rebuild. Without one, when one of them cannot
+        // be read, or when the latest was not saved with the revision at its sequence, the replay starts at the first revision.
         IQueryable<BacklogSnapshot> saved = db.Set<BacklogSnapshot>().AsNoTracking()
             .Where(s => s.WorkspaceId == workspaceId && s.BacklogId == backlogId);
         List<BacklogSnapshot> chain = [];
-        if (await saved.OrderByDescending(s => s.Sequence).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false) is { } latest)
+        BacklogSnapshot? latest = await saved.OrderByDescending(s => s.Sequence).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (latest is not null)
         {
             long[] ancestors = PlanReplay.Ancestors(latest.Payload);
             if (ancestors.Length > 0)
@@ -87,17 +95,48 @@ public static class BacklogLedger
         }
 
         PlanReplay replay = PlanReplay.Resume(chain) ?? new();
-        long start = replay.Revision;
-        await foreach (var row in workspace.Where(r => r.BacklogId == backlogId && r.Sequence > start).OrderBy(r => r.Sequence)
-            .Select(r => new { r.Sequence, r.Payload, r.BacklogName }).AsAsyncEnumerable()
-            .WithCancellation(cancellationToken).ConfigureAwait(false))
+        IQueryable<BacklogRevision> history = workspace.Where(r => r.BacklogId == backlogId);
+        if (!await ReplayAsync(history, replay, cancellationToken).ConfigureAwait(false))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            replay.Apply(row.Sequence, row.Payload, row.BacklogName);
+            replay = new();
+            _ = await ReplayAsync(history, replay, cancellationToken).ConfigureAwait(false);
         }
 
         PlanSnapshot snapshot = new(replay.ToPlan(), choices, await catalogue(cancellationToken).ConfigureAwait(false));
-        return new(snapshot, replay, start);
+        return new(snapshot, replay, replay.Snapshot, latest?.Sequence ?? 0);
+    }
+
+    /// <summary>
+    /// Applies the revisions after the snapshot the replay resumed from, starting with the revision of that snapshot.
+    /// </summary>
+    /// <returns>
+    /// <see langword="false"/> when the snapshot lies past the latest revision of its backlog or was not saved with the revision
+    /// at its sequence. The replay is then unusable and the caller replays from the first revision.
+    /// </returns>
+    private static async Task<bool> ReplayAsync(IQueryable<BacklogRevision> history, PlanReplay replay, CancellationToken cancellationToken)
+    {
+        long start = replay.Snapshot;
+        bool verified = start == 0;
+        await foreach (var row in history.Where(r => r.Sequence >= start).OrderBy(r => r.Sequence)
+            .Select(r => new { r.Sequence, r.OperationId, r.Payload, r.BacklogName }).AsAsyncEnumerable()
+            .WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!verified)
+            {
+                if (!replay.WasSavedWith(row.Sequence, row.OperationId))
+                {
+                    return false;
+                }
+
+                verified = true;
+                continue;
+            }
+
+            replay.Apply(row.Sequence, row.Payload, row.BacklogName);
+        }
+
+        return verified;
     }
 
     /// <summary>
@@ -106,7 +145,8 @@ public static class BacklogLedger
     /// <remarks>
     /// When the revision leaves the interval of revisions after the latest snapshot, a snapshot at its sequence is staged with it.
     /// When a snapshot of the backlog cannot be read, the replay starts at the first revision and the staged snapshot holds the
-    /// whole state as snapshot 1, so later reads start from it and never apply changes to the unreadable one.
+    /// whole state as snapshot 1, so later reads start from it and never apply changes to the unreadable one. While the latest
+    /// snapshot lies at or past the new revision, no snapshot is staged, so the insert never takes the key of a stored one.
     /// </remarks>
     public static async Task<PlanReceipt> AppendAsync(DbContext db, WriteIdentity identity,
         Func<CancellationToken, Task<PlanningCatalogue>> catalogue, Func<PlanSnapshot, Revision> admit, CancellationToken cancellationToken)
@@ -130,11 +170,13 @@ public static class BacklogLedger
         string payload = JsonSerializer.Serialize(edit, JsonSerializerOptions.Web);
         rows.Add(new(identity.WorkspaceId, sequence, identity.OperationId, identity.Fingerprint,
             identity.Actor, identity.RecordedAt, payload, destination, edit.BacklogName));
-        // A new backlog starts a history of its own. The replayed plan belongs to the backlog it was created from.
-        if (!edit.CreatesBacklog && sequence - current.SnapshotSequence >= RevisionsPerSnapshot)
+        // A new backlog starts a history of its own. The replayed plan belongs to the backlog it was created from. A stored
+        // snapshot at or past the new revision may hold the key the staged one would take, so none is staged until the history
+        // passes it.
+        if (!edit.CreatesBacklog && sequence - current.SnapshotSequence >= RevisionsPerSnapshot && sequence > current.LatestSnapshot)
         {
             current.Replay.Apply(sequence, payload, edit.BacklogName);
-            db.Set<BacklogSnapshot>().Add(new(identity.WorkspaceId, destination, sequence, current.Replay.Save()));
+            db.Set<BacklogSnapshot>().Add(new(identity.WorkspaceId, destination, sequence, current.Replay.Save(identity.OperationId)));
         }
 
         return new(identity.WorkspaceId, identity.OperationId, sequence, destination);

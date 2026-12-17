@@ -62,6 +62,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "OperationId")
                     .IsUnique();
 
+                b.HasIndex(new[] { "WorkspaceId", "Sequence" }, "IX_BacklogRevisions_Names")
+                    .HasFilter("BacklogName IS NOT NULL");
+
                 b.ToTable("BacklogRevisions");
             });
 

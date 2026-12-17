@@ -50,6 +50,7 @@ internal sealed class PlanReplay
     private int _savedEvidence;
     private int _savedBaselines;
     private int _savedDecisions;
+    private Guid _operation;
 
     /// <summary>
     /// The sequence of the last applied revision.
@@ -60,6 +61,15 @@ internal sealed class PlanReplay
     /// The sequence of the snapshot this replay resumed from, or 0 when it started at the first revision.
     /// </summary>
     public long Snapshot => _chain.Count == 0 ? 0 : _chain[^1].Sequence;
+
+    /// <summary>
+    /// Whether the snapshot this replay resumed from was saved with the revision at <paramref name="sequence"/>, whose
+    /// operation is <paramref name="operation"/>.
+    /// </summary>
+    /// <remarks>
+    /// A snapshot past the latest revision of its backlog, or one left by a history that was replaced, matches no revision.
+    /// </remarks>
+    public bool WasSavedWith(long sequence, Guid operation) => sequence == Snapshot && operation == _operation;
 
     /// <summary>
     /// The sequences of the snapshots that the latest snapshot of a backlog was saved against.
@@ -91,7 +101,7 @@ internal sealed class PlanReplay
         for (int position = 0; position < chain.Count; position++)
         {
             long parent = position == 0 ? 0 : deltas[position - 1].Number;
-            if (Read(chain[position].Payload) is not { Number: > 0 and < long.MaxValue, Ancestors: { } ancestors } delta
+            if (Read(chain[position].Payload) is not { Number: > 0 and < long.MaxValue, Operation: not null, Ancestors: { } ancestors } delta
                 || Parent(delta.Number) != parent || chain[position].Sequence <= (position == 0 ? 0 : chain[position - 1].Sequence)
                 || !ancestors.SequenceEqual(chain.Take(position).Select(snapshot => snapshot.Sequence)))
             {
@@ -118,6 +128,7 @@ internal sealed class PlanReplay
             }
         }
 
+        replay._operation = deltas[^1].Operation!.Value;
         return replay.FreeSlotsAreConsistent() ? replay : null;
     }
 
@@ -160,11 +171,12 @@ internal sealed class PlanReplay
     /// Changed records keep the order of the plan, so a resumed replay adds new records in the order of the original one.
     /// A replay that started at the first revision saves the whole state as snapshot 1.
     /// </remarks>
-    public string Save()
+    /// <param name="operation">The operation of the last applied revision, which the snapshot is saved with.</param>
+    public string Save(Guid operation)
     {
         long number = (_chain.Count == 0 ? 0 : _chain[^1].Number) + 1;
         long parent = Parent(number);
-        return JsonSerializer.Serialize(new Delta(CurrentFormat, number,
+        return JsonSerializer.Serialize(new Delta(CurrentFormat, number, operation,
             [.. _chain.Where(snapshot => snapshot.Number <= parent).Select(snapshot => snapshot.Sequence)],
             Changed(_milestones, _changedMilestones), Changed(_gates, _changedGates), Changed(_tests, _changedTests),
             Changed(_items, _changedItems), [.. _changedSlots.Select(position => new ScenarioSlot(position, _scenarios[position]))],
@@ -377,12 +389,13 @@ internal sealed class PlanReplay
     }
 
     /// <summary>
-    /// The changes since the parent of snapshot <see cref="Number"/>, whose sequence is the last of <see cref="Ancestors"/>.
+    /// The changes since the parent of snapshot <see cref="Number"/>, whose sequence is the last of <see cref="Ancestors"/>, up to
+    /// the revision of <see cref="Operation"/>.
     /// </summary>
     /// <remarks>
     /// A damaged payload may omit any list or element, so each is checked before it is used.
     /// </remarks>
-    private sealed record Delta(int Format, long Number, long[]? Ancestors, Milestone[]? Milestones, Gate[]? Gates,
+    private sealed record Delta(int Format, long Number, Guid? Operation, long[]? Ancestors, Milestone[]? Milestones, Gate[]? Gates,
         AcceptanceTest[]? Tests, BacklogItem[]? Items, ScenarioSlot[]? Scenarios, int KeptFreeSlots, int[]? FreedSlots,
         Evidence[]? Evidence, Baseline[]? Baselines, Decision[]? Decisions);
 
