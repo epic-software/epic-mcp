@@ -69,11 +69,24 @@ public static class BacklogLedger
 
         BacklogChoice[] choices = [.. names.Select(n => new BacklogChoice(n.Key, n.Value))
             .OrderByDescending(b => b.Id == workspaceId).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase)];
-        // Replay only the revisions after the latest snapshot. Without one, the replay starts at the first revision.
-        var latest = await db.Set<BacklogSnapshot>().AsNoTracking()
-            .Where(s => s.WorkspaceId == workspaceId && s.BacklogId == backlogId).OrderByDescending(s => s.Sequence)
-            .Select(s => new { s.Sequence, s.Payload }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        PlanReplay replay = latest is null ? new() : PlanReplay.Resume(latest.Sequence, latest.Payload);
+        // Replay only the revisions after the latest snapshot, which its ancestors rebuild. Without one, or when one of them
+        // cannot be read, the replay starts at the first revision.
+        IQueryable<BacklogSnapshot> saved = db.Set<BacklogSnapshot>().AsNoTracking()
+            .Where(s => s.WorkspaceId == workspaceId && s.BacklogId == backlogId);
+        List<BacklogSnapshot> chain = [];
+        if (await saved.OrderByDescending(s => s.Sequence).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false) is { } latest)
+        {
+            long[] ancestors = PlanReplay.Ancestors(latest.Payload);
+            if (ancestors.Length > 0)
+            {
+                chain.AddRange(await saved.Where(s => ancestors.Contains(s.Sequence)).OrderBy(s => s.Sequence)
+                    .ToArrayAsync(cancellationToken).ConfigureAwait(false));
+            }
+
+            chain.Add(latest);
+        }
+
+        PlanReplay replay = PlanReplay.Resume(chain) ?? new();
         long start = replay.Revision;
         await foreach (var row in workspace.Where(r => r.BacklogId == backlogId && r.Sequence > start).OrderBy(r => r.Sequence)
             .Select(r => new { r.Sequence, r.Payload, r.BacklogName }).AsAsyncEnumerable()
@@ -92,6 +105,8 @@ public static class BacklogLedger
     /// </summary>
     /// <remarks>
     /// When the revision leaves the interval of revisions after the latest snapshot, a snapshot at its sequence is staged with it.
+    /// When a snapshot of the backlog cannot be read, the replay starts at the first revision and the staged snapshot holds the
+    /// whole state as snapshot 1, so later reads start from it and never apply changes to the unreadable one.
     /// </remarks>
     public static async Task<PlanReceipt> AppendAsync(DbContext db, WriteIdentity identity,
         Func<CancellationToken, Task<PlanningCatalogue>> catalogue, Func<PlanSnapshot, Revision> admit, CancellationToken cancellationToken)

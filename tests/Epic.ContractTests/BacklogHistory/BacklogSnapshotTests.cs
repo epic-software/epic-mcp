@@ -1,11 +1,16 @@
 using System.Text.Json;
 using Epic.Backlog;
+using Epic.Backlog.Data.EntityFramework;
 using Epic.Backlog.Data.Sql;
 using Epic.Backlog.Domain;
+using Epic.Designer.Contracts;
 using Epic.Infra.Sqlite;
 using Epic.Modules.Designer.Composition;
 using Epic.Testing;
+using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.ContractTests.BacklogHistory;
@@ -19,6 +24,8 @@ public sealed class BacklogSnapshotTests : IDisposable
     private const string Fingerprint = "fingerprint";
     private const string Actor = "reviewer";
     private static readonly Guid s_workspace = CatalogSeed.Workspace;
+    private static readonly Guid s_otherWorkspace = new("10000000-0000-0000-0000-000000000020");
+    private static readonly Guid s_second = new("20000000-0000-0000-0000-000000000001");
     private static readonly DateTimeOffset s_clock = new DateTimeOffset(2026, 12, 17, 9, 30, 15, TimeSpan.FromHours(1)).AddTicks(1234567);
     private readonly TemporaryDirectory _directory = new();
 
@@ -109,15 +116,7 @@ public sealed class BacklogSnapshotTests : IDisposable
             _ = await AppendAsync(store, index + 1, history[index], cancellationToken);
         }
 
-        string whole = Path.Combine(_directory.Path, "whole.db");
-        await ExecuteAsync(Plans, "VACUUM INTO $copy", cancellationToken, ("$copy", whole));
-        await ExecuteAsync(whole, "DELETE FROM BacklogSnapshots", cancellationToken);
-        PlanSnapshot expected;
-        await using (ServiceProvider replay = Store(whole))
-        {
-            expected = await replay.GetRequiredService<IPlanStore>().ReadAsync(s_workspace, s_workspace, cancellationToken);
-        }
-
+        PlanSnapshot expected = await WholeReplayAsync(cancellationToken);
         using var reads = new RevisionReads(Plans);
 
         // Act
@@ -233,13 +232,459 @@ public sealed class BacklogSnapshotTests : IDisposable
         await Assert.That((await SequencesAsync(Plans, "BacklogRevisions", cancellationToken)).Length).IsEqualTo(50);
     }
 
+    /// <summary>
+    /// A read of 10 and of 2,560 appended revisions replays the same 10 revisions. The longer history also reads snapshot 51
+    /// at revision 2,550, which takes two reads, and then its ancestors 32, 48 and 50 in a second query. Snapshot n is read
+    /// with one row per set bit of n, so a history of 10,000 revisions reads at most 7 snapshot rows.
+    /// </summary>
+    [Test]
+    [Arguments(10, new[] { 1 })]
+    [Arguments(2_560, new[] { 2, 4 })]
+    [EpicRequirement("backlog-bounded-replay")]
+    public async Task Read_AppendedHistory_ReadsTheSnapshotChainAndTenRevisions(int appended, int[] snapshotReads,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        await PrepareAsync(Plans, cancellationToken);
+        await using ServiceProvider services = Store(Plans);
+        IPlanStore store = services.GetRequiredService<IPlanStore>();
+        await AppendPilotsAsync(Plans, appended, cancellationToken);
+        using var revisions = new RevisionReads(Plans);
+        using var snapshots = new RevisionReads(Plans, "BacklogSnapshots");
+
+        // Act
+        PlanSnapshot snapshot = await store.ReadAsync(s_workspace, s_workspace, cancellationToken);
+
+        // Assert
+        // The naming query finds no name. The history query returns ten revisions and then reports its end.
+        await Assert.That(revisions.PerQuery).IsEquivalentTo([1, 11], CollectionOrdering.Matching);
+        await Assert.That(snapshots.PerQuery).IsEquivalentTo(snapshotReads, CollectionOrdering.Matching);
+        await Assert.That(snapshot.Plan.Milestones).IsEquivalentTo([new Milestone("m1", $"Pilot {appended}")], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// An append to 10 and to 2,560 appended revisions reads the same rows as a read, after a receipt check that finds nothing.
+    /// </summary>
+    [Test]
+    [Arguments(10, new[] { 1 })]
+    [Arguments(2_560, new[] { 2, 4 })]
+    [EpicRequirement("backlog-bounded-replay")]
+    public async Task Append_AppendedHistory_ReadsTheSnapshotChainAndTenRevisions(int appended, int[] snapshotReads,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        await PrepareAsync(Plans, cancellationToken);
+        await using ServiceProvider services = Store(Plans);
+        IPlanStore store = services.GetRequiredService<IPlanStore>();
+        await AppendPilotsAsync(Plans, appended, cancellationToken);
+        using var revisions = new RevisionReads(Plans);
+        using var snapshots = new RevisionReads(Plans, "BacklogSnapshots");
+
+        // Act
+        PlanReceipt receipt = await AppendAsync(store, appended + 1, Pilot(appended + 1), cancellationToken);
+
+        // Assert
+        await Assert.That(revisions.PerQuery).IsEquivalentTo([1, 1, 11], CollectionOrdering.Matching);
+        await Assert.That(snapshots.PerQuery).IsEquivalentTo(snapshotReads, CollectionOrdering.Matching);
+        await Assert.That(receipt).IsEqualTo(new PlanReceipt(s_workspace, Operation(appended + 1), appended + 1, s_workspace));
+    }
+
+    /// <summary>
+    /// Snapshot k holds only the records and entries of the revisions after its parent, snapshot k &amp; (k - 1), and names
+    /// the sequences of its ancestors. A record or entry is therefore held by at most log2(k) + 1 snapshots.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-bounded-replay")]
+    public async Task Append_EighthSnapshot_EachSnapshotHoldsTheChangesSinceItsParent(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await PrepareAsync(Plans, cancellationToken);
+        await using ServiceProvider services = Store(Plans);
+        IPlanStore store = services.GetRequiredService<IPlanStore>();
+        for (int sequence = 1; sequence < 400; sequence++)
+        {
+            _ = await AppendAsync(store, sequence, Growing(sequence), cancellationToken);
+        }
+
+        // Act
+        _ = await AppendAsync(store, 400, Growing(400), cancellationToken);
+
+        // Assert
+        (long Sequence, string Payload)[] rows = await SnapshotsAsync(Plans, cancellationToken);
+        await Assert.That(rows.Select(row => row.Sequence)).IsEquivalentTo([50L, 100L, 150L, 200L, 250L, 300L, 350L, 400L],
+            CollectionOrdering.Matching);
+        // Per snapshot: the revision after which its changes start, and the sequences of its ancestors.
+        (int From, long[] Ancestors)[] expected = [(0, []), (0, []), (100, [100]), (0, []), (200, [200]), (200, [200]), (300, [200, 300]), (0, [])];
+        for (int index = 0; index < rows.Length; index++)
+        {
+            using var payload = JsonDocument.Parse(rows[index].Payload);
+            JsonElement root = payload.RootElement;
+            int[] interval = [.. Enumerable.Range(expected[index].From + 1, (index + 1) * 50 - expected[index].From)];
+            await Assert.That(root.GetProperty("number").GetInt64()).IsEqualTo(index + 1L);
+            await Assert.That(root.GetProperty("ancestors").EnumerateArray().Select(a => a.GetInt64()))
+                .IsEquivalentTo(expected[index].Ancestors, CollectionOrdering.Matching);
+            await Assert.That(root.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()!))
+                .IsEquivalentTo(interval.Where(n => n % 2 == 1).Select(n => $"i{n}"), CollectionOrdering.Matching);
+            await Assert.That(root.GetProperty("evidence").EnumerateArray().Select(e => e.GetProperty("observation").GetProperty("id").GetString()!))
+                .IsEquivalentTo(interval.Where(n => n % 2 == 0).Select(n => $"o{n}"), CollectionOrdering.Matching);
+        }
+    }
+
+    /// <summary>
+    /// Records, links, freed positions and their order are the same when the replay resumes from a snapshot and its ancestors.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-bounded-replay")]
+    public async Task Read_FromASnapshotAndItsAncestors_EqualsTheReplayOfTheWholeHistory(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await PrepareAsync(Plans, cancellationToken);
+        await using ServiceProvider services = Store(Plans);
+        IPlanStore store = services.GetRequiredService<IPlanStore>();
+        for (int sequence = 1; sequence <= 360; sequence++)
+        {
+            _ = await AppendAsync(store, sequence, Mixed(sequence), cancellationToken);
+        }
+
+        PlanSnapshot expected = await WholeReplayAsync(cancellationToken);
+        using var revisions = new RevisionReads(Plans);
+        using var snapshots = new RevisionReads(Plans, "BacklogSnapshots");
+
+        // Act
+        PlanSnapshot actual = await store.ReadAsync(s_workspace, s_workspace, cancellationToken);
+
+        // Assert
+        // Snapshot 7 at revision 350 is read first, in two reads, then its ancestors 4 and 6 at revisions 200 and 300.
+        await Assert.That(snapshots.PerQuery).IsEquivalentTo([2, 3], CollectionOrdering.Matching);
+        await Assert.That(revisions.PerQuery).IsEquivalentTo([1, 11], CollectionOrdering.Matching);
+        await Assert.That(actual.Plan.Scenarios).IsNotEmpty();
+        await Assert.That(Json(actual.Plan)).IsEqualTo(Json(expected.Plan));
+    }
+
+    /// <summary>
+    /// A read of a plan resumes only from the snapshots of that plan, not from those of another plan in the workspace.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-bounded-replay")]
+    public async Task Read_SnapshotOfAnotherBacklog_ReplaysTheOwnHistory(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await PrepareAsync(Plans, cancellationToken);
+        await InsertAsync(Plans, 49, cancellationToken);
+        await using ServiceProvider services = Store(Plans);
+        IPlanStore store = services.GetRequiredService<IPlanStore>();
+        _ = await AppendAsync(store, 50, Pilot(50), cancellationToken);
+        _ = await AppendAsync(store, s_workspace, s_workspace, s_second, new(BacklogName: "Second", CreatesBacklog: true), cancellationToken);
+        _ = await AppendAsync(store, s_workspace, s_second, Operation(1_001), new(Milestone: new("m2", "Second 2")), cancellationToken);
+        using var snapshots = new RevisionReads(Plans, "BacklogSnapshots");
+
+        // Act
+        PlanSnapshot snapshot = await store.ReadAsync(s_workspace, s_second, cancellationToken);
+
+        // Assert
+        await Assert.That(await SequencesAsync(Plans, "BacklogSnapshots", cancellationToken)).IsEquivalentTo([50L], CollectionOrdering.Matching);
+        await Assert.That(snapshots.PerQuery).IsEquivalentTo([1], CollectionOrdering.Matching);
+        await Assert.That(snapshot.Plan.Revision).IsEqualTo(2L);
+        await Assert.That(snapshot.Plan.Milestones).IsEquivalentTo([new Milestone("m2", "Second 2")], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A read resumes only from the snapshots of its own workspace, even when a plan of another workspace has the same ID.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-bounded-replay")]
+    public async Task Read_SnapshotOfTheSameBacklogInAnotherWorkspace_ReplaysTheOwnHistory(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await PrepareAsync(Plans, cancellationToken);
+        await AddWorkspaceAsync(Plans, s_otherWorkspace, cancellationToken);
+        await InsertAsync(Plans, 49, cancellationToken);
+        await using ServiceProvider services = Store(Plans);
+        IPlanStore store = services.GetRequiredService<IPlanStore>();
+        _ = await AppendAsync(store, 50, Pilot(50), cancellationToken);
+        // The plan created by this operation in the other workspace takes the ID of the main plan of the first workspace.
+        _ = await AppendAsync(store, s_otherWorkspace, s_otherWorkspace, s_workspace, new(BacklogName: "Borrowed", CreatesBacklog: true),
+            cancellationToken);
+        _ = await AppendAsync(store, s_otherWorkspace, s_workspace, Operation(1_001), new(Milestone: new("m2", "Borrowed 2")), cancellationToken);
+        using var snapshots = new RevisionReads(Plans, "BacklogSnapshots");
+
+        // Act
+        PlanSnapshot snapshot = await store.ReadAsync(s_otherWorkspace, s_workspace, cancellationToken);
+
+        // Assert
+        await Assert.That(await SequencesAsync(Plans, "BacklogSnapshots", cancellationToken)).IsEquivalentTo([50L], CollectionOrdering.Matching);
+        await Assert.That(snapshots.PerQuery).IsEquivalentTo([1], CollectionOrdering.Matching);
+        await Assert.That(snapshot.Plan.Revision).IsEqualTo(2L);
+        await Assert.That(snapshot.Plan.Milestones).IsEquivalentTo([new Milestone("m2", "Borrowed 2")], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A plan created from a long history starts a history of its own and no snapshot, however many revisions its source replays.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-bounded-replay")]
+    public async Task Append_CreateBacklogFromALongHistory_StagesNoSnapshot(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await PrepareAsync(Plans, cancellationToken);
+        await InsertAsync(Plans, 60, cancellationToken);
+        await using ServiceProvider services = Store(Plans);
+        IPlanStore store = services.GetRequiredService<IPlanStore>();
+
+        // Act
+        PlanReceipt receipt = await AppendAsync(store, s_workspace, s_workspace, s_second, new(BacklogName: "Second", CreatesBacklog: true),
+            cancellationToken);
+
+        // Assert
+        await Assert.That(receipt).IsEqualTo(new PlanReceipt(s_workspace, s_second, 1, s_second));
+        await Assert.That(await SequencesAsync(Plans, "BacklogSnapshots", cancellationToken)).IsEmpty();
+        PlanSnapshot created = await store.ReadAsync(s_workspace, s_second, cancellationToken);
+        await Assert.That(created.Plan.Revision).IsEqualTo(1L);
+        await Assert.That(created.Backlogs).IsEquivalentTo([new BacklogChoice(s_workspace, "Main"), new BacklogChoice(s_second, "Second")],
+            CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A rename inside a snapshot interval, and a rename that is itself the revision that stages a snapshot, keep the name and the plan.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-bounded-replay")]
+    public async Task Append_RenameThatStagesASnapshot_KeepsTheNameAndThePlan(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await PrepareAsync(Plans, cancellationToken);
+        await InsertAsync(Plans, 29, cancellationToken);
+        await using ServiceProvider services = Store(Plans);
+        IPlanStore store = services.GetRequiredService<IPlanStore>();
+        _ = await AppendAsync(store, 30, new(BacklogName: "Interval"), cancellationToken);
+        for (int sequence = 31; sequence < 50; sequence++)
+        {
+            _ = await AppendAsync(store, sequence, Pilot(sequence), cancellationToken);
+        }
+
+        // Act
+        PlanReceipt receipt = await AppendAsync(store, 50, new(BacklogName: "Snapshot"), cancellationToken);
+
+        // Assert
+        await Assert.That(receipt).IsEqualTo(new PlanReceipt(s_workspace, Operation(50), 50, s_workspace));
+        await Assert.That(await SequencesAsync(Plans, "BacklogSnapshots", cancellationToken)).IsEquivalentTo([50L], CollectionOrdering.Matching);
+        using var reads = new RevisionReads(Plans);
+        PlanSnapshot after = await store.ReadAsync(s_workspace, s_workspace, cancellationToken);
+        // The naming query returns both renames. The history after the snapshot is empty.
+        await Assert.That(reads.PerQuery).IsEquivalentTo([3, 1], CollectionOrdering.Matching);
+        await Assert.That(after.Backlogs).IsEquivalentTo([new BacklogChoice(s_workspace, "Snapshot")], CollectionOrdering.Matching);
+        await Assert.That(after.Plan.Revision).IsEqualTo(50L);
+        await Assert.That(after.Plan.Milestones).IsEquivalentTo([new Milestone("m1", "Pilot 49")], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A latest snapshot that this build cannot use makes the read replay the whole history instead of failing.
+    /// </summary>
+    [Test]
+    [Arguments("unknown format")]
+    [Arguments("not JSON")]
+    [Arguments("missing lists")]
+    [Arguments("duplicate ID")]
+    [Arguments("null element")]
+    [Arguments("duplicate link")]
+    [Arguments("position past the end")]
+    [Arguments("occupied free slot")]
+    [Arguments("free slot past the end")]
+    [Arguments("wrong ancestor")]
+    [Arguments("missing ancestor")]
+    [EpicRequirement("backlog-bounded-replay")]
+    public async Task Read_UnusableLatestSnapshot_ReplaysTheWholeHistory(string damage, CancellationToken cancellationToken)
+    {
+        // Arrange
+        await PrepareAsync(Plans, cancellationToken);
+        await using ServiceProvider services = Store(Plans);
+        IPlanStore store = services.GetRequiredService<IPlanStore>();
+        Revision[] history = Varied();
+        for (int index = 0; index < history.Length; index++)
+        {
+            _ = await AppendAsync(store, index + 1, history[index], cancellationToken);
+        }
+
+        PlanSnapshot expected = await WholeReplayAsync(cancellationToken);
+        await InsertSnapshotAsync(Plans, 53, Damaged(damage), cancellationToken);
+        using var reads = new RevisionReads(Plans);
+
+        // Act
+        PlanSnapshot actual = await store.ReadAsync(s_workspace, s_workspace, cancellationToken);
+
+        // Assert
+        await Assert.That(reads.PerQuery).IsEquivalentTo([1, 56], CollectionOrdering.Matching);
+        await Assert.That(Json(actual.Plan)).IsEqualTo(Json(expected.Plan));
+    }
+
+    /// <summary>
+    /// An append after an unusable snapshot replays the whole history and stages the whole plan as snapshot 1 without
+    /// ancestors, so later reads start from it and never apply changes to the unusable one.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-bounded-replay")]
+    public async Task Append_AfterAnUnusableSnapshot_StagesTheWholePlanAsSnapshotOne(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await PrepareAsync(Plans, cancellationToken);
+        await using ServiceProvider services = Store(Plans);
+        IPlanStore store = services.GetRequiredService<IPlanStore>();
+        Revision[] history = Varied();
+        for (int index = 0; index < history.Length; index++)
+        {
+            _ = await AppendAsync(store, index + 1, history[index], cancellationToken);
+        }
+
+        await InsertSnapshotAsync(Plans, 53, Damaged("unknown format"), cancellationToken);
+
+        // Act
+        PlanReceipt receipt = await AppendAsync(store, 56, Pilot(56), cancellationToken);
+
+        // Assert
+        await Assert.That(receipt).IsEqualTo(new PlanReceipt(s_workspace, Operation(56), 56, s_workspace));
+        (long Sequence, string Payload)[] rows = await SnapshotsAsync(Plans, cancellationToken);
+        await Assert.That(rows.Select(row => row.Sequence)).IsEquivalentTo([50L, 53L, 56L], CollectionOrdering.Matching);
+        using var staged = JsonDocument.Parse(rows[^1].Payload);
+        await Assert.That(staged.RootElement.GetProperty("number").GetInt64()).IsEqualTo(1L);
+        await Assert.That(staged.RootElement.GetProperty("ancestors").GetArrayLength()).IsEqualTo(0);
+        await Assert.That(staged.RootElement.GetProperty("evidence").GetArrayLength()).IsEqualTo(2);
+        PlanSnapshot expected = await WholeReplayAsync(cancellationToken);
+        using var reads = new RevisionReads(Plans);
+        PlanSnapshot after = await store.ReadAsync(s_workspace, s_workspace, cancellationToken);
+        await Assert.That(reads.PerQuery).IsEquivalentTo([1, 1], CollectionOrdering.Matching);
+        await Assert.That(Json(after.Plan)).IsEqualTo(Json(expected.Plan));
+    }
+
+
+    private static string Json(Plan plan) => JsonSerializer.Serialize(plan, JsonSerializerOptions.Web);
+
+    /// <summary>
+    /// Appends milestone edits 1 to <paramref name="count"/> through the ledger, with the snapshots it stages, in one transaction.
+    /// </summary>
+    /// <remarks>
+    /// The plan store commits each append on its own, which makes a long history slow to write. The rows are the same.
+    /// </remarks>
+    private static async Task AppendPilotsAsync(string path, int count, CancellationToken cancellationToken)
+    {
+        var options = new DbContextOptionsBuilder<LedgerContext>();
+        EpicDatabase.Configure(options, path);
+        await using var db = new LedgerContext(options.Options);
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        for (int sequence = 1; sequence <= count; sequence++)
+        {
+            Revision revision = Pilot(sequence);
+            _ = await BacklogLedger.AppendAsync(db, new WriteIdentity(s_workspace, Operation(sequence), Fingerprint, Actor, s_clock, s_workspace),
+                _ => Task.FromResult(new PlanningCatalogue([])), _ => revision, cancellationToken);
+            _ = await db.SaveChangesAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// A new item at each odd revision and a new observation at each even one, so every snapshot interval adds records and entries.
+    /// </summary>
+    private static Revision Growing(int sequence) => sequence % 2 == 1
+        ? new(Item: new($"i{sequence}", $"Item {sequence}"))
+        : new(Evidence: new(Passed($"o{sequence}"), $"scope-{sequence}", Actor, s_clock));
+
+    /// <summary>
+    /// Every kind of change, edits of earlier records and links that are added, removed and added again across snapshot intervals.
+    /// </summary>
+    private static Revision Mixed(int sequence) => (sequence % 8) switch
+    {
+        0 => new(Item: new($"i{sequence % 13}", $"Item {sequence}")),
+        1 => new(Milestone: new($"m{sequence % 3}", $"Milestone {sequence}")),
+        2 or 5 => new(Scenario: new("R1", "orders", $"s{sequence * 7 % 11}", Linked: sequence % 3 != 0)),
+        3 => new(Evidence: new(Passed($"o{sequence}"), $"scope-{sequence}", Actor, s_clock)),
+        4 => sequence % 16 == 4
+            ? new(Gate: new($"g{sequence % 5}", "m0", $"Gate {sequence}", "Orders are accepted"))
+            : new(Test: new($"t{sequence % 7}", "g4", $"Test {sequence}", "The order is stored")),
+        6 => new(Baseline: new("m0", $"Baseline {sequence}", [new("R1", $"Wording {sequence}")], Actor, s_clock)),
+        _ => new(Decision: new("m0", null, "Approved", $"Reason {sequence}", $"scope-{sequence}", Actor, s_clock)),
+    };
+
+    private static Observation Passed(string id) => new(id, "g1", "Test", "t1", "Verification", "Passed", "Accepted", "CI", "Local", "abc123");
+
+    /// <summary>
+    /// A snapshot payload at revision 53 that this build cannot use. Every other part of it is valid.
+    /// </summary>
+    private static string Damaged(string damage)
+    {
+        const string link = """{"requirementId":"R1","domainId":"orders","scenarioId":"s1","linked":true}""";
+        (int format, long number, string ancestors, string milestones, string scenarios, string freed, string evidence) = damage switch
+        {
+            "unknown format" => (2, 1L, "[]", "[]", "[]", "[]", "[]"),
+            "duplicate ID" => (1, 1L, "[]", """[{"id":"m1","title":"A"},{"id":"m1","title":"B"}]""", "[]", "[]", "[]"),
+            "null element" => (1, 1L, "[]", "[]", "[]", "[]", "[null]"),
+            "duplicate link" => (1, 1L, "[]", "[]", $$"""[{"position":0,"link":{{link}}},{"position":1,"link":{{link}}}]""", "[]", "[]"),
+            "position past the end" => (1, 1L, "[]", "[]", $$"""[{"position":1,"link":{{link}}}]""", "[]", "[]"),
+            "occupied free slot" => (1, 1L, "[]", "[]", $$"""[{"position":0,"link":{{link}}}]""", "[0]", "[]"),
+            "free slot past the end" => (1, 1L, "[]", "[]", "[]", "[3]", "[]"),
+            // Snapshot 3 must follow snapshot 2, but revision 50 holds snapshot 1.
+            "wrong ancestor" => (1, 3L, "[50]", "[]", "[]", "[]", "[]"),
+            "missing ancestor" => (1, 3L, "[40]", "[]", "[]", "[]", "[]"),
+            _ => (0, 0L, "", "", "", "", ""),
+        };
+        return damage switch
+        {
+            "not JSON" => "{not JSON",
+            "missing lists" => """{"format":1,"number":1,"ancestors":[]}""",
+            _ => $$"""
+                {"format":{{format}},"number":{{number}},"ancestors":{{ancestors}},"milestones":{{milestones}},"gates":[],"tests":[],
+                "items":[],"scenarios":{{scenarios}},"keptFreeSlots":0,"freedSlots":{{freed}},"evidence":{{evidence}},"baselines":[],
+                "decisions":[]}
+                """,
+        };
+    }
+
+    /// <summary>
+    /// Reads the plan from a copy of the database without snapshots, so the replay starts at the first revision.
+    /// </summary>
+    private async Task<PlanSnapshot> WholeReplayAsync(CancellationToken cancellationToken)
+    {
+        string whole = Path.Combine(_directory.Path, $"whole-{Guid.NewGuid():N}.db");
+        await ExecuteAsync(Plans, "VACUUM INTO $copy", cancellationToken, ("$copy", whole));
+        await ExecuteAsync(whole, "DELETE FROM BacklogSnapshots", cancellationToken);
+        await using ServiceProvider replay = Store(whole);
+        return await replay.GetRequiredService<IPlanStore>().ReadAsync(s_workspace, s_workspace, cancellationToken);
+    }
+
+    private static Task InsertSnapshotAsync(string path, long sequence, string payload, CancellationToken cancellationToken) =>
+        ExecuteAsync(path, "INSERT INTO BacklogSnapshots (WorkspaceId, BacklogId, Sequence, Payload) VALUES ($workspace, $workspace, $sequence, $payload)",
+            cancellationToken, ("$workspace", s_workspace.ToString("D")), ("$sequence", sequence), ("$payload", payload));
+
+    private static Task AddWorkspaceAsync(string path, Guid workspace, CancellationToken cancellationToken) =>
+        ExecuteAsync(path, "INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES ($workspace, $organization, 'other-workspace', 'Other workspace')",
+            cancellationToken, ("$workspace", workspace.ToString("D")), ("$organization", WorkspaceCatalogScope.OrganizationId.ToString("D")));
+
+    private static async Task<(long Sequence, string Payload)[]> SnapshotsAsync(string path, CancellationToken cancellationToken)
+    {
+        await using var connection = new SqliteConnection(EpicDatabase.ConnectionString(path));
+        await connection.OpenAsync(cancellationToken);
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT Sequence, Payload FROM BacklogSnapshots ORDER BY Sequence";
+        var rows = new List<(long, string)>();
+        await using SqliteDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            rows.Add((reader.GetInt64(0), reader.GetString(1)));
+        }
+
+        return [.. rows];
+    }
+
     private static Guid Operation(long sequence) => new($"00000000-0000-0000-0000-{sequence:D12}");
 
     private static Revision Pilot(long sequence) => new(Milestone: new("m1", $"Pilot {sequence}"));
 
     private static Task<PlanReceipt> AppendAsync(IPlanStore store, long sequence, Revision revision, CancellationToken cancellationToken) =>
-        store.AppendAsync(new WriteIdentity(s_workspace, Operation(sequence), Fingerprint, Actor, s_clock, s_workspace), null,
-            _ => revision, cancellationToken);
+        AppendAsync(store, s_workspace, s_workspace, Operation(sequence), revision, cancellationToken);
+
+    private static Task<PlanReceipt> AppendAsync(IPlanStore store, Guid workspace, Guid backlog, Guid operation, Revision revision,
+        CancellationToken cancellationToken) =>
+        store.AppendAsync(new WriteIdentity(workspace, operation, Fingerprint, Actor, s_clock, backlog), null, _ => revision, cancellationToken);
 
     /// <summary>
     /// Every kind of change, with a removed link before revision 50 and a new link after it.
@@ -262,7 +707,7 @@ public sealed class BacklogSnapshotTests : IDisposable
             new(Baseline: new("m1", "Reviewed", [new("R1", "All orders are accepted")], Actor, s_clock)),
             new(Decision: new("m1", "g1", "Approved", "Ready", "scope-1", Actor, s_clock)),
         ];
-        Revision[] renames = [.. Enumerable.Range(before.Length + 1, 50 - before.Length).Select(sequence => Pilot(sequence))];
+        Revision[] milestoneEdits = [.. Enumerable.Range(before.Length + 1, 50 - before.Length).Select(sequence => Pilot(sequence))];
         Revision[] after =
         [
             new(Scenario: new("R1", "orders", "s4")),
@@ -271,7 +716,7 @@ public sealed class BacklogSnapshotTests : IDisposable
             new(Decision: new("m1", null, "Rejected", "More work", "scope-2", Actor, s_clock.AddDays(1))),
             new(Milestone: new("m2", "Launch 55", DependsOn: ["m1"])),
         ];
-        return [.. before, .. renames, .. after];
+        return [.. before, .. milestoneEdits, .. after];
     }
 
     private static async Task PrepareAsync(string path, CancellationToken cancellationToken)

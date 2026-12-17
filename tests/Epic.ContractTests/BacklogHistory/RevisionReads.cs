@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace Epic.ContractTests.BacklogHistory;
 
 /// <summary>
-/// Records, per finished query on the revision table, how many reads EF performed on the database reader.
+/// Records, per finished query on one ledger table, how many reads EF performed on the database reader.
 /// </summary>
 /// <remarks>
 /// A query that returns n rows reads n + 1 times: the last read reports the end. EF publishes diagnostics
@@ -15,16 +15,18 @@ namespace Epic.ContractTests.BacklogHistory;
 internal sealed class RevisionReads : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
 {
     private readonly string _path;
+    private readonly string _from;
     private readonly ConcurrentQueue<int> _reads = new();
     private readonly IDisposable _subscription;
     private readonly List<IDisposable> _listeners = [];
 
     /// <summary>
-    /// Starts recording immediately.
+    /// Starts recording the queries on <paramref name="table"/>, by default the revision table, immediately.
     /// </summary>
-    internal RevisionReads(string path)
+    internal RevisionReads(string path, string table = "BacklogRevisions")
     {
         _path = path;
+        _from = $"FROM \"{table}\"";
         _subscription = DiagnosticListener.AllListeners.Subscribe(this);
     }
 
@@ -48,7 +50,7 @@ internal sealed class RevisionReads : IObserver<DiagnosticListener>, IObserver<K
         if (value.Key == RelationalEventId.DataReaderDisposing.Name && value.Value is DataReaderDisposingEventData data
             && data.Command.Connection?.DataSource == _path
             && data.Command.CommandText.StartsWith("SELECT", StringComparison.Ordinal)
-            && data.Command.CommandText.Contains("FROM \"BacklogRevisions\"", StringComparison.Ordinal))
+            && data.Command.CommandText.Contains(_from, StringComparison.Ordinal))
         {
             _reads.Enqueue(data.ReadCount);
         }
