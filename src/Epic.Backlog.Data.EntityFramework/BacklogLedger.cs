@@ -18,6 +18,11 @@ public sealed record BacklogRevision(Guid WorkspaceId, long Sequence, Guid Opera
 public static class BacklogLedger
 {
     /// <summary>
+    /// An append stages a snapshot once this many revisions follow the latest one, so a read replays fewer revisions than this.
+    /// </summary>
+    private const int RevisionsPerSnapshot = 50;
+
+    /// <summary>
     /// The sequence is scoped to one backlog. A concurrent insert at the same sequence must conflict.
     /// </summary>
     public static void Configure(ModelBuilder model)
@@ -29,12 +34,22 @@ public static class BacklogLedger
         row.HasIndex(r => new { r.WorkspaceId, r.OperationId }).IsUnique();
         row.Property(r => r.Fingerprint).HasMaxLength(64);
         row.Property(r => r.Actor).HasMaxLength(500);
+
+        EntityTypeBuilder<BacklogSnapshot> snapshot = model.Entity<BacklogSnapshot>();
+        snapshot.ToTable("BacklogSnapshots");
+        snapshot.HasKey(s => new { s.WorkspaceId, s.BacklogId, s.Sequence });
     }
 
     /// <summary>
     /// Reconstructs current scope in one ordered read while preserving every observation, decision and baseline.
     /// </summary>
     public static async Task<PlanSnapshot> ReadAsync(DbContext db, Guid workspaceId, Guid backlogId,
+        Func<CancellationToken, Task<PlanningCatalogue>> catalogue, CancellationToken cancellationToken) =>
+        (await LoadAsync(db, workspaceId, backlogId, catalogue, cancellationToken).ConfigureAwait(false)).Snapshot;
+
+    private sealed record Loaded(PlanSnapshot Snapshot, PlanReplay Replay, long SnapshotSequence);
+
+    private static async Task<Loaded> LoadAsync(DbContext db, Guid workspaceId, Guid backlogId,
         Func<CancellationToken, Task<PlanningCatalogue>> catalogue, CancellationToken cancellationToken)
     {
         IQueryable<BacklogRevision> workspace = db.Set<BacklogRevision>().AsNoTracking().Where(r => r.WorkspaceId == workspaceId);
@@ -54,66 +69,30 @@ public static class BacklogLedger
 
         BacklogChoice[] choices = [.. names.Select(n => new BacklogChoice(n.Key, n.Value))
             .OrderByDescending(b => b.Id == workspaceId).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase)];
-        IAsyncEnumerable<HistoryEntry> history = workspace.Where(r => r.BacklogId == backlogId).OrderBy(r => r.Sequence)
-            .Select(r => new HistoryEntry(r.Sequence, r.Payload, r.BacklogName)).AsAsyncEnumerable();
-        Plan plan = await ReplayAsync(history, cancellationToken).ConfigureAwait(false);
-        return new(plan, choices, await catalogue(cancellationToken).ConfigureAwait(false));
-    }
-
-    private sealed record HistoryEntry(long Sequence, string Payload, string? BacklogName);
-
-    private static async Task<Plan> ReplayAsync(IAsyncEnumerable<HistoryEntry> history, CancellationToken cancellationToken)
-    {
-        Dictionary<string, Milestone> milestones = [];
-        Dictionary<string, Gate> gates = [];
-        Dictionary<string, AcceptanceTest> tests = [];
-        Dictionary<string, BacklogItem> items = [];
-        Dictionary<(string Requirement, string Domain, string Scenario), ScenarioLink> scenarios = [];
-        List<Evidence> evidence = [];
-        List<Baseline> baselines = [];
-        List<Decision> decisions = [];
-        long sequence = 0;
-        await foreach (HistoryEntry row in history.WithCancellation(cancellationToken).ConfigureAwait(false))
+        // Replay only the revisions after the latest snapshot. Without one, the replay starts at the first revision.
+        var latest = await db.Set<BacklogSnapshot>().AsNoTracking()
+            .Where(s => s.WorkspaceId == workspaceId && s.BacklogId == backlogId).OrderByDescending(s => s.Sequence)
+            .Select(s => new { s.Sequence, s.Payload }).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        PlanReplay replay = latest is null ? new() : PlanReplay.Resume(latest.Sequence, latest.Payload);
+        long start = replay.Revision;
+        await foreach (var row in workspace.Where(r => r.BacklogId == backlogId && r.Sequence > start).OrderBy(r => r.Sequence)
+            .Select(r => new { r.Sequence, r.Payload, r.BacklogName }).AsAsyncEnumerable()
+            .WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (++sequence != row.Sequence)
-            {
-                throw new BacklogStorageException("The planning history has a gap.");
-            }
-
-            switch (JsonSerializer.Deserialize<Revision>(row.Payload, JsonSerializerOptions.Web))
-            {
-                case { Milestone: { } milestone }: milestones[milestone.Id] = milestone; break;
-                case { Gate: { } gate }: gates[gate.Id] = gate; break;
-                case { Test: { } test }: tests[test.Id] = test; break;
-                case { Item: { } item }: items[item.Id] = item; break;
-                case { Scenario: { } link }:
-                    (string, string, string) key = (link.RequirementId, link.DomainId, link.ScenarioId);
-                    if (link.Linked)
-                    {
-                        scenarios[key] = link;
-                    }
-                    else
-                    {
-                        scenarios.Remove(key);
-                    }
-
-                    break;
-                case { Evidence: { } record }: evidence.Add(record); break;
-                case { Baseline: { } baseline }: baselines.Add(baseline); break;
-                case { Decision: { } decision }: decisions.Add(decision); break;
-                case { BacklogName: { } name } when row.BacklogName == name: break;
-                default: throw new BacklogStorageException("The planning history contains an unreadable change.");
-            }
+            replay.Apply(row.Sequence, row.Payload, row.BacklogName);
         }
 
-        return new(sequence, [.. milestones.Values], [.. gates.Values], [.. tests.Values], [.. items.Values],
-            [.. scenarios.Values], [.. evidence], [.. baselines], [.. decisions]);
+        PlanSnapshot snapshot = new(replay.ToPlan(), choices, await catalogue(cancellationToken).ConfigureAwait(false));
+        return new(snapshot, replay, start);
     }
 
     /// <summary>
     /// Stages a single revision under the caller's writer transaction. Replay precedes the version check.
     /// </summary>
+    /// <remarks>
+    /// When the revision leaves the interval of revisions after the latest snapshot, a snapshot at its sequence is staged with it.
+    /// </remarks>
     public static async Task<PlanReceipt> AppendAsync(DbContext db, WriteIdentity identity,
         Func<CancellationToken, Task<PlanningCatalogue>> catalogue, Func<PlanSnapshot, Revision> admit, CancellationToken cancellationToken)
     {
@@ -128,14 +107,21 @@ public static class BacklogLedger
                 : throw new BacklogConflictException("This operation ID was already used for a different edit.");
         }
 
-        PlanSnapshot snapshot = await ReadAsync(db, identity.WorkspaceId, identity.BacklogId, catalogue, cancellationToken).ConfigureAwait(false);
+        Loaded current = await LoadAsync(db, identity.WorkspaceId, identity.BacklogId, catalogue, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        Revision edit = admit(snapshot);
+        Revision edit = admit(current.Snapshot);
         Guid destination = edit.CreatesBacklog ? identity.OperationId : identity.BacklogId;
-        long sequence = edit.CreatesBacklog ? 1 : snapshot.Plan.Revision + 1;
+        long sequence = edit.CreatesBacklog ? 1 : current.Snapshot.Plan.Revision + 1;
         string payload = JsonSerializer.Serialize(edit, JsonSerializerOptions.Web);
         rows.Add(new(identity.WorkspaceId, sequence, identity.OperationId, identity.Fingerprint,
             identity.Actor, identity.RecordedAt, payload, destination, edit.BacklogName));
+        // A new backlog starts a history of its own. The replayed plan belongs to the backlog it was created from.
+        if (!edit.CreatesBacklog && sequence - current.SnapshotSequence >= RevisionsPerSnapshot)
+        {
+            current.Replay.Apply(sequence, payload, edit.BacklogName);
+            db.Set<BacklogSnapshot>().Add(new(identity.WorkspaceId, destination, sequence, current.Replay.Save()));
+        }
+
         return new(identity.WorkspaceId, identity.OperationId, sequence, destination);
     }
 }

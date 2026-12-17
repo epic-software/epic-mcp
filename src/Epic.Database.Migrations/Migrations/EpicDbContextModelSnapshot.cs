@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216000317_FlagVerificationHistory";
+    public override string LastMigrationId => "20261217090154_KeepBacklogSnapshots";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -65,7 +65,27 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("BacklogRevisions");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.BaselineRow", b =>
+        modelBuilder.Entity("Epic.Backlog.Data.EntityFramework.BacklogSnapshot", b =>
+            {
+                b.Property<string>("WorkspaceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("BacklogId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Sequence")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "BacklogId", "Sequence");
+
+                b.ToTable("BacklogSnapshots");
+            });
+
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.BaselineRow", b =>
             {
                 b.Property<string>("ImplementationUpdateId")
                     .HasColumnType("TEXT");
@@ -86,7 +106,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerGitSourceBaselines");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.CodeLocationRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.CodeLocationRow", b =>
             {
                 b.Property<string>("ImplementationUpdateId")
                     .HasColumnType("TEXT");
@@ -143,7 +163,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ConceptRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.ConceptRow", b =>
             {
                 b.Property<string>("Id")
                     .HasColumnType("TEXT");
@@ -188,7 +208,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerConcepts");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.DomainRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.DomainRow", b =>
             {
                 b.Property<string>("Id")
                     .HasColumnType("TEXT");
@@ -232,7 +252,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerDomains");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.FieldRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.FieldRow", b =>
             {
                 b.Property<string>("Id")
                     .HasColumnType("TEXT");
@@ -277,7 +297,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerFields");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.FlowRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.FlowRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -312,7 +332,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.GitSourceRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.GitSourceRow", b =>
             {
                 b.Property<string>("Id")
                     .HasColumnType("TEXT");
@@ -355,7 +375,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerGitRepositorySources");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.RelationshipRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.RelationshipRow", b =>
             {
                 b.Property<string>("DomainId")
                     .HasColumnType("TEXT");
@@ -387,7 +407,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.RequirementRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.RequirementRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -404,7 +424,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerRequirements");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.RequirementWorkItemRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.RequirementWorkItemRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -422,7 +442,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerRequirementWorkItems");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioCreationRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.ScenarioCreationRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -452,7 +472,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerScenarioCreations");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.ScenarioRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -509,7 +529,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioWorkItemRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.ScenarioWorkItemRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -530,7 +550,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerScenarioWorkItems");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.StepRequirementRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.StepRequirementRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -551,7 +571,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerStepRequirements");
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.StepRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.StepRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -591,7 +611,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.UpdateRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.UpdateRow", b =>
             {
                 b.Property<string>("Id")
                     .HasColumnType("TEXT");
@@ -683,7 +703,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.WorkItemReferenceRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.WorkItemReferenceRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -2317,25 +2337,34 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.BaselineRow", b =>
+        modelBuilder.Entity("Epic.Backlog.Data.EntityFramework.BacklogSnapshot", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.UpdateRow", null)
-                    .WithOne()
-                    .HasForeignKey("Epic.Designer.Data.Sql.Rows.BaselineRow", "ImplementationUpdateId", "GitRepositorySourceId")
-                    .HasPrincipalKey("Epic.Designer.Data.Sql.Rows.UpdateRow", "Id", "GitRepositorySourceId")
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.CodeLocationRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.BaselineRow", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.GitSourceRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.UpdateRow", null)
+                    .WithOne()
+                    .HasForeignKey("Epic.Designer.Data.EntityFramework.Rows.BaselineRow", "ImplementationUpdateId", "GitRepositorySourceId")
+                    .HasPrincipalKey("Epic.Designer.Data.EntityFramework.Rows.UpdateRow", "Id", "GitRepositorySourceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.CodeLocationRow", b =>
+            {
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.GitSourceRow", null)
                     .WithMany()
                     .HasForeignKey("GitRepositorySourceId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Designer.Data.Sql.Rows.BaselineRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.BaselineRow", null)
                     .WithMany()
                     .HasForeignKey("ImplementationUpdateId", "GitRepositorySourceId")
                     .HasPrincipalKey("ImplementationUpdateId", "GitRepositorySourceId")
@@ -2343,16 +2372,16 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ConceptRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.ConceptRow", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.DomainRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.DomainRow", null)
                     .WithMany()
                     .HasForeignKey("DomainId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.DomainRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.DomainRow", b =>
             {
                 b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
                     .WithMany()
@@ -2361,9 +2390,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.FieldRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.FieldRow", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.ConceptRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.ConceptRow", null)
                     .WithMany()
                     .HasForeignKey("DomainId", "ConceptId")
                     .HasPrincipalKey("DomainId", "Id")
@@ -2371,7 +2400,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.FlowRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.FlowRow", b =>
             {
                 b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
                     .WithMany()
@@ -2379,20 +2408,20 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Designer.Data.Sql.Rows.DomainRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.DomainRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "DomainId")
                     .HasPrincipalKey("WorkspaceId", "Id")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Designer.Data.Sql.Rows.FlowRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.FlowRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "DomainId", "ParentFlowId")
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.GitSourceRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.GitSourceRow", b =>
             {
                 b.HasOne("Epic.Workspace.Data.Sql.Rows.ProviderConnectionRow", null)
                     .WithMany()
@@ -2407,16 +2436,16 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.RelationshipRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.RelationshipRow", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.ConceptRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.ConceptRow", null)
                     .WithMany()
                     .HasForeignKey("DomainId", "SourceId")
                     .HasPrincipalKey("DomainId", "Id")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Designer.Data.Sql.Rows.ConceptRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.ConceptRow", null)
                     .WithMany()
                     .HasForeignKey("DomainId", "TargetId")
                     .HasPrincipalKey("DomainId", "Id")
@@ -2424,7 +2453,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.RequirementRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.RequirementRow", b =>
             {
                 b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
                     .WithMany()
@@ -2433,31 +2462,31 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.RequirementWorkItemRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.RequirementWorkItemRow", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.RequirementRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.RequirementRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "RequirementId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Designer.Data.Sql.Rows.WorkItemReferenceRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.WorkItemReferenceRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "WorkItemReferenceId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioCreationRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.ScenarioCreationRow", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.ScenarioRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.ScenarioRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "DomainId", "ScenarioId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.ScenarioRow", b =>
             {
                 b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
                     .WithMany()
@@ -2465,75 +2494,75 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Designer.Data.Sql.Rows.DomainRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.DomainRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "DomainId")
                     .HasPrincipalKey("WorkspaceId", "Id")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Designer.Data.Sql.Rows.FlowRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.FlowRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "DomainId", "ProcessFlowId")
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioWorkItemRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.ScenarioWorkItemRow", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.WorkItemReferenceRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.WorkItemReferenceRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "WorkItemReferenceId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Designer.Data.Sql.Rows.ScenarioRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.ScenarioRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "DomainId", "ScenarioId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.StepRequirementRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.StepRequirementRow", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.RequirementRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.RequirementRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "RequirementId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Designer.Data.Sql.Rows.StepRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.StepRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "StepId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.StepRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.StepRow", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.FlowRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.FlowRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "DomainId", "ProcessFlowId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.UpdateRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.UpdateRow", b =>
             {
-                b.HasOne("Epic.Designer.Data.Sql.Rows.GitSourceRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.GitSourceRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "GitRepositorySourceId")
                     .HasPrincipalKey("WorkspaceId", "Id")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Designer.Data.Sql.Rows.StepRequirementRow", null)
+                b.HasOne("Epic.Designer.Data.EntityFramework.Rows.StepRequirementRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "StepId", "RequirementId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.WorkItemReferenceRow", b =>
+        modelBuilder.Entity("Epic.Designer.Data.EntityFramework.Rows.WorkItemReferenceRow", b =>
             {
                 b.HasOne("Epic.Workspace.Data.Sql.Rows.ProviderConnectionRow", null)
                     .WithMany()

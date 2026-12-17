@@ -31,6 +31,7 @@ public static class BacklogPersistence
     {
         BacklogLedger.Configure(model);
         workspace.Reference(model.Entity<BacklogRevision>(), row => row.WorkspaceId);
+        workspace.Reference(model.Entity<BacklogSnapshot>(), row => row.WorkspaceId);
     }
 
     /// <summary>
@@ -42,7 +43,7 @@ public static class BacklogPersistence
             var options = new DbContextOptionsBuilder<BacklogDbContext>();
             EpicDatabase.Configure(options, path);
             await using var context = new BacklogDbContext(options.Options);
-            await SqliteSchemaValidationService.VerifyAsync(context, "ScopeBacklogPlans", cancellationToken).ConfigureAwait(false);
+            await SqliteSchemaValidationService.VerifyAsync(context, "KeepBacklogSnapshots", cancellationToken).ConfigureAwait(false);
         }, logger);
 }
 

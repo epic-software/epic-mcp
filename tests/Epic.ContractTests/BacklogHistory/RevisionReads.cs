@@ -1,0 +1,72 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace Epic.ContractTests.BacklogHistory;
+
+/// <summary>
+/// Records, per finished query on the revision table, how many reads EF performed on the database reader.
+/// </summary>
+/// <remarks>
+/// A query that returns n rows reads n + 1 times: the last read reports the end. EF publishes diagnostics
+/// process-wide, so only queries on the given database file are recorded. Writes are not queries and are left out.
+/// </remarks>
+internal sealed class RevisionReads : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+{
+    private readonly string _path;
+    private readonly ConcurrentQueue<int> _reads = new();
+    private readonly IDisposable _subscription;
+    private readonly List<IDisposable> _listeners = [];
+
+    /// <summary>
+    /// Starts recording immediately.
+    /// </summary>
+    internal RevisionReads(string path)
+    {
+        _path = path;
+        _subscription = DiagnosticListener.AllListeners.Subscribe(this);
+    }
+
+    /// <summary>
+    /// The reads of each query in the order the queries finished.
+    /// </summary>
+    internal int[] PerQuery => [.. _reads];
+
+    /// <inheritdoc />
+    public void OnNext(DiagnosticListener value)
+    {
+        if (value.Name == DbLoggerCategory.Name)
+        {
+            _listeners.Add(value.Subscribe(this));
+        }
+    }
+
+    /// <inheritdoc />
+    public void OnNext(KeyValuePair<string, object?> value)
+    {
+        if (value.Key == RelationalEventId.DataReaderDisposing.Name && value.Value is DataReaderDisposingEventData data
+            && data.Command.Connection?.DataSource == _path
+            && data.Command.CommandText.StartsWith("SELECT", StringComparison.Ordinal)
+            && data.Command.CommandText.Contains("FROM \"BacklogRevisions\"", StringComparison.Ordinal))
+        {
+            _reads.Enqueue(data.ReadCount);
+        }
+    }
+
+    /// <inheritdoc />
+    public void OnCompleted() { }
+
+    /// <inheritdoc />
+    public void OnError(Exception error) { }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _subscription.Dispose();
+        foreach (IDisposable listener in _listeners)
+        {
+            listener.Dispose();
+        }
+    }
+}

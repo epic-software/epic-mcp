@@ -20,6 +20,10 @@
       "suite": "contract",
       "description": "An upgrade preserves existing revisions and exact retries in the original plan. Connected MCP callers can list, create, select and rename distinct backlogs in one workspace. Record IDs may repeat across backlogs. Versions, decisions and exact retries stay with the selected plan. Blank, multiline, oversized and duplicate names, unknown plans and redirected writes fail."
     },
+    "backlog-bounded-replay": {
+      "suite": "contract",
+      "description": "A read and an append replay only the revisions after the latest snapshot of the plan, so the revision rows they read do not grow with the length of the history. An append stages a snapshot in the unit of work of its revision once 50 or more revisions follow the latest snapshot, including the first append to an existing history without one. Snapshots and revisions are only inserted. A plan resumed from a snapshot equals the plan replayed from the first revision, in content and order. A gap after the snapshot is refused. An exact retry writes no second snapshot."
+    },
     "REQ-BLG01": {
       "suite": "contract",
       "description": "The full connector read shares one 100-second deadline across every page. A timeout on a continuation stops before another request. A caller cancellation preserves the original token. The signed-in host owns its catalogue, wording, observations, scoped decisions and named baselines. Exact replay returns the same receipt. Stale edits and conflicting replays fail. Acceptance requires verified obligations and finished blockers. Changed wording invalidates dependent evidence and approvals. A large review pages the editing summary, shared wording, saved baselines and current scope under one snapshot. Each page fits the MCP transport, including when a single record spans pages. A changed snapshot requires a restart. A complete review keeps its edit version. A SQLite review keeps the original plan, wording, scenario choices and version during concurrent edits. The next read sees both edits. On a receipt miss the plan, wording and new revision share the writer transaction."
