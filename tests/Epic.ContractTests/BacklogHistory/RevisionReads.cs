@@ -19,7 +19,7 @@ internal sealed class RevisionReads : IObserver<DiagnosticListener>, IObserver<K
     private readonly string _from;
     private readonly ConcurrentQueue<Query> _queries = new();
     private readonly IDisposable _subscription;
-    private readonly List<IDisposable> _listeners = [];
+    private readonly ConcurrentBag<IDisposable> _listeners = [];
 
     /// <summary>
     /// Starts recording the queries on <paramref name="table"/>, by default the revision table, immediately.
