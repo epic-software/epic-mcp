@@ -2,13 +2,14 @@ import type { WorkspaceIdentity } from "@epic/web-ui/contracts"
 import type { Scope } from "@epic/web-ui/scope"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { useState } from "react"
+import { ArrowLeft } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import type { BrowseFolders } from "./folder-picker"
 import { draftedSettingsPage } from "./settings-draft"
 import { InstallationSettingsForm, WorkspaceSettingsForm } from "./settings-page-form"
 import type { WorkspaceSettingsGateway } from "./workspace-contracts"
 
-export function SettingsPage({ scopes, workspace, withoutWorkspace, href, gateway, browseFolders }: {
+export function SettingsPage({ scopes, workspace, withoutWorkspace, href, gateway, browseFolders, onBack }: {
   /**
    * The scope of a page decides where its draft lives. A page of the installation belongs to no workspace: the launch scope holds its draft.
    * A page of a workspace belongs to the selected one: the workspace scope holds its draft, and a workspace change ends it.
@@ -21,6 +22,8 @@ export function SettingsPage({ scopes, workspace, withoutWorkspace, href, gatewa
   href: string
   gateway: Pick<WorkspaceSettingsGateway, "listSettingsPages" | "getSettingsPage" | "saveSettingsPage">
   browseFolders: BrowseFolders
+  /** Returns to the page that Settings was opened from. */
+  onBack: () => void
 }) {
   // A return to Settings opens on the page that holds a draft.
   const [requested, setSelected] = useState(() => draftedSettingsPage(scopes, workspace?.id) ?? "")
@@ -30,7 +33,10 @@ export function SettingsPage({ scopes, workspace, withoutWorkspace, href, gatewa
   const page = pages?.find(value => value.id === selected)
   const form = { href, gateway, browseFolders, onSavingChange: setSaving }
   return <section className="mx-auto w-full max-w-4xl space-y-6 px-4 py-8 sm:px-6">
-    <header><h1 className="text-2xl font-semibold tracking-tight">Settings</h1><p className="mt-2 text-sm text-muted-foreground">Preferences for your enabled modules and connectors.</p></header>
+    <header>
+      <Button variant="ghost" size="sm" className="mb-4 -ml-2" onClick={onBack}><ArrowLeft aria-hidden="true" /> Back</Button>
+      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1><p className="mt-2 text-sm text-muted-foreground">Preferences for your enabled modules and connectors.</p>
+    </header>
     {error ? <div className="space-y-3"><p role="alert" className="text-sm text-destructive">{error.message}</p><Button variant="outline" onClick={reload}>Try again</Button></div>
       : !pages ? <p role="status" className="text-sm text-muted-foreground">Loading settings pages...</p>
       : pages.length === 0 ? <p className="text-sm text-muted-foreground">No settings pages are available for the selected modules.</p>

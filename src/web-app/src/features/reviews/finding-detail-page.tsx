@@ -178,7 +178,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
   const content = isInitial ? initialContent : currentContent
   const primaryCode = primaryCodeExcerpt(content)
   return (
-    <article aria-labelledby="finding-title" className="reviews-collection reviews-detail mx-auto w-full min-w-0 max-w-7xl px-4 py-6 sm:px-6">
+    <article aria-labelledby="finding-title" className="reviews-collection reviews-detail mx-auto w-full min-w-0 max-w-7xl px-4 py-6 wrap-break-word sm:px-6">
       <header className="pb-6">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <p className="collection-kicker">

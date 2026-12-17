@@ -89,9 +89,16 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
   }))
   const [leaving, setLeaving] = useState<{ view: ViewId; hash?: string; apply: () => void; labels: readonly string[] }>()
   const [discarded, setDiscarded] = useState<Partial<Record<ViewId, number>>>({})
+  const leaveViewPage = (view: ViewId, apply: () => void, from?: string) => {
+    const hash = from ?? (view === routes.active.id ? routes.pageHash : routes.routes[view])
+    const labels = scopes.pageDrafts(view, hash)
+    if (labels.length) setLeaving({ view, hash, apply, labels })
+    else apply()
+  }
+  const leaveSettings = () => leaveViewPage(routes.active.id, () => navigateHash(routes.beforeSettings))
   const viewContext: Omit<PageContext, "active" | "leavePage" | "checkoutActions"> = {
     ...entryContext, workspaceSelectionSource, services: { bridge, indexSummariesAvailable: launch.indexSummariesAvailable },
-    scopes: { launch: scopes.launch, workspace: scopes.workspace }, setWorkspaceDestination,
+    scopes: { launch: scopes.launch, workspace: scopes.workspace }, setWorkspaceDestination, leaveSettings,
     selectWorkspace: selection.select, holdWorkspaceSelection: selection.hold, openWithoutLinking: selection.openWithoutLinking,
     joinWorkspace,
   }
@@ -105,21 +112,18 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
   const settings = workspaceView && (workspaceView.showsNavigation?.(navigationContext) ?? true)
     ? { href: settingsHref, active: routes.pageHash === settingsHref } : undefined
   const navigation = showNavigation ? pageNavigation(routes.active, routes.pageHash) : []
-  const leaveViewPage = (view: ViewId, apply: () => void, from?: string) => {
-    const hash = from ?? (view === routes.active.id ? routes.pageHash : routes.routes[view])
-    const labels = scopes.pageDrafts(view, hash)
-    if (labels.length) setLeaving({ view, hash, apply, labels })
-    else apply()
-  }
   const leavePage = (href: string) => {
     if (href === routes.pageHash) {
-      if (href === routes.active.home && reopenHome.current) leaveViewPage(routes.active.id, reopenHome.current)
+      if (href === settingsHref) leaveSettings()
+      else if (href === routes.active.home && reopenHome.current) leaveViewPage(routes.active.id, reopenHome.current)
       return
     }
     const target = routeView(href)
     if (target && routes.routes[target] !== href) leaveViewPage(target, () => navigateHash(href))
     else navigateHash(href)
   }
+  // An unsaved edit in Settings stays easy to find: the Workspace view comes back on it.
+  const selectView = (view: ViewId) => routes.select(view, scopes.pageDrafts(view, settingsHref).length > 0)
   const draftGuard = transition.phase === "guarding"
     ? { labels: transition.labels, action: "Switching workspaces", keep: selection.cancel, discard: selection.discard }
     : leaving && { labels: leaving.labels, action: "Leaving this page", keep: () => setLeaving(undefined), discard: () => {
@@ -141,7 +145,7 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
     <PageHeaderControls.Provider value={<WorkspaceControls workspace={workspace} linkContext={linkContext} canLinkWorkspaces={launch.canLinkWorkspaces}
       selection={selection} blocked={blocked} showWorkspaceLinks={showWorkspaceLinks} displayControl={displayControl} />}>
     <EpicChrome home={routes.active.home} navigation={navigation} settings={settings}
-      appSelector={<AppSelector views={views} active={routes.active.id} selectView={routes.select} />} onNavigate={leavePage} notice={notice}>
+      appSelector={<AppSelector views={views} active={routes.active.id} selectView={selectView} />} onNavigate={leavePage} notice={notice}>
       {views.map(view => {
         const active = view.id === routes.active.id
         const hash = active ? routes.pageHash : routes.routes[view.id]
@@ -200,7 +204,7 @@ const requirementSteps: Record<FeatureRequirement, string> = {
 function RenderView({ view, resolution: resolved, context }: { view: EpicView; resolution?: Resolution; context: PageContext }) {
   const navigate = useContext(PageNavigation)
   if (!resolved) return <Page title="Page not found">
-    <p className="p-6">Page not found. <a className="underline" href={view.home} onClick={followPage(navigate, view.home)}>Go to {view.title} home</a></p>
+    <p className="p-6">Page not found. <a className="underline hover:decoration-2" href={view.home} onClick={followPage(navigate, view.home)}>Go to {view.title} home</a></p>
   </Page>
   const { enabled, requires } = resolved.feature
   if (!enabled && requires) return <Page title={requirementSteps[requires]}>

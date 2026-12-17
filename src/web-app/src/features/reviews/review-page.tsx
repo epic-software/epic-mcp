@@ -1,8 +1,8 @@
 import { navigateHash } from "@epic/web-ui/router"
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { workspacePageContext } from "./model-context"
-import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "./review-contracts"
-import { useContext, type Dispatch, type SetStateAction } from "react"
+import type { FindingCommentReceipt, PostFindingComment } from "./review-contracts"
+import { useContext, type Dispatch, type ReactNode, type SetStateAction } from "react"
 import { PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
@@ -56,12 +56,10 @@ export interface ReviewPageFeed {
   loadError: boolean
   refreshFailedAfterDecision: boolean
   hasMore: boolean
-  decisionAttempts: FlagDecisionAttempts
   refresh: () => Promise<unknown>
   loadMore: () => Promise<unknown>
   retryDetail: () => Promise<void>
   readDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<FindingCommentReceipt[] | undefined>
-  decideFlag: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
   postComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
   readIssueTarget: FindingIssueActions["onReadIssueTarget"]
   openIssue: FindingIssueActions["onOpenIssue"]
@@ -78,7 +76,7 @@ export interface ReviewListView {
 
 type CommentState = [Map<string, CommentAttempt>, Dispatch<SetStateAction<Map<string, CommentAttempt>>>]
 
-export function ReviewPage({ route, collection, feed, listView, finding, flag, openLink, commentState }: {
+export function ReviewPage({ route, collection, feed, listView, finding, flag, flagMessages, openLink, commentState }: {
   commentState: CommentState
   route: Extract<ReviewLocation, { page: "review" }>
   collection: ReviewCollection
@@ -86,6 +84,8 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
   listView: ReviewListView
   finding?: FindingDetailViewModel | null
   flag: ReviewRowViewModel | null
+  /** The status and error of a Flag decision, shown in the Flag article. */
+  flagMessages?: ReactNode
   openLink: (url: string) => Promise<void>
 }) {
   const { model, detailStatus, overviewLoading, loadError, refreshFailedAfterDecision } = feed
@@ -120,7 +120,7 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
         receipts={detailRow.issuePublications ?? []} onReadIssueTarget={feed.readIssueTarget}
         onOpenIssue={feed.openIssue} onReadIssueAttempts={feed.readIssueAttempts} />}
       {flag && <FlagDetailPage key={flag.id} flag={flag} detailStatus={detailStatus}
-        attempt={feed.decisionAttempts[flag.id]} onDecide={feed.decideFlag} openLink={openLink} fromArchive={collection === "archive"} />}
+        decisionMessages={flagMessages} openLink={openLink} fromArchive={collection === "archive"} />}
       {record && !finding && !flag && detailStatus === "loading" && <p role="status" className="p-6">Loading {record.kind}...</p>}
     </>
   )

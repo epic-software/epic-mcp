@@ -50,7 +50,8 @@ export function AppBreadcrumbs({ crumbs, sidebarTrigger, inert }: { crumbs: AppB
   const navigate = useContext(PageNavigation)
   if (!sidebarTrigger && !workspaceNavigation && !crumbs.length) return null
   const hasPicker = crumbs.some(crumb => crumb.picker)
-  return <Breadcrumb className="flex min-w-0 flex-1 items-center gap-3">
+  // The minimum width makes the page header wrap wide actions onto their own line on a narrow screen.
+  return <Breadcrumb className="flex min-w-36 flex-1 items-center gap-3">
     {sidebarTrigger}
     <div className={hasPicker ? "min-w-0" : "min-w-0 overflow-x-auto"}>
       <BreadcrumbList className={hasPicker ? "flex-nowrap text-sm font-medium [&>li]:min-w-0" : "w-max flex-nowrap text-sm font-medium"}>

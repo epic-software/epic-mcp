@@ -690,6 +690,16 @@ test("Designer asks for an explicit workspace choice when the requested workspac
   await expect(app.getByRole("button", { name: "Edit scenario" })).toBeEnabled()
 })
 
+test("the theme button keeps one icon in both themes", { tag: "@requirement:epic-shell-browser-header-navigation" }, async ({ page }) => {
+  await page.goto(reviewsRoute)
+  const theme = page.frameLocator("iframe").getByRole("button", { name: /^Switch to .* theme$/ })
+  const name = await theme.getAttribute("aria-label") ?? ""
+  const icon = await theme.innerHTML()
+  await theme.click()
+  await expect(theme).not.toHaveAccessibleName(name)
+  expect(await theme.innerHTML()).toBe(icon)
+})
+
 test("Designer refreshes scenario data and toggles the sidebar without losing the current view", { tag: "@requirement:designer-browser-refresh-layout" }, async ({ page }) => {
   await page.setViewportSize({ width: 1120, height: 820 })
   await page.goto(`${designerScenarios()}&refresh`)
@@ -2088,7 +2098,8 @@ test("a Finding opened from a scrolled list starts at the top and keeps its reco
   await frame.evaluate(() => window.scrollTo(0, 200))
   const navigation = app.getByRole("navigation", { name: "Finding navigation" })
   expect(await navigation.evaluate(element => element.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0)
-  await expect(app.getByRole("complementary", { name: "Finding record" })).toHaveCSS("top", "64px")
+  // 1rem below the page header, which is 49 px tall with its border.
+  await expect(app.getByRole("complementary", { name: "Finding record" })).toHaveCSS("top", "65px")
 })
 
 test("a paused uncertain Index upload stays recoverable when keeping drafts", async ({ page }) => {

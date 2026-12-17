@@ -14,7 +14,7 @@ export class ModuleErrorBoundary extends Component<{ name: string; control?: Rea
       <div className="flex items-center gap-4 p-6">
         <p role="alert">{this.props.name} could not display this view.</p>
         {this.props.control}
-        <button type="button" className="underline" onClick={() => this.setState({ failed: false })}>Reload view</button>
+        <button type="button" className="underline hover:decoration-2" onClick={() => this.setState({ failed: false })}>Reload view</button>
       </div>
     </Page>
   }
