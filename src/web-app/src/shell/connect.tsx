@@ -5,10 +5,10 @@ import { useApp } from "@modelcontextprotocol/ext-apps/react"
 import { ModelContextProvider } from "@epic/web-ui/components/model-context"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { Button } from "@epic/web-ui/components/button"
-import { viewIds } from "@epic/web-ui/router"
+import { useHash, viewIds } from "@epic/web-ui/router"
 import { createScope, type Scope } from "@epic/web-ui/scope"
 import { EpicShell } from "./epic-shell"
-import { readEpicLaunch, toolError, type EpicLaunch } from "./launch"
+import { pageChangedNotification, readEpicLaunch, toolError, type EpicLaunch } from "./launch"
 import { createShellScopes, type ShellScopes } from "./scopes"
 
 export function ConnectEpic() {
@@ -18,6 +18,9 @@ export function ConnectEpic() {
   const [host, setHost] = useState<McpUiHostContext>()
   const [displayError, setDisplayError] = useState("")
   const requestedFullscreen = useRef(false)
+  const page = useHash()
+  // The page in the frame's address when it loaded, such as the page a browser host kept across a reload.
+  const [addressPage] = useState(page)
   const { app, isConnected, error } = useApp({
     appInfo: { name: "epic", title: "Epic", version: "1.0.0" },
     capabilities: { availableDisplayModes: ["inline", "fullscreen"] },
@@ -56,6 +59,10 @@ export function ConnectEpic() {
   }, [host?.styles?.variables])
 
   useEffect(() => {
+    if (app && isConnected) app.notification({ method: pageChangedNotification, params: { page } }).catch(() => {})
+  }, [app, isConnected, page])
+
+  useEffect(() => {
     if (!app || requestedFullscreen.current) return
     if (host?.displayMode === "fullscreen") { requestedFullscreen.current = true; return }
     if (host?.displayMode !== "inline" || !host.availableDisplayModes?.includes("fullscreen")) return
@@ -81,6 +88,7 @@ export function ConnectEpic() {
 
   return <ThemeProvider hostTheme={host?.theme}><ModelContextProvider app={app}>
     <EpicShell key={launch.revision} launch={launch.entry} scopes={launch.scopes} bridge={app}
+      addressPage={launch.revision === 1 ? addressPage : undefined}
       displayControl={<>{display}{displayError && <p role="status">{displayError}</p>}</>} />
   </ModelContextProvider></ThemeProvider>
 }

@@ -19,18 +19,22 @@ import { AppSelector, WorkspaceControls, WorkspaceDialogs } from "./workspace-co
 import { settingsHref } from "../features/workspace/routes"
 import { useWorkspaceLaunch } from "./workspace-launch"
 
-export function EpicShell({ launch, scopes, bridge, displayControl }: {
+export function EpicShell({ launch, scopes, bridge, addressPage, displayControl }: {
   launch: EpicLaunch
   /** The scopes of this launch. The handler of the launch result made them, and the handlers below end and replace them. */
   scopes: ShellScopes
   bridge: EpicBridge
+  /** The page in the frame's address on the first launch. It opens in its own module when that is enabled; a later launch opens the module it names. */
+  addressPage?: string
   displayControl?: ReactNode
 }) {
   const views = useMemo(() => enabledViews(launch.enabledModules, { reviews: launch.reviewsAvailable }), [launch.enabledModules, launch.reviewsAvailable])
   if (!launch.module || !views.length) return <p className="p-6" role="status">
     No Epic app modules are enabled. Set <code>MCP_MODULES</code> to enable <code>workspace</code>, <code>index</code>, <code>designer</code>, or a comma-separated combination, then restart Epic.
   </p>
-  return <OpenedEpic launch={launch} scopes={scopes} bridge={bridge} initialView={launch.module} views={views} displayControl={displayControl} />
+  const addressView = addressPage ? routeView(addressPage) : undefined
+  const initialView = addressView && views.some(view => view.id === addressView) ? addressView : launch.module
+  return <OpenedEpic launch={launch} scopes={scopes} bridge={bridge} initialView={initialView} views={views} displayControl={displayControl} />
 }
 
 function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl }: {
