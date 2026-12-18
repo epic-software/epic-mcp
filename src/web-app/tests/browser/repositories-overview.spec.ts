@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test"
+import { expect, type FrameLocator } from "@playwright/test"
 import { test } from "./fixtures/test"
 
 const overview = "/epic-app.html?view=workspace&reviews&twoWorkspaces&overview"
@@ -44,11 +44,73 @@ test("Repositories opens Overview and Details keeps the chosen worktree", { tag:
   await expect(menu).toBeHidden()
   await details.click()
   await expect(page.locator("html")).toHaveAttribute("data-changes-checkout", /"worktreeId":"worktree-outside"/)
-  await expect(app.getByRole("button", { name: "Default branch", exact: true })).toBeVisible()
+  await expect(app.getByRole("button", { name: "Default branch", exact: true })).toHaveAttribute("aria-pressed", "true")
   await breadcrumb.getByRole("button", { name: "Expand sidebar" }).click()
   await menu.getByRole("link", { name: "Pull requests" }).click()
   await expect(menu.getByRole("link", { name: "Pull requests" })).toHaveAttribute("aria-current", "page")
 })
+
+test("A worktree row opens its page, which sums up the worktree and opens on what it holds", { tag: section }, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto(overview + "&page=%23%2Fworkspace%2Frepositories")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const worktrees = app.getByRole("list", { name: "Repository worktrees" })
+  const main = worktrees.getByRole("listitem").filter({ hasText: "Main checkout" })
+  const branch = main.getByRole("link", { name: "main", exact: true })
+  await expect(branch).toHaveAttribute("href", "#/workspace/repositories/repository/worktrees/worktree-main")
+  // The branch link covers the row: a click on the metadata lands on it, a click on an action does not.
+  await main.getByText("Example author").click({ force: true })
+  const summary = app.getByRole("region", { name: "Worktree", exact: true })
+  await expect(summary.getByRole("heading", { name: "main", exact: true })).toBeVisible()
+  await expect(summary.getByText("Main checkout", { exact: true })).toBeVisible()
+  await expect(summary.locator("code").first()).toHaveText("12345678")
+  await expect(summary.getByText("Show what each worktree holds", { exact: true })).toBeVisible()
+  const statistics = summary.getByLabel("Worktree statistics", { exact: true })
+  for (const detail of ["Default branch", "origin/main", "Commits", "Changed files", "Lines", "+5", "-2", "Uncommitted", "Last commit"]) {
+    await expect(statistics.getByText(detail, { exact: true })).toBeVisible()
+  }
+  await expect(statistics).toContainText("Example author")
+  await expect(app.getByRole("button", { name: "Working tree", exact: true })).toHaveAttribute("aria-pressed", "true")
+  await expect(app.getByRole("button", { name: /^Unstaged/ })).toContainText("2")
+  await expect(app.getByLabel("Changed files", { exact: true })).toContainText("README.md")
+  // The summary names the branch, so the comparison row leaves it out.
+  await expect(app.getByText("main", { exact: true })).toHaveCount(1)
+
+  // A clean worktree opens on Default branch, and a later choice of Working tree sticks after a refresh.
+  await backToOverview(app)
+  const outside = worktrees.getByRole("listitem").filter({ hasText: "feature/outside" })
+  await outside.getByRole("link", { name: "feature/outside", exact: true }).focus()
+  await page.keyboard.press("Enter")
+  await expect(app.getByRole("region", { name: "Worktree", exact: true }).getByText("Outside workspace", { exact: true })).toBeVisible()
+  await expect(app.getByRole("button", { name: "Default branch", exact: true })).toHaveAttribute("aria-pressed", "true")
+  await app.getByRole("button", { name: "Working tree", exact: true }).click()
+  await app.getByRole("button", { name: "Refresh", exact: true }).click()
+  await expect(app.getByRole("button", { name: "Working tree", exact: true })).toHaveAttribute("aria-pressed", "true")
+  await expect(app.getByText("No changes in this view.")).toBeVisible()
+
+  // An action in the row keeps its own destination.
+  await backToOverview(app)
+  await outside.getByRole("link", { name: "Reviews" }).click()
+  await expect(app.getByRole("region", { name: "Worktree", exact: true })).toHaveCount(0)
+})
+
+test("A comparison chosen before the first read of a worktree stays chosen", { tag: section }, async ({ page }) => {
+  await page.goto(overview + "&failWorktreeChanges&page=%23%2Fworkspace%2Frepositories")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Show 1 more" }).click()
+  await app.getByRole("link", { name: "feature/outside", exact: true }).click()
+  await expect(app.getByRole("alert")).toHaveText("Git is busy in this worktree. Try again.")
+  await app.getByRole("button", { name: "Previous commit", exact: true }).click()
+  await page.evaluate(() => document.dispatchEvent(new Event("release-worktree-changes")))
+  await app.getByRole("button", { name: "Working tree", exact: true }).click()
+  await expect(app.getByText("No changes in this view.")).toBeVisible()
+  await expect(app.getByRole("button", { name: "Working tree", exact: true })).toHaveAttribute("aria-pressed", "true")
+})
+
+async function backToOverview(app: FrameLocator) {
+  await app.getByRole("navigation", { name: "breadcrumb", exact: true }).getByRole("link", { name: "Repositories" }).click()
+  await app.getByRole("button", { name: "Show 1 more" }).click()
+}
 
 test("Overview stays available without Reviews, a folder or write permission", { tag: [section, linking] }, async ({ page }) => {
   await page.goto(overview + "&noReviews&noFolder&overviewReadOnly")

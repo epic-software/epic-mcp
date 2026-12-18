@@ -38,6 +38,9 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
   let polls = 0
   let failNext = true
   let failCatalog = params.has("failFirstCheckoutCatalog")
+  // Fails every Working tree read of a worktree until the test releases it: a strict-mode remount repeats the first read.
+  let failWorktreeChanges = params.has("failWorktreeChanges")
+  document.addEventListener("release-worktree-changes", () => { failWorktreeChanges = false }, { once: true })
   const mark = (key: string, value: unknown) => { document.documentElement.dataset[key] = JSON.stringify(value) }
   const reply = (structuredContent: Record<string, unknown>) => ({ content: [], structuredContent })
   const checkScope = (args: Parameters<Tool>[0]) => {
@@ -97,9 +100,20 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
     repository_changes_list: args => {
       checkScope(args)
       mark("changesCheckout", args)
+      if (failWorktreeChanges && args?.worktreeId && (args?.comparison ?? "workingTree") === "workingTree") {
+        return { isError: true, content: [{ type: "text", text: "Git is busy in this worktree. Try again." }] }
+      }
       const branch = [...worktrees.values()].flat().find(tree => tree.id === args?.worktreeId)?.branch ?? null
-      return reply({ branch, headCommit: "1234567890", baseRef: null, baseCommit: null, files: [],
+      // The main checkout holds its two uncommitted files; every other worktree is clean.
+      const files = args?.worktreeId === "worktree-main" && (args?.comparison ?? "workingTree") === "workingTree"
+        ? [{ path: "README.md", layer: "unstaged", status: "modified" }, { path: "notes.md", layer: "unstaged", status: "untracked" }] : []
+      return reply({ branch, headCommit: "1234567890", baseRef: null, baseCommit: null, files,
         comparison: args?.comparison ?? "workingTree", commit: args?.commit ?? null })
+    },
+    repository_commits_list: args => {
+      checkScope(args)
+      const head = { sha: "1234567890", shortSha: "1234567", subject: "Show what each worktree holds", author: "Example author", committedAt: "2026-12-07T10:00:00Z" }
+      return reply({ commits: args?.query === head.sha ? [head] : [] })
     },
     workspace_repository_candidates_list: args => {
       checkScope(args)
@@ -176,6 +190,8 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
         await new Promise<void>(resolve => document.addEventListener("release-pull-request-checkout", () => resolve(), { once: true }))
       }
       mark("pullRequestSettled", true)
+      const created = worktrees.get(String(args?.repositoryId))
+      if (created && !created.some(tree => tree.id === "worktree-pr-42")) created.push(worktree("worktree-pr-42", null, "managed"))
       return reply({ id: "worktree-pr-42" })
     },
   }

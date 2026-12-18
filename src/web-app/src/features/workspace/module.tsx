@@ -62,7 +62,8 @@ function WorkspacePage({ context, showSettings, overview, worktree }: {
     const checkout = repositories.find(repository => repository.id === worktree.repositoryId)
       ?? { id: worktree.repositoryId, name: "Repository" }
     return <Page title="Changes" crumbs={[{ title: "Repositories", href: repositoriesHref }, { title: checkout.name }, { title: "Changes" }]} section={context.section}>
-      <ChangesPage key={worktree.worktreeId} gateway={gateway} repositories={[]} checkout={checkout} />
+      <ChangesPage key={worktree.worktreeId} gateway={gateway} repositories={[]} checkout={checkout} worktree={{ id: worktree.worktreeId,
+        listWorktrees: signal => gateway.listWorktrees(worktree.repositoryId, true, signal) }} />
     </Page>
   }
   return <WorkspaceChanges key={workspace.id} repositories={repositories} gateway={gateway} />
