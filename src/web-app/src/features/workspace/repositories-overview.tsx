@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@epic/
 import { RepositoryLinking } from "./repository-linking"
 import { AdoptCheckout, ConfirmCheckoutDelete, CreateWorktree, RemoveMissingWorktree } from "./worktree-operations"
 import { settingsHref, worktreeHref } from "./routes"
+import { CommitTime, LineCounts, WorktreeStat } from "./worktree-summary"
 import type { RepositoryWorktree, WorkspaceRepositoryOverview } from "./workspace-contracts"
 import type { useWorkspaceRepositoryCatalog } from "./repository-catalog"
 import type { createWorkspaceTools } from "./workspace-tools"
@@ -202,7 +203,7 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
     {error && <p role="alert" className="text-sm">{error}</p>}
     {reads.error && <p role="alert" className="text-sm">{reads.error.message}</p>}
     {!reads.data && !reads.error && repository.state === "ready" && <p role="status" className="text-sm text-muted-foreground">Reading worktrees...</p>}
-    {visible.length > 0 && <Card className="@container gap-0 rounded-xl py-0 shadow-none">
+    {visible.length > 0 && <Card className="@container gap-0 overflow-hidden rounded-xl py-0 shadow-none">
       <ul aria-label={repository.name + " worktrees"} className="divide-y">
         {visible.map(worktree => <WorktreeItem key={worktree.id} worktree={worktree} repositoryId={repository.id}
           checkoutActions={checkoutActions} deleteAction={deleteAction(worktree)} missingReason={missingReason(worktree)} />)}
@@ -218,10 +219,8 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
 function WorktreeItem({ worktree, repositoryId, checkoutActions, deleteAction, missingReason }: {
   worktree: RepositoryWorktree; repositoryId: string; checkoutActions: readonly CheckoutAction[]; deleteAction?: ReactNode; missingReason?: string | null
 }) {
-  const lastCommit = worktree.lastCommit ? new Date(worktree.lastCommit) : null
-  const commitTime = lastCommit && !Number.isNaN(lastCommit.getTime())
-    ? <time dateTime={lastCommit.toISOString()}>{lastCommit.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
-    : worktree.lastCommit
+  const commitTime = worktree.lastCommit ? <CommitTime value={worktree.lastCommit} /> : null
+  const name = worktree.branch ?? "Detached HEAD"
   const hasMetrics = worktree.changedFiles != null || worktree.addedLines != null || worktree.deletedLines != null
     || worktree.commitsAhead != null || (worktree.uncommitted ?? 0) > 0
   const navigation = checkoutActions.flatMap(action => {
@@ -229,11 +228,13 @@ function WorktreeItem({ worktree, repositoryId, checkoutActions, deleteAction, m
     return destination ? [{ action, destination }] : []
   })
   const BranchIcon = worktree.branch === null ? GitCommitHorizontal : GitBranch
-  return <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-4 py-3 @lg:grid-cols-[auto_minmax(0,1fr)_auto]">
+  // The branch link covers the row, so a click anywhere opens the worktree; the actions sit above it and keep their own.
+  return <li className="relative grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-4 py-3 transition-colors has-[.worktree-link:hover]:bg-muted/50 @lg:grid-cols-[auto_minmax(0,1fr)_auto]">
     <BranchIcon className="mt-0.5 size-4 text-primary" aria-hidden />
     <div className="min-w-0 space-y-1">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-        <h3 className="min-w-0 wrap-anywhere text-base leading-snug font-semibold">{worktree.branch ?? "Detached HEAD"}</h3>
+        <h3 className="min-w-0 wrap-anywhere text-base leading-snug font-semibold">{worktree.missing ? name
+          : <a href={worktreeHref(repositoryId, worktree.id)} className="worktree-link outline-none after:absolute after:inset-0 hover:underline hover:underline-offset-4 focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50 focus-visible:after:ring-inset">{name}</a>}</h3>
         {worktree.placement === "main" && <Badge variant="outline">Main checkout</Badge>}
         {worktree.placement === "outside" && <Badge variant="outline">Outside workspace</Badge>}
         {worktree.missing && <Badge variant="destructive">Missing</Badge>}
@@ -246,8 +247,7 @@ function WorktreeItem({ worktree, repositoryId, checkoutActions, deleteAction, m
       {!worktree.missing && hasMetrics && <dl aria-label="Worktree metrics" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <WorktreeStat label="Changed files">{worktree.changedFiles ?? "Unavailable"}</WorktreeStat>
         <WorktreeStat label="Lines">{worktree.addedLines == null || worktree.deletedLines == null ? "Unavailable"
-          : <><span className="text-emerald-700 dark:text-emerald-300" aria-label={worktree.addedLines + " added"}>+{worktree.addedLines}</span>{" "}
-            <span className="text-rose-700 dark:text-rose-300" aria-label={worktree.deletedLines + " deleted"}>-{worktree.deletedLines}</span></>}
+          : <LineCounts added={worktree.addedLines} deleted={worktree.deletedLines} />}
         </WorktreeStat>
         <WorktreeStat label="Commits">{worktree.commitsAhead ?? "Unavailable"}</WorktreeStat>
         {(worktree.uncommitted ?? 0) > 0 && <WorktreeStat label="Uncommitted">{worktree.uncommitted}</WorktreeStat>}
@@ -257,7 +257,7 @@ function WorktreeItem({ worktree, repositoryId, checkoutActions, deleteAction, m
         <p className="wrap-anywhere text-sm text-muted-foreground">{worktree.statsError ?? "Worktree statistics are unavailable."}</p>}
     </div>
     {(!worktree.missing || navigation.length > 0 || deleteAction) &&
-      <div aria-label="Worktree actions" role="group" className="col-start-2 grid grid-cols-[2rem_minmax(2rem,max-content)_2rem] items-center gap-1 justify-self-start @lg:col-start-3 @lg:row-start-1 @lg:self-center">
+      <div aria-label="Worktree actions" role="group" className="relative z-10 col-start-2 grid grid-cols-[2rem_minmax(2rem,max-content)_2rem] items-center gap-1 justify-self-start @lg:col-start-3 @lg:row-start-1 @lg:self-center">
         {!worktree.missing && <Tooltip><TooltipTrigger asChild><Button asChild size="icon-sm" variant="ghost" className="col-start-1 row-start-1">
           <a href={worktreeHref(repositoryId, worktree.id)} aria-label="Details"><Info aria-hidden /></a>
         </Button></TooltipTrigger><TooltipContent>Details</TooltipContent></Tooltip>}
@@ -271,11 +271,4 @@ function WorktreeItem({ worktree, repositoryId, checkoutActions, deleteAction, m
         <div className="col-start-3 row-start-1">{deleteAction}</div>
       </div>}
   </li>
-}
-
-function WorktreeStat({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-    <dt>{label}</dt>
-    <dd className="min-w-0 wrap-anywhere font-medium tabular-nums text-card-foreground">{children}</dd>
-  </div>
 }

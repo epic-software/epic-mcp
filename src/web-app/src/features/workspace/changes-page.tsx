@@ -1,11 +1,12 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { useToolRead } from "@epic/web-ui/tool-read"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useState } from "react"
 import { GitBranch, RefreshCw } from "lucide-react"
 
 import { CommitCombobox } from "./commit-combobox"
 import { ChangedFilesTree } from "./changed-files-tree"
 import { patchRows, type ChangesNavigation } from "./repository-changes"
+import { WorktreeSummary, type WorktreeSource } from "./worktree-summary"
 import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
@@ -32,11 +33,17 @@ const layerLabels: Record<ChangeLayer, string> = {
   staged: "Staged", unstaged: "Unstaged", conflict: "Conflicts", committed: "Committed",
 }
 
-export function ChangesPage({ gateway, repositories, checkout, onNavigationChange }: { gateway: WorkspaceChangesGateway; repositories: WorkspaceRepositoryIdentity[]; checkout?: WorkspaceRepositoryIdentity; onNavigationChange?: (navigation: ChangesNavigation | undefined) => void }) {
+export function ChangesPage({ gateway, repositories, checkout, worktree, onNavigationChange }: {
+  gateway: WorkspaceChangesGateway; repositories: WorkspaceRepositoryIdentity[]; checkout?: WorkspaceRepositoryIdentity; worktree?: WorktreeSource
+  onNavigationChange?: (navigation: ChangesNavigation | undefined) => void
+}) {
   const [requestedRepositoryId, setRepositoryId] = useState<string>()
   const repository = checkout ?? repositories.find(item => item.id === requestedRepositoryId) ?? repositories[0]
   const repositoryId = repository?.id ?? ""
   const [comparison, setComparison] = useState<RepositoryComparison>("workingTree")
+  // A worktree page opens on Default branch when its working tree is clean. The first read decides; after that the person does.
+  const [opening, setOpening] = useState(Boolean(worktree))
+  const [head, setHead] = useState<RepositoryChangeList>()
   const [refresh, setRefresh] = useState(0)
   const [filter, setFilter] = useState<Filter>("all")
   const [commitSelection, setCommitSelection] = useState<{ repositoryId: string; commit: RepositoryCommit }>()
@@ -46,16 +53,22 @@ export function ChangesPage({ gateway, repositories, checkout, onNavigationChang
     items: repository ? [{ kind: "repository", title: repositoryName, ids: { repositoryId } }] : [],
   })
   const resetComparison = useCallback(() => { setComparison("workingTree"); setRefresh(value => value + 1) }, [])
-  const headChanged = useCallback((headCommit: string | null | undefined, headError = false) => {
-    onNavigationChange?.({ repositoryId, repositoryName, headCommit, headError, onSelect: resetComparison })
+  const choose = (next: RepositoryComparison) => { setOpening(false); setComparison(next) }
+  const workingTreeRead = useCallback((clean: boolean) => {
+    setOpening(false)
+    if (clean) setComparison("againstMain")
+  }, [])
+  const headChanged = useCallback((changes: RepositoryChangeList | undefined, headError = false) => {
+    if (changes) setHead(changes)
+    onNavigationChange?.({ repositoryId, repositoryName, headCommit: changes?.headCommit, headError, onSelect: resetComparison })
   }, [onNavigationChange, repositoryId, repositoryName, resetComparison])
   useEffect(() => () => onNavigationChange?.(undefined), [onNavigationChange])
   const needsHead = Boolean(repositoryId && comparison === "againstCommit" && !selectedCommit)
-  const head = useToolRead(needsHead ? ["repository_head", repositoryId, refresh] : null,
+  const headRead = useToolRead(needsHead ? ["repository_head", repositoryId, refresh] : null,
     signal => gateway.listRepositoryChanges(repositoryId, "workingTree", signal))
   useEffect(() => {
-    if (needsHead) headChanged(head.data?.headCommit, Boolean(head.error))
-  }, [needsHead, head.data, head.error, headChanged])
+    if (needsHead) headChanged(headRead.data, Boolean(headRead.error))
+  }, [needsHead, headRead.data, headRead.error, headChanged])
 
   return (
     <section className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-6 sm:px-8">
@@ -74,10 +87,11 @@ export function ChangesPage({ gateway, repositories, checkout, onNavigationChang
           <Button variant="outline" onClick={() => setRefresh(value => value + 1)}><RefreshCw /> Refresh</Button>
         </div>}
       </div>
+      {worktree && repositoryId && <WorktreeSummary gateway={gateway} repositoryId={repositoryId} worktree={worktree} head={head} revision={refresh} />}
       {!repositoryId ? <p role="status" className="rounded-lg border bg-card p-6 text-sm">This workspace has no registered repositories.</p> : <>
         <div role="group" aria-label="Comparison" className="flex flex-wrap gap-1 rounded-lg border bg-muted/50 p-1 w-fit">
           {comparisons.map(option => <Button key={option.id} size="sm" aria-pressed={comparison === option.id}
-            variant={comparison === option.id ? "secondary" : "ghost"} onClick={() => setComparison(option.id)}>{option.label}</Button>)}
+            variant={comparison === option.id ? "secondary" : "ghost"} onClick={() => choose(option.id)}>{option.label}</Button>)}
         </div>
         {comparison === "againstCommit" && <div className="space-y-2">
           <CommitCombobox key={repositoryId} gateway={gateway} repositoryId={repositoryId} value={selectedCommit}
@@ -87,20 +101,25 @@ export function ChangesPage({ gateway, repositories, checkout, onNavigationChang
         {comparison === "againstCommit" && !selectedCommit ? <p role="status" className="rounded-lg border bg-card p-6 text-sm">Choose a commit to compare with HEAD.</p>
           : <Comparison key={JSON.stringify([repositoryId, comparison, selectedCommit?.sha, refresh])} gateway={gateway} repositoryId={repositoryId}
             comparison={comparison} commit={comparison === "againstCommit" ? selectedCommit?.sha : undefined}
-            filter={filter} onFilterChange={setFilter} onHeadChange={headChanged} />}
+            filter={filter} onFilterChange={setFilter} onHeadChange={headChanged} showHead={!worktree}
+            onWorkingTreeRead={opening && comparison === "workingTree" ? workingTreeRead : undefined} />}
       </>}
     </section>
   )
 }
 
-function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilterChange, onHeadChange }: {
+function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilterChange, onHeadChange, showHead, onWorkingTreeRead }: {
   gateway: WorkspaceChangesGateway
   repositoryId: string
   comparison: RepositoryComparison
   commit?: string
-  onHeadChange: (headCommit: string | null | undefined, headError?: boolean) => void
+  onHeadChange: (changes: RepositoryChangeList | undefined, headError?: boolean) => void
   filter: Filter
   onFilterChange: (filter: Filter) => void
+  /** A worktree page names the branch and head commit in its summary instead. */
+  showHead: boolean
+  /** Receives whether the working tree is clean, before the page paints an empty view. */
+  onWorkingTreeRead?: (clean: boolean) => void
 }) {
   const [selected, setSelected] = useState<ChangedFile>()
   const { data: changes, error } = useToolRead(["repository_changes_list", repositoryId, comparison, commit],
@@ -109,8 +128,11 @@ function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilte
     signal => gateway.listRepositoryChanges(repositoryId, "workingTree", signal))
   useEffect(() => {
     const failed = Boolean(fallback.error || (error && comparison === "workingTree"))
-    onHeadChange((changes ?? fallback.data)?.headCommit, failed)
+    onHeadChange(changes ?? fallback.data, failed)
   }, [changes, comparison, error, fallback.data, fallback.error, onHeadChange])
+  useLayoutEffect(() => {
+    if (changes && onWorkingTreeRead) onWorkingTreeRead(changes.files.length === 0)
+  }, [changes, onWorkingTreeRead])
 
   if (error) return <p role="alert" className="rounded-lg border bg-card p-4 text-sm">{error.message}</p>
   if (!changes) return <p role="status" className="text-sm text-muted-foreground">Reading changes...</p>
@@ -124,12 +146,12 @@ function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilte
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span className="inline-flex items-center gap-2 font-medium"><GitBranch aria-hidden="true" className="size-4" />
+        {showHead && <><span className="inline-flex items-center gap-2 font-medium"><GitBranch aria-hidden="true" className="size-4" />
           {changes.branch ?? "Detached HEAD"}
         </span>
         <span className="font-mono text-xs text-muted-foreground" title={changes.headCommit ?? undefined}>
           {changes.headCommit?.slice(0, 8) ?? "No commits yet"}
-        </span>
+        </span></>}
         {changes.baseRef && <Badge variant="outline" title={changes.baseCommit ?? undefined}>{comparison === "againstMain" ? "Merge base with" : "Compared with"} {comparison === "againstCommit" ? changes.baseCommit?.slice(0, 8) : changes.baseRef + " · " + changes.baseCommit?.slice(0, 8)}</Badge>}
         {comparison === "workingTree" && <div role="group" aria-label="Change filter" className="flex flex-wrap gap-1">
           {filters.map(option => <Button key={option.id} size="sm" aria-pressed={filter === option.id}
