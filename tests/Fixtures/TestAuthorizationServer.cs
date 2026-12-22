@@ -157,10 +157,10 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
             return other();
         }
 
-        if (address == "https://epic.test/api/identity")
+        if (address == "https://epic.test/api/v1/me")
         {
             return request.Headers.Authorization?.Parameter == _validAccessToken
-                ? Json(200, """{"iss":"https://login.test/tenant-one","sub":"05cc5d26-1310-491b-88fc-3ac40b30b347"}""")
+                ? Json(200, """{"accountId":"05cc5d26-1310-491b-88fc-3ac40b30b347"}""")
                 : Challenge();
         }
 

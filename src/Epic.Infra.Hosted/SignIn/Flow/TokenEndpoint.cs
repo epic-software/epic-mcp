@@ -11,6 +11,17 @@ namespace Epic.Infra.Hosted.SignIn.Flow;
 /// <param name="http">Sends the requests.</param>
 internal sealed class TokenEndpoint(SignInHttp http)
 {
+    internal async Task<bool> RevokeAsync(Uri endpoint, string clientId, string refreshToken, CancellationToken cancellationToken)
+    {
+        SignInAnswer answer = await http.PostFormAsync(endpoint,
+        [
+            new("token", refreshToken),
+            new("token_type_hint", "refresh_token"),
+            new("client_id", clientId)
+        ], cancellationToken).ConfigureAwait(false);
+        return answer.Status == 200;
+    }
+
     /// <summary>
     /// Exchanges the code of a sign-in for tokens.
     /// </summary>

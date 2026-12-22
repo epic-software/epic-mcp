@@ -89,20 +89,29 @@ public sealed class HostSignIn
     }
 
     /// <summary>
-    /// Removes the kept sign-in for the host from this PC. The authorization server is not told.
+    /// Removes the local sign-in before attempting revocation of a renewable Epic grant.
     /// </summary>
     /// <remarks>
     /// A renewal that a running local Epic has in progress is waited for, so that it cannot write back the sign-in
     /// that this removes.
     /// </remarks>
     /// <param name="cancellationToken">Ends the wait for a renewal in progress. The removal itself is not stopped.</param>
-    /// <returns>A task that completes when the sign-in is removed.</returns>
+    /// <returns>False if local sign-out succeeded but Epic did not confirm revocation.</returns>
     /// <exception cref="HostSignInException">The sign-in could not be removed now. The kept sign-in, if any, stays.</exception>
-    public async Task SignOutAsync(CancellationToken cancellationToken)
+    public async Task<bool> SignOutAsync(CancellationToken cancellationToken)
     {
+        HostTokens? saved = null;
         try
         {
             using IDisposable hold = await _store.LockAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                saved = await _store.ReadAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (HostUnavailableException)
+            {
+                // A damaged record must still be removable.
+            }
             await _store.ClearAsync().ConfigureAwait(false);
         }
         catch (HostUnavailableException unavailable)
@@ -110,13 +119,31 @@ public sealed class HostSignIn
             throw new HostSignInException("Local Epic could not remove the sign-in from this PC: a file of it stayed in use by another "
                 + "program. The kept sign-in, if any, stays. Run the sign-out again.", unavailable);
         }
+
+        if (saved is not { RevocationEndpoint: { } endpoint, RefreshToken: { Length: > 0 } refresh })
+        {
+            return true;
+        }
+        if (!endpoint.IsAbsoluteUri || endpoint.Scheme != Uri.UriSchemeHttps ||
+            endpoint.GetLeftPart(UriPartial.Authority) != saved.TokenEndpoint.GetLeftPart(UriPartial.Authority))
+        {
+            return false;
+        }
+        try
+        {
+            return await _tokenEndpoint.RevokeAsync(endpoint, saved.ClientId, refresh, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is HostUnavailableException or HostSignInException or OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Signs in once and reads the Epic account from Platform without keeping credentials on this PC.</summary>
     public async Task<Guid> CheckIdentityAsync(Action<Uri> openSignInPage, TimeSpan wait, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(openSignInPage);
-        const string Path = "/api/identity";
+        const string Path = "/api/v1/me";
         if (string.IsNullOrEmpty(_settings.IdentityIssuer))
         {
             throw new HostSignInException("Specify the expected Epic Identity issuer with --issuer.");
@@ -131,7 +158,7 @@ public sealed class HostSignIn
                 using var document = System.Text.Json.JsonDocument.Parse(answer.Body);
                 var account = new SignInAnswer(answer.Status, null, document.RootElement);
                 if (document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
-                    account.Text("iss") == _settings.IdentityIssuer && Guid.TryParseExact(account.Text("sub"), "D", out Guid subject) &&
+                    Guid.TryParseExact(account.Text("accountId"), "D", out Guid subject) &&
                     subject != Guid.Empty)
                 {
                     return subject;
@@ -161,7 +188,10 @@ public sealed class HostSignIn
         // Every sign-in gets a name of its own. A request that the host refuses is sent again only as the sign-in that
         // sent it, and the name is how a running local Epic sees that this sign-in replaced the one it used.
         return new HostTokens(_settings.Address.ToString(), _settings.ClientId, grant.AccessToken, grant.RefreshToken,
-            grant.Lifetime is { } lifetime ? _clock.GetUtcNow() + lifetime : null, endpoints.TokenEndpoint, Guid.NewGuid().ToString("N"));
+            grant.Lifetime is { } lifetime ? _clock.GetUtcNow() + lifetime : null, endpoints.TokenEndpoint, Guid.NewGuid().ToString("N"))
+        {
+            RevocationEndpoint = endpoints.RevocationEndpoint
+        };
     }
 
     private Uri Request(SignInEndpoints endpoints, ProofKey proofKey, string state, Uri redirect)

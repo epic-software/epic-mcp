@@ -26,6 +26,6 @@ With an Epic Identity host, run the following command using its exact issuer, in
 Epic.Mcp.Host check-identity --host https://localhost:7294 --client-id epic-mcp --issuer https://localhost:7243/
 ```
 
-The command discovers the Platform resource, signs in with PKCE and an ephemeral loopback callback, and prints the account GUID returned by the protected `/api/identity` endpoint. It never saves this grant or reads a saved sign-in. Append `--no-browser` to open the printed address manually.
+The command discovers the Platform resource, signs in with PKCE and an ephemeral loopback callback, and prints the account GUID returned by the protected `/api/v1/me` endpoint. It never saves this grant or reads a saved sign-in. Append `--no-browser` to open the printed address manually. The response carries an application `accountId`. Discovery and the authorization exchange establish the configured issuer. For saved Epic profiles, sign-out clears the PC first and requests refresh-token revocation at the same-origin endpoint advertised by that issuer. A warning indicates unconfirmed remote sign-out.
 
 The optional `--issuer` argument on the regular `sign-in` command opts in to the same resource binding for a saved sign-in on supported systems. Without this option, existing providers keep their scope-based requests.

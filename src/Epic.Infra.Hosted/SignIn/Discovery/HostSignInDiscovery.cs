@@ -125,7 +125,19 @@ internal sealed class HostSignInDiscovery(HostSettings settings, SignInHttp http
         IReadOnlyList<string> requested = requestRenewal
             ? WithRenewal(scopes, metadata.Texts("scopes_supported"))
             : scopes.Where(scope => scope != RenewalScope).ToArray();
-        return new(issuer, authorize, token, requested, metadata.Flag("authorization_response_iss_parameter_supported"));
+        Uri? revoke = null;
+        if (settings.IdentityIssuer is not null && metadata.Text("revocation_endpoint") is not null)
+        {
+            revoke = Endpoint(metadata, "revocation_endpoint", address);
+            if (revoke.GetLeftPart(UriPartial.Authority) != address.GetLeftPart(UriPartial.Authority))
+            {
+                throw new HostSignInException("The revocation endpoint must belong to the configured issuer.");
+            }
+        }
+        return new(issuer, authorize, token, requested, metadata.Flag("authorization_response_iss_parameter_supported"))
+        {
+            RevocationEndpoint = revoke
+        };
     }
 
     // The host says what its tokens are for. Whether a sign-in can be renewed without the person is between local Epic

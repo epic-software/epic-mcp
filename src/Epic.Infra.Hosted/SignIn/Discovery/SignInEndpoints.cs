@@ -12,5 +12,6 @@ internal sealed record SignInEndpoints(string Issuer, Uri AuthorizationEndpoint,
     bool NamesIssuerInAnswer)
 {
     // Only the Epic issuer profile requires RFC 8707. Other providers may reject the parameter.
+    internal Uri? RevocationEndpoint { get; init; }
     internal string? Resource { get; init; }
 }

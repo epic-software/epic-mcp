@@ -78,7 +78,11 @@ internal static class HostedCommand
                 HostSignIn signIn = provider.GetRequiredService<HostSignIn>();
                 if (arguments[0] == SignOut)
                 {
-                    await signIn.SignOutAsync(cancellationToken).ConfigureAwait(false);
+                    if (!await signIn.SignOutAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        await errors.WriteLineAsync("Epic could not confirm remote revocation. Check your active sessions.".AsMemory(),
+                            CancellationToken.None).ConfigureAwait(false);
+                    }
                     await output.WriteLineAsync($"Signed out of {settings.Address}. The sign-in is removed from this PC.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
                     return 0;
                 }
@@ -103,7 +107,7 @@ internal static class HostedCommand
                     return 0;
                 }
 
-                string path = settings.IdentityIssuer is null ? LocalIndexModule.HostSignInPath : "/api/identity";
+                string path = settings.IdentityIssuer is null ? LocalIndexModule.HostSignInPath : "/api/v1/me";
                 await signIn.SignInAsync(path, ShowPage, HostSignIn.DefaultWait, cancellationToken).ConfigureAwait(false);
                 await output.WriteLineAsync("Signed in. Local Epic uses this sign-in from now on. It is kept for your account on this PC only.".AsMemory(), CancellationToken.None)
                     .ConfigureAwait(false);

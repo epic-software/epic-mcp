@@ -320,6 +320,33 @@ public sealed class HostedCommandTests
         await Assert.That(server.Requests.Count).IsEqualTo(2);
     }
 
+    [Test]
+    [EpicRequirement("REQ-C09")]
+    [Arguments(200)]
+    [Arguments(503)]
+    public async Task RunAsync_EpicSignOut_ClearsBeforeRemoteRevocation(int status, CancellationToken cancellationToken)
+    {
+        using var server = new TestAuthorizationServer();
+        var address = new Uri(TestAuthorizationServer.TokenAddress, "revoke");
+        using var store = new MemoryHostTokenStore
+        {
+            Tokens = TestAuthorizationServer.Issued(null) with { RevocationEndpoint = address }
+        };
+        bool removed = false;
+        server.Instead[address.AbsoluteUri] = () =>
+        {
+            removed = store.Tokens is null;
+            return new HttpResponseMessage((System.Net.HttpStatusCode)status);
+        };
+        using var errors = new StringWriter();
+
+        int result = await HostedCommand.RunAsync(["sign-out", .. s_signIn[1..]], s_program, _ => null, TextWriter.Null,
+            errors, _ => { }, Replace(server, store), cancellationToken);
+
+        await Assert.That((result, removed, errors.ToString().Length == 0)).IsEqualTo((0, true, status == 200));
+        await Assert.That(server.Requests.Single().Form["token_type_hint"]).IsEqualTo("refresh_token");
+    }
+
     private static string? ConnectedSettings(string name) => name switch
     {
         "EPIC_HOSTED_URL" => "https://epic.test",
