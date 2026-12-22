@@ -30,15 +30,17 @@ public sealed class HostSignIn
     /// </summary>
     public static readonly TimeSpan DefaultWait = TimeSpan.FromMinutes(5);
 
+    private readonly HostConnection _connection;
     private readonly HostSettings _settings;
     private readonly HostSignInDiscovery _discovery;
     private readonly TokenEndpoint _tokenEndpoint;
     private readonly IHostTokenStore _store;
     private readonly TimeProvider _clock;
 
-    internal HostSignIn(HostSettings settings, HostSignInDiscovery discovery, TokenEndpoint tokenEndpoint, IHostTokenStore store,
+    internal HostSignIn(HostConnection connection, HostSettings settings, HostSignInDiscovery discovery, TokenEndpoint tokenEndpoint, IHostTokenStore store,
         TimeProvider clock)
     {
+        _connection = connection;
         _settings = settings;
         _discovery = discovery;
         _tokenEndpoint = tokenEndpoint;
@@ -70,19 +72,7 @@ public sealed class HostSignIn
                 + "Connected mode works on Windows for now.");
         }
 
-        SignInEndpoints endpoints = await _discovery.FindAsync(protectedPath, cancellationToken).ConfigureAwait(false);
-        var proofKey = ProofKey.Create();
-        string state = ProofKey.Random();
-        using var redirect = new LoopbackRedirect();
-        openSignInPage(Request(endpoints, proofKey, state, redirect.Address));
-
-        string code = Code(await AnswerAsync(redirect, wait, cancellationToken).ConfigureAwait(false), state, endpoints);
-        TokenGrant grant = await _tokenEndpoint.RedeemAsync(endpoints.TokenEndpoint, _settings.ClientId, code, proofKey, redirect.Address,
-            cancellationToken).ConfigureAwait(false);
-        // Every sign-in gets a name of its own. A request that the host refuses is sent again only as the sign-in that
-        // sent it, and the name is how a running local Epic sees that this sign-in replaced the one it used.
-        var tokens = new HostTokens(_settings.Address.ToString(), _settings.ClientId, grant.AccessToken, grant.RefreshToken,
-            grant.Lifetime is { } lifetime ? _clock.GetUtcNow() + lifetime : null, endpoints.TokenEndpoint, Guid.NewGuid().ToString("N"));
+        HostTokens tokens = await AuthorizeAsync(protectedPath, openSignInPage, wait, requestRenewal: true, cancellationToken).ConfigureAwait(false);
 
         // The lock is taken only now, so a running local Epic never waits for the person in the browser.
         try
@@ -122,10 +112,58 @@ public sealed class HostSignIn
         }
     }
 
-    // RFC 6749, section 4.1.1, with the proof key of RFC 7636. No resource parameter (RFC 8707) is sent: metadata
-    // cannot say whether an authorization server accepts it, and some refuse a request that carries it. The scopes
-    // that the host names decide what the token is for. The scope for a refresh token is added to them when the
-    // authorization server offers it.
+    /// <summary>Signs in once and reads the Epic account from Platform without keeping credentials on this PC.</summary>
+    public async Task<Guid> CheckIdentityAsync(Action<Uri> openSignInPage, TimeSpan wait, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(openSignInPage);
+        const string Path = "/api/identity";
+        if (string.IsNullOrEmpty(_settings.IdentityIssuer))
+        {
+            throw new HostSignInException("Specify the expected Epic Identity issuer with --issuer.");
+        }
+
+        HostTokens tokens = await AuthorizeAsync(Path, openSignInPage, wait, requestRenewal: false, cancellationToken).ConfigureAwait(false);
+        HostAnswer answer = await _connection.ReadOnceAsync(Path, tokens.AccessToken, cancellationToken).ConfigureAwait(false);
+        if (answer.Status == 200)
+        {
+            try
+            {
+                using var document = System.Text.Json.JsonDocument.Parse(answer.Body);
+                var account = new SignInAnswer(answer.Status, null, document.RootElement);
+                if (document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                    account.Text("iss") == _settings.IdentityIssuer && Guid.TryParseExact(account.Text("sub"), "D", out Guid subject) &&
+                    subject != Guid.Empty)
+                {
+                    return subject;
+                }
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // Report the same failure for an incomplete or unreadable account. Never repeat the response.
+            }
+        }
+
+        throw new HostSignInException("Platform did not return a verified Epic account.");
+    }
+
+    private async Task<HostTokens> AuthorizeAsync(string protectedPath, Action<Uri> openSignInPage, TimeSpan wait,
+        bool requestRenewal, CancellationToken cancellationToken)
+    {
+        SignInEndpoints endpoints = await _discovery.FindAsync(protectedPath, requestRenewal, cancellationToken).ConfigureAwait(false);
+        var proofKey = ProofKey.Create();
+        string state = ProofKey.Random();
+        using var redirect = new LoopbackRedirect();
+        openSignInPage(Request(endpoints, proofKey, state, redirect.Address));
+
+        string code = Code(await AnswerAsync(redirect, wait, cancellationToken).ConfigureAwait(false), state, endpoints);
+        TokenGrant grant = await _tokenEndpoint.RedeemAsync(endpoints.TokenEndpoint, _settings.ClientId, code, proofKey, redirect.Address,
+            endpoints.Resource, cancellationToken).ConfigureAwait(false);
+        // Every sign-in gets a name of its own. A request that the host refuses is sent again only as the sign-in that
+        // sent it, and the name is how a running local Epic sees that this sign-in replaced the one it used.
+        return new HostTokens(_settings.Address.ToString(), _settings.ClientId, grant.AccessToken, grant.RefreshToken,
+            grant.Lifetime is { } lifetime ? _clock.GetUtcNow() + lifetime : null, endpoints.TokenEndpoint, Guid.NewGuid().ToString("N"));
+    }
+
     private Uri Request(SignInEndpoints endpoints, ProofKey proofKey, string state, Uri redirect)
     {
         List<KeyValuePair<string, string>> parameters =
@@ -137,6 +175,11 @@ public sealed class HostSignIn
             new("code_challenge", proofKey.Challenge),
             new("code_challenge_method", "S256")
         ];
+        if (endpoints.Resource is not null)
+        {
+            parameters.Add(new("resource", endpoints.Resource));
+        }
+
         if (endpoints.Scopes.Count != 0)
         {
             parameters.Add(new("scope", string.Join(' ', endpoints.Scopes)));

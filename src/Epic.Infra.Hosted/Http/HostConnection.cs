@@ -186,6 +186,10 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
         }
     }
 
+    // A single interactive account check uses only the grant just issued, never the saved profile or a renewal.
+    internal Task<HostAnswer> ReadOnceAsync(string path, string accessToken, CancellationToken cancellationToken) =>
+        SendOnceAsync(new(HttpMethod.Get, settings.Address.Resolve(path), JsonMediaType, null, 4096), accessToken, cancellationToken);
+
     private async Task<HostAnswer> SendOnceAsync(Exchange exchange, string token, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(exchange.Method, exchange.Target);

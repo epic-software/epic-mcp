@@ -32,15 +32,22 @@ internal sealed class HostSignInDiscovery(HostSettings settings, SignInHttp http
     /// Reads the sign-in metadata of the host and of its authorization server.
     /// </summary>
     /// <param name="protectedPath">A path of the host that needs a token.</param>
+    /// <param name="requestRenewal">Whether to request offline access for a saved sign-in.</param>
     /// <param name="cancellationToken">Cancels the requests.</param>
     /// <returns>Where and for what to sign in.</returns>
     /// <exception cref="HostSignInException">The host or its authorization server gave metadata that local Epic does not accept.</exception>
     /// <exception cref="HostUnavailableException">One of them could not be reached. The message names it.</exception>
-    internal async Task<SignInEndpoints> FindAsync(string protectedPath, CancellationToken cancellationToken)
+    internal async Task<SignInEndpoints> FindAsync(string protectedPath, bool requestRenewal, CancellationToken cancellationToken)
     {
         Uri metadata = await ChallengeAsync(protectedPath, cancellationToken).ConfigureAwait(false);
-        (string authorizationServer, IReadOnlyList<string> scopes) = await ResourceAsync(metadata, cancellationToken).ConfigureAwait(false);
-        return await AuthorizationServerAsync(authorizationServer, scopes, cancellationToken).ConfigureAwait(false);
+        (string issuer, string resource, IReadOnlyList<string> scopes) = await ResourceAsync(metadata, cancellationToken).ConfigureAwait(false);
+        if (settings.IdentityIssuer is { } expected && issuer != expected)
+        {
+            throw new HostSignInException("The host did not name the configured Epic Identity issuer.");
+        }
+
+        SignInEndpoints endpoints = await AuthorizationServerAsync(issuer, scopes, requestRenewal, cancellationToken).ConfigureAwait(false);
+        return settings.IdentityIssuer is null ? endpoints : endpoints with { Resource = resource };
     }
 
     private async Task<Uri> ChallengeAsync(string protectedPath, CancellationToken cancellationToken)
@@ -57,7 +64,7 @@ internal sealed class HostSignInDiscovery(HostSettings settings, SignInHttp http
             : throw new HostSignInException($"{settings.Address} names sign-in metadata at another address. Local Epic reads it from the host only.");
     }
 
-    private async Task<(string AuthorizationServer, IReadOnlyList<string> Scopes)> ResourceAsync(Uri metadata, CancellationToken cancellationToken)
+    private async Task<(string AuthorizationServer, string Resource, IReadOnlyList<string> Scopes)> ResourceAsync(Uri metadata, CancellationToken cancellationToken)
     {
         SignInAnswer answer = await http.GetAsync(metadata, cancellationToken).ConfigureAwait(false);
         if (answer.Status != 200 || answer.Json is null)
@@ -65,7 +72,8 @@ internal sealed class HostSignInDiscovery(HostSettings settings, SignInHttp http
             throw new HostSignInException($"{settings.Address} gave no sign-in metadata (status {answer.Status}).");
         }
 
-        if (!Uri.TryCreate(answer.Text("resource"), UriKind.Absolute, out Uri? resource) || !settings.Address.Owns(resource))
+        if (!Uri.TryCreate(answer.Text("resource"), UriKind.Absolute, out Uri? resource) || !settings.Address.Owns(resource)
+            || resource.UserInfo.Length != 0 || resource.Fragment.Length != 0)
         {
             throw new HostSignInException($"The sign-in metadata of {settings.Address} describes another address than the host.");
         }
@@ -77,11 +85,12 @@ internal sealed class HostSignInDiscovery(HostSettings settings, SignInHttp http
         }
 
         return answer.Texts("authorization_servers") is [string first, ..]
-            ? (first, scopes)
+            ? (first, resource.OriginalString, scopes)
             : throw new HostSignInException($"The sign-in metadata of {settings.Address} names no authorization server.");
     }
 
-    private async Task<SignInEndpoints> AuthorizationServerAsync(string issuer, IReadOnlyList<string> scopes, CancellationToken cancellationToken)
+    private async Task<SignInEndpoints> AuthorizationServerAsync(string issuer, IReadOnlyList<string> scopes, bool requestRenewal,
+        CancellationToken cancellationToken)
     {
         if (!Uri.TryCreate(issuer, UriKind.Absolute, out Uri? address) || address.Scheme != Uri.UriSchemeHttps
             || address.Query.Length != 0 || address.Fragment.Length != 0)
@@ -104,8 +113,19 @@ internal sealed class HostSignInDiscovery(HostSettings settings, SignInHttp http
                 + "that local Epic signs in with.");
         }
 
-        return new(issuer, Endpoint(metadata, "authorization_endpoint", address), Endpoint(metadata, "token_endpoint", address),
-            WithRenewal(scopes, metadata.Texts("scopes_supported")), metadata.Flag("authorization_response_iss_parameter_supported"));
+        Uri authorize = Endpoint(metadata, "authorization_endpoint", address);
+        Uri token = Endpoint(metadata, "token_endpoint", address);
+        if (settings.IdentityIssuer is not null &&
+            (authorize.GetLeftPart(UriPartial.Authority) != address.GetLeftPart(UriPartial.Authority) ||
+             token.GetLeftPart(UriPartial.Authority) != address.GetLeftPart(UriPartial.Authority)))
+        {
+            throw new HostSignInException("The Epic Identity endpoints must belong to the configured issuer.");
+        }
+
+        IReadOnlyList<string> requested = requestRenewal
+            ? WithRenewal(scopes, metadata.Texts("scopes_supported"))
+            : scopes.Where(scope => scope != RenewalScope).ToArray();
+        return new(issuer, authorize, token, requested, metadata.Flag("authorization_response_iss_parameter_supported"));
     }
 
     // The host says what its tokens are for. Whether a sign-in can be renewed without the person is between local Epic

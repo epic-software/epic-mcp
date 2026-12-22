@@ -9,4 +9,8 @@ namespace Epic.Infra.Hosted.SignIn.Discovery;
 /// <param name="Scopes">The scopes that the host asks local Epic to request.</param>
 /// <param name="NamesIssuerInAnswer">Whether the authorization server states its identifier in the answer to the sign-in page.</param>
 internal sealed record SignInEndpoints(string Issuer, Uri AuthorizationEndpoint, Uri TokenEndpoint, IReadOnlyList<string> Scopes,
-    bool NamesIssuerInAnswer);
+    bool NamesIssuerInAnswer)
+{
+    // Only the Epic issuer profile requires RFC 8707. Other providers may reject the parameter.
+    internal string? Resource { get; init; }
+}

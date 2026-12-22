@@ -157,6 +157,13 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
             return other();
         }
 
+        if (address == "https://epic.test/api/identity")
+        {
+            return request.Headers.Authorization?.Parameter == _validAccessToken
+                ? Json(200, """{"iss":"https://login.test/tenant-one","sub":"05cc5d26-1310-491b-88fc-3ac40b30b347"}""")
+                : Challenge();
+        }
+
         if (address == CatalogAddress)
         {
             return request.Headers.Authorization?.Parameter == _validAccessToken ? Json(200, """{"workspaces":[],"indexes":[]}""") : Challenge();

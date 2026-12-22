@@ -159,13 +159,13 @@ public sealed class HostedCommandTests
     [EpicRequirement("REQ-C11")]
     [Arguments("/home/person/Epic Sources/bin/",
         "dotnet '/home/person/Epic Sources/bin/Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
-    [Arguments(@"C:\src\$work\bin\", @"dotnet 'C:\src\$work\bin\Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
-    [Arguments(@"C:\src\100%PATH%\bin\", @"dotnet 'C:\src\100%PATH%\bin\Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
-    [Arguments("C:\\src\\it\u2019s\\bin\\", "dotnet 'C:\\src\\it\u2019\u2019s\\bin\\Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
+    [Arguments(@"C:/src/$work/bin/", @"dotnet 'C:/src/$work/bin/Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
+    [Arguments(@"C:/src/100%PATH%/bin/", @"dotnet 'C:/src/100%PATH%/bin/Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
+    [Arguments("C:/src/it’s/bin/", "dotnet 'C:/src/it’’s/bin/Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
     public async Task SignInLine_DevelopmentBuildWhosePathAShellReads_IsWrittenForPowerShell(string baseDirectory, string expected)
     {
         // Arrange
-        var program = RunningProgram.Of(@"C:\Program Files\dotnet\dotnet.exe", baseDirectory);
+        var program = RunningProgram.Of("C:/Program Files/dotnet/dotnet.exe", baseDirectory);
 
         // Act
         string line = HostedCommand.SignInLine(program, ConnectedIndex.Settings.Address, "client-one");
@@ -275,6 +275,49 @@ public sealed class HostedCommandTests
 
         // Assert
         await Assert.That((isCommand, HostedCommand.Matches([]))).IsEqualTo((expected, false));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C10")]
+    public async Task RunAsync_CheckIdentity_BindsBothRequestsAndPrintsOnlyTheVerifiedAccount(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer { Resource = "https://epic.test/api", Scopes = ["platform.read"] };
+        using var store = new MemoryHostTokenStore();
+        using var output = new StringWriter();
+        string[] command = ["check-identity", .. s_signIn[1..], "--issuer", TestAuthorizationServer.Issuer];
+
+        // Act
+        int exitCode = await HostedCommand.RunAsync(command, s_program, _ => null, output, TextWriter.Null, server.Browser(),
+            Replace(server, store), cancellationToken);
+
+        // Assert
+        await Assert.That(exitCode).IsEqualTo(0);
+        await Assert.That(server.Authorization!["resource"]).IsEqualTo("https://epic.test/api");
+        await Assert.That(server.Authorization!["scope"]).IsEqualTo("platform.read");
+        await Assert.That(server.Requests.Single(request => request.Method == "POST").Form["resource"]).IsEqualTo("https://epic.test/api");
+        await Assert.That(output.ToString()).Contains("05cc5d26-1310-491b-88fc-3ac40b30b347")
+            .And.DoesNotContain(TestAuthorizationServer.AccessToken).And.DoesNotContain(TestAuthorizationServer.RefreshToken);
+        await Assert.That(store.Tokens).IsNull();
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C10")]
+    public async Task RunAsync_UnexpectedIdentityIssuer_StopsBeforeOpeningTheBrowser(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        using var store = new MemoryHostTokenStore();
+        string[] command = ["check-identity", .. s_signIn[1..], "--issuer", "https://other.test/"];
+
+        // Act
+        int exitCode = await HostedCommand.RunAsync(command, s_program, _ => null, TextWriter.Null, TextWriter.Null,
+            server.Browser(), Replace(server, store), cancellationToken);
+
+        // Assert
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(server.Authorization).IsNull();
+        await Assert.That(server.Requests.Count).IsEqualTo(2);
     }
 
     private static string? ConnectedSettings(string name) => name switch

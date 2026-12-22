@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Epic.Mcp.Host.Hosted;
 
 /// <summary>
-/// The two commands that a person runs in a terminal for connected mode: sign in to the host, and sign out of it.
+/// Commands for signing in, signing out and checking the account in a terminal.
 /// </summary>
 /// <remarks>
 /// They are commands of this program and not tools, because a sign-in needs a person and a browser. The process that
@@ -19,14 +19,16 @@ internal static class HostedCommand
 {
     internal const string SignIn = "sign-in";
     internal const string SignOut = "sign-out";
+    private const string CheckIdentity = "check-identity";
+    private const string IssuerOption = "--issuer";
     private const string HostOption = "--host";
     private const string ClientIdOption = "--client-id";
-    private const string Usage = $"Epic.Mcp.Host {SignIn}|{SignOut} [{HostOption} <https address>] [{ClientIdOption} <client ID>]";
+    private const string Usage = $"Epic.Mcp.Host {SignIn}|{SignOut}|{CheckIdentity} [{HostOption} <https address>] [{ClientIdOption} <client ID>] [{IssuerOption} <issuer>]";
 
     /// <summary>
     /// Tells whether the arguments of the program name one of the commands.
     /// </summary>
-    internal static bool Matches(IReadOnlyList<string> arguments) => arguments is [SignIn or SignOut, ..];
+    internal static bool Matches(IReadOnlyList<string> arguments) => arguments is [SignIn or SignOut or CheckIdentity, ..];
 
     /// <summary>
     /// Gives the command line that signs in to a host, for a person to copy. It starts with the program that runs, so
@@ -65,7 +67,8 @@ internal static class HostedCommand
     {
         try
         {
-            HostSettings settings = Settings(arguments, readEnvironmentVariable, program);
+            bool printOnly = arguments is [CheckIdentity, .., "--no-browser"];
+            HostSettings settings = Settings(printOnly ? arguments.Take(arguments.Count - 1).ToArray() : arguments, readEnvironmentVariable, program);
             var services = new ServiceCollection();
             configure?.Invoke(services);
             services.AddHostConnection(settings);
@@ -76,20 +79,33 @@ internal static class HostedCommand
                 if (arguments[0] == SignOut)
                 {
                     await signIn.SignOutAsync(cancellationToken).ConfigureAwait(false);
-                    await output.WriteLineAsync($"Signed out of {settings.Address}. The sign-in is removed from this PC.").ConfigureAwait(false);
+                    await output.WriteLineAsync($"Signed out of {settings.Address}. The sign-in is removed from this PC.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
                     return 0;
                 }
 
-                await output.WriteLineAsync($"Signing in to {settings.Address}.").ConfigureAwait(false);
-                await signIn.SignInAsync(LocalIndexModule.HostSignInPath, page =>
+                await output.WriteLineAsync($"Signing in to {settings.Address}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                void ShowPage(Uri page)
                 {
                     // The person must be able to open the page, so its whole address is printed. It holds the state and
                     // the hash of the proof key of this sign-in. The code and the proof key itself are never in it.
-                    output.WriteLine("Your browser opens the sign-in page. If it does not, open this address yourself:");
+                    output.WriteLine(printOnly ? "Open this address in your browser." : "If the browser does not open, use this address.");
                     output.WriteLine(page.AbsoluteUri);
-                    openBrowser(page);
-                }, HostSignIn.DefaultWait, cancellationToken).ConfigureAwait(false);
-                await output.WriteLineAsync("Signed in. Local Epic uses this sign-in from now on. It is kept for your account on this PC only.")
+                    if (!printOnly)
+                    {
+                        openBrowser(page);
+                    }
+                }
+
+                if (arguments[0] == CheckIdentity)
+                {
+                    Guid account = await signIn.CheckIdentityAsync(ShowPage, HostSignIn.DefaultWait, cancellationToken).ConfigureAwait(false);
+                    await output.WriteLineAsync($"Platform verified Epic account {account:D}. No sign-in was saved.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                    return 0;
+                }
+
+                string path = settings.IdentityIssuer is null ? LocalIndexModule.HostSignInPath : "/api/identity";
+                await signIn.SignInAsync(path, ShowPage, HostSignIn.DefaultWait, cancellationToken).ConfigureAwait(false);
+                await output.WriteLineAsync("Signed in. Local Epic uses this sign-in from now on. It is kept for your account on this PC only.".AsMemory(), CancellationToken.None)
                     .ConfigureAwait(false);
                 return 0;
             }
@@ -126,17 +142,25 @@ internal static class HostedCommand
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int index = 1; index < arguments.Count; index += 2)
         {
-            if (arguments[index] is not (HostOption or ClientIdOption) || index + 1 == arguments.Count || !options.TryAdd(arguments[index], arguments[index + 1]))
+            if (arguments[index] is not (HostOption or ClientIdOption or IssuerOption) || index + 1 == arguments.Count || !options.TryAdd(arguments[index], arguments[index + 1]))
             {
                 throw new ModuleException("MOD003", $"Usage: {Usage}");
             }
         }
 
-        return HostedMode.Read(name => name switch
+        string? issuer = options.GetValueOrDefault(IssuerOption);
+        if (issuer is not null && (arguments[0] == SignOut || !Uri.TryCreate(issuer, UriKind.Absolute, out Uri? address) ||
+            address.Scheme != Uri.UriSchemeHttps || address.UserInfo.Length != 0 || address.Fragment.Length != 0 || address.Query.Length != 0))
+        {
+            throw new ModuleException("MOD003", "Specify an HTTPS issuer for sign-in or check-identity.");
+        }
+
+        HostSettings settings = HostedMode.Read(name => name switch
         {
             HostedMode.AddressVariable => options.GetValueOrDefault(HostOption) ?? readEnvironmentVariable(name),
             HostedMode.ClientIdVariable => options.GetValueOrDefault(ClientIdOption) ?? readEnvironmentVariable(name),
             _ => readEnvironmentVariable(name)
         }, program) ?? throw new ModuleException("MOD003", $"Name the host with {HostOption} or {HostedMode.AddressVariable}. Usage: {Usage}");
+        return settings with { IdentityIssuer = issuer };
     }
 }
