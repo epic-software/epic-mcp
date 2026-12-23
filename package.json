@@ -16,6 +16,11 @@
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009"
   },
+  "overrides": {
+    "lowlight": {
+      "highlight.js": "11.13.0"
+    }
+  },
   "workspaces": [
     "src/web-app",
     "src/web-ui"
