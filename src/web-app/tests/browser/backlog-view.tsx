@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client"
 import { Backlog, useBacklogCatalog, type BacklogLocation } from "@epic/web-features/backlog"
 import { isRecordKind } from "@epic/web-features/backlog/rows"
 import { createBacklogMemory } from "@epic/web-features/backlog/memory"
-import { GatewayError } from "@epic/web-features/errors"
+import { GatewayError, type FailureKind } from "@epic/web-features/errors"
 import { HostCapabilitiesProvider, type HostCapabilities } from "@epic/web-features/host"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import "../../src/index.css"
@@ -30,7 +30,12 @@ if (params.has("empty")) {
     return { ...view, requirements: [], progress: [], readiness: [], plan: { ...view.plan, milestones: [], gates: [], items: [], tests: [], evidence: [], scenarios: [], decisions: [], baselines: [] } }
   }
 }
-if (params.has("unavailable")) gateway.failNext("read", new GatewayError("rejected", "The backlog is unavailable."))
+if (params.has("unavailable")) {
+  const kind = (params.get("unavailable") || "rejected") as FailureKind
+  // Without a kind this is a server that is out of reach for a moment.
+  const code = params.get("code") ?? (params.get("unavailable") ? undefined : "MOD101")
+  gateway.failNext(params.has("catalog") ? "catalog" : "read", new GatewayError(kind, "The backlog is unavailable.", { code }))
+}
 
 /** The location that the address names, as a shell with a router reads it. */
 function address(): BacklogLocation {

@@ -29,6 +29,18 @@ export class GatewayError extends Error {
   }
 }
 
+// The refusals of the Epic server that pass by themselves: storage or its host is unavailable (MOD101), the data changed during the
+// read (MOD105) and too many requests (MOD107). They have the kind `rejected`, like the refusals that stay.
+const passing: ReadonlySet<string | undefined> = new Set(["MOD101", "MOD105", "MOD107"])
+
+/**
+ * Whether the same read can succeed when a person asks again. A lost request and an unusable answer can. A refusal of the server
+ * can only when its code says that the cause passes, and a refusal of the application around the view cannot.
+ */
+export function retryHelps({ kind, code }: GatewayError) {
+  return kind === "transport" || kind === "invalid-response" || (kind === "rejected" && passing.has(code))
+}
+
 export function errorMessage(failure: unknown, fallback: string) {
   return failure instanceof Error ? failure.message : fallback
 }

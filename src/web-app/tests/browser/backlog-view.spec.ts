@@ -236,3 +236,22 @@ test("an editor is no location: leaving it returns to its record, and saving clo
   await expect(page.getByRole("tabpanel").getByText("Final review")).toBeVisible()
   expect(await page.evaluate(() => window.backlogView.intents)).toEqual(["record none"])
 })
+
+for (const [kind, code, retry] of [
+  ["transport", undefined, true], ["invalid-response", undefined, true],
+  // The server is out of reach, the plan changed between two pages, or too many requests arrived.
+  ["rejected", "MOD101", true], ["rejected", "MOD105", true], ["rejected", "MOD107", true],
+  // Invalid input, no such plan, no right, a refusal without a known code, and the application around the view.
+  ["rejected", "MOD103", false], ["rejected", "MOD104", false], ["rejected", "MOD106", false], ["rejected", undefined, false],
+  ["host-refused", undefined, false],
+] as const)
+  for (const read of ["catalog", "read"])
+    test(`a ${read} that failed as ${kind} ${code ?? "without a code"} ${retry ? "offers Retry" : "shows only its message"}`, async ({ page }) => {
+      await page.goto(`/backlog-view.html?unavailable=${kind}${code ? "&code=" + code : ""}${read === "catalog" ? "&catalog" : ""}`)
+      const alert = page.getByRole("alert")
+      await expect(alert).toContainText("The backlog is unavailable.")
+      await expect(alert.getByRole("button")).toHaveCount(retry ? 1 : 0)
+      if (!retry) return
+      await alert.getByRole("button", { name: "Retry" }).click()
+      await expect(page.getByText(/Revision 12/)).toBeVisible()
+    })
