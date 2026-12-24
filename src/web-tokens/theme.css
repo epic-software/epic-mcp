@@ -1,7 +1,7 @@
 /*
  * The semantic names, each defined once, and the Tailwind utilities that read them.
- * Names without a utility, such as --syntax-keyword, are read directly and appear only in the value layers.
- * A value belongs to a shell: load this file with widget.css or brand.css, never with both.
+ * Names without a utility, such as --syntax-keyword, are read directly and appear only in the value layer.
+ * The values are in brand.css. Load the two files together.
  */
 @theme inline {
   --font-brand: var(--font-family-brand);
@@ -26,6 +26,10 @@
   --color-action-foreground: var(--action-foreground);
   --color-secondary: var(--muted);
   --color-secondary-foreground: var(--foreground);
+  --color-signal: var(--signal);
+  --color-violet: var(--violet);
+  --color-positive: var(--positive);
+  --color-amber: var(--amber);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);

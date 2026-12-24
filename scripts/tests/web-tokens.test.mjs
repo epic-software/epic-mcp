@@ -3,83 +3,110 @@ import { readdir, readFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { test } from "node:test"
 
-const read = async path => (await readFile(new URL("../../src/" + path, import.meta.url), "utf8")).replace(/\/\*[\s\S]*?\*\//g, "")
-const declared = css => [...css.matchAll(/^\s*(--[\w-]+)\s*:/gm)].map(([, name]) => name)
+const src = new URL("../../src/", import.meta.url)
+const withoutComments = css => css.replace(/\/\*[\s\S]*?\*\//g, "")
+const read = async path => withoutComments(await readFile(new URL(path, src), "utf8"))
+const values = css => [...css.matchAll(/(?<![\w-])(--[\w-]+)\s*:\s*([^;{}]+)/g)].map(([, name, value]) => ({ name, value: value.trim() }))
+const declared = css => values(css).map(({ name }) => name)
+const repeated = names => names.filter((name, index) => names.indexOf(name) !== index)
+const reads = css => [...css.matchAll(/var\((--[\w-]+)/g)].map(([, name]) => name)
 
 const theme = await read("web-tokens/theme.css")
 const sharedUi = await read("web-ui/theme.css")
-const required = new Set([...(theme + sharedUi).matchAll(/var\((--[\w-]+)\)/g)].map(([, name]) => name))
 
-// The names that a shell gives no value yet. A shared view may use one only after its shell has a value.
-const missing = {
-  widget: ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--navigation-panel", "--status-backlog", "--status-done", "--status-done-bg",
-    "--status-progress", "--status-progress-bg", "--status-todo", "--status-todo-bg", "--surface", "--surface-foreground", "--terminal", "--terminal-accent",
-    "--terminal-foreground", "--terminal-muted", "--terminal-orange", "--terminal-success", "--top-navigation-border"],
-  brand: ["--code-background", "--code-foreground", "--code-gutter", "--code-highlight", "--scenario-border", "--scenario-foreground", "--scenario-muted", "--scenario-panel", "--scenario-surface",
-    "--syntax-keyword", "--syntax-name", "--syntax-string", "--syntax-value"],
+/** The files below src that a person writes. */
+async function sources(pattern) {
+  const found = await Promise.all(["web-app", "web-tokens", "web-ui", "web-features"].map(async name =>
+    (await readdir(new URL(name + "/", src), { recursive: true })).map(path => name + "/" + path.replaceAll("\\", "/"))))
+  return found.flat().filter(path => pattern.test(path) && !/^[^/]+\/(?:.*\/)?(?:dist|dist-mcp|node_modules|artifacts|tests)\//.test(path))
 }
+
+// The two themes of the value layer, and the accent scopes. A scope is the only place that may give a name a second value.
+const light = ':root, .theme-light, [data-theme="light"], html:not(.theme-light):has([data-native-theme-switch]:checked)'
+const dark = '.theme-dark, .dark, [data-theme="dark"], html:not(.theme-dark):has([data-native-theme-switch]:checked)'
+const everyTheme = ':root, .theme-light, [data-theme="light"], .theme-dark, .dark, [data-theme="dark"]'
+const inDark = scope => `:is(.theme-dark, .dark, [data-theme="dark"]) ${scope}, html:not(.theme-dark):has([data-native-theme-switch]:checked) ${scope}`
+const accents = {
+  organization: ["--border", "--card", "--org-tint", "--org-wash", "--primary", "--ring"],
+  "sign-up": ["--choice", "--ring"],
+}
+const layer = Object.fromEntries([...(await read("web-tokens/brand.css")).matchAll(/([^{};]+)\{([^{}]*)\}/g)]
+  .map(([, selector, body]) => [selector.trim(), values(body)]))
+const names = selector => (layer[selector] ?? []).map(({ name }) => name)
+const base = [...names(light), ...names(everyTheme), ...names(everyTheme + ", [data-accent]")]
 
 test("the token mapping defines each utility once", () => {
-  const names = declared(theme)
-  assert.deepEqual(names.filter((name, index) => names.indexOf(name) !== index), [])
+  assert.deepEqual(repeated(declared(theme)), [])
 })
 
-// The names whose light value also holds in the dark. Every other name of a layer needs a dark value of its own.
-const sameInDark = {
-  // Type and shape, the tint behind a page, the sky action colour and an alias that follows the border.
-  widget: ["--action", "--action-foreground", "--font-family-brand", "--font-family-mono", "--font-family-sans", "--page-tint", "--radius", "--sidebar-border"],
-  // Type, spacing, shape, motion and layers, and the surfaces that are dark in both themes: the top bar, the terminal, the overlay and the blue scale.
-  brand: ["--card-gap", "--card-padding", "--chart-blue-1", "--chart-blue-2", "--chart-blue-3", "--chart-blue-4", "--chart-blue-5", "--font-family-brand",
-    "--font-family-mono", "--font-family-sans", "--font-mono", "--font-sans", "--layer-header", "--layer-overlay", "--layer-toast", "--line-body",
-    "--line-title", "--motion-fast", "--motion-normal", "--overlay", "--radius", "--radius-card", "--radius-pill", "--shadow-overlay", "--space-1",
-    "--space-2", "--space-3", "--space-4", "--space-5", "--space-6", "--space-8", "--terminal", "--terminal-accent", "--terminal-foreground",
-    "--terminal-muted", "--terminal-orange", "--terminal-success", "--text-body", "--text-small", "--text-title", "--top-navigation",
-    "--top-navigation-accent", "--top-navigation-border", "--top-navigation-foreground", "--weight-body", "--weight-heading", "--weight-medium"],
-}
+test("the value layer has the two themes, the values that follow them and the accent scopes, and no other block", () => {
+  const scopes = Object.keys(accents).flatMap(accent => [`[data-accent="${accent}"]`, inDark(`[data-accent="${accent}"]`)])
+  assert.deepEqual(Object.keys(layer), [light, dark, everyTheme, everyTheme + ", [data-accent]", ...scopes])
+  assert.deepEqual(repeated(base), [], "a name has one value in a theme")
+  for (const block of Object.keys(layer)) assert.deepEqual(repeated(names(block)), [])
+  for (const [accent, scoped] of Object.entries(accents))
+    assert.deepEqual([...new Set([...names(`[data-accent="${accent}"]`), ...names(inDark(`[data-accent="${accent}"]`))])].sort(), scoped)
+})
 
-/** The names of the light and of the dark block of a value layer. */
-async function blocks(shell) {
-  const found = [...(await read(`web-tokens/${shell}.css`)).matchAll(/([^{};]+)\{([^{}]*)\}/g)]
-    .map(([, selector, body]) => ({ selector: selector.trim(), names: declared(body) }))
-  assert.equal(found.length, 2, shell + " has one light and one dark block")
-  const [light, dark] = found
-  assert.match(light.selector, /^:root/)
-  assert.match(dark.selector, /\.dark/)
-  return { light: light.names, dark: dark.names }
-}
+test("the value layer gives every semantic name a value", () => {
+  assert.deepEqual([...new Set(reads(theme + sharedUi))].filter(name => !base.includes(name)), [])
+  // A value may only point at a name with a value in the same place. A scope may also point at its own names.
+  for (const [block, declarations] of Object.entries(layer))
+    assert.deepEqual(declarations.flatMap(({ value }) => reads(value)).filter(name => !base.includes(name) && !names(block).includes(name)), [])
+})
 
-for (const [shell, names] of Object.entries(missing)) {
-  test(`the ${shell} layer gives every semantic name a value, apart from the recorded gaps`, async () => {
-    const { light } = await blocks(shell)
-    assert.deepEqual([...required].filter(name => !light.includes(name)).sort(), names)
-  })
+// The names whose light value also holds in the dark: type, spacing, shape, motion and layers, the white action colour,
+// the terminal, the overlay and the blue scale. Every other name needs a dark value of its own.
+const sameInDark = ["--action", "--action-foreground", "--card-gap", "--card-padding", "--chart-blue-1", "--chart-blue-2", "--chart-blue-3", "--chart-blue-4",
+  "--chart-blue-5", "--font-family-brand", "--font-family-mono", "--font-family-sans", "--font-mono", "--font-sans", "--layer-header", "--layer-overlay",
+  "--layer-toast", "--line-body", "--line-title", "--motion-fast", "--motion-normal", "--overlay", "--radius", "--radius-card", "--radius-pill",
+  "--shadow-overlay", "--space-1", "--space-2", "--space-3", "--space-4", "--space-5", "--space-6", "--space-8", "--terminal", "--terminal-accent",
+  "--terminal-foreground", "--terminal-muted", "--terminal-orange", "--terminal-success", "--text-body", "--text-small", "--text-title",
+  "--weight-body", "--weight-heading", "--weight-medium"]
 
-  test(`the ${shell} layer gives every name a dark value, apart from the ones that stay the same`, async () => {
-    const { light, dark } = await blocks(shell)
-    assert.deepEqual(light.filter(name => !dark.includes(name)).sort(), sameInDark[shell])
-    assert.deepEqual(dark.filter(name => !light.includes(name)), [])
-  })
-}
+test("every light value has a dark value, apart from the ones that stay the same", () => {
+  assert.deepEqual(names(light).filter(name => !names(dark).includes(name)).sort(), sameInDark)
+  assert.deepEqual(names(dark).filter(name => !names(light).includes(name)), [])
+  // A value that both themes share follows other names. A colour of its own would be the light one in the dark.
+  const fixed = Object.entries(layer).filter(([block]) => block.startsWith(everyTheme)).flatMap(([, declarations]) => declarations)
+    .filter(({ value }) => /#[\da-f]{3,8}\b|\b(?:rgb|rgba|hsl|oklch)\(/i.test(value))
+  assert.deepEqual(fixed, [])
+})
 
-test("the shared components read only names that both layers or Tailwind define", async () => {
-  // The palette of the Tailwind version that the app installs.
-  const tailwind = createRequire(new URL("../../src/web-app/package.json", import.meta.url)).resolve("tailwindcss/theme.css")
-  const palette = new Set(declared((await readFile(tailwind, "utf8")) + theme))
-  const layers = await Promise.all(Object.keys(missing).map(async shell => (await blocks(shell)).light))
-  const sources = (await Promise.all(["web-ui", "web-features"].map(async name =>
-    (await readdir(new URL(`../../src/${name}/`, import.meta.url), { recursive: true })).map(path => name + "/" + path.replaceAll("\\", "/")))))
-    .flat().filter(path => /\.tsx$/.test(path) && !/^[^/]+\/(?:dist|node_modules)\//.test(path))
-  const unknown = []
-  for (const path of sources) {
-    const source = await readFile(new URL("../../src/" + path, import.meta.url), "utf8")
-    // A component may also set a name in a style or a class of its own and read it below.
-    const own = new Set([...source.matchAll(/(--[\w-]+)["'\]]*\s*:/g)].map(([, name]) => name))
-    for (const [, name] of source.matchAll(/\((--[\w-]+)/g)) {
-      if (/^--(?:radix-|tw-|spacing$)/.test(name) || own.has(name) || palette.has(name)) continue
-      if (!layers.every(names => names.includes(name))) unknown.push(path + " reads " + name)
-    }
+test("no stylesheet or component gives a token a second value", async () => {
+  const known = new Map(base.map(name => [name, undefined]))
+  for (const scoped of Object.values(accents)) for (const name of scoped) known.set(name, undefined)
+  // Tailwind reads the font names from the mapping too. The mapping repeats the value of the layer there.
+  const shared = new Map(Object.values(layer).flat().filter(({ name }) => /^--font-(?:sans|mono)$/.test(name)).map(({ name, value }) => [name, value]))
+  const second = []
+  for (const path of await sources(/\.(?:css|tsx?|html)$/)) {
+    if (path === "web-tokens/brand.css") continue
+    const text = path.endsWith(".css") ? await read(path) : await readFile(new URL(path, src), "utf8")
+    // A component sets a name in a style object, in a class such as [--name:value] or through setProperty.
+    const set = path.endsWith(".css") ? values(text)
+      : [...text.matchAll(/(--[\w-]+)["'\]]*\s*[:,]\s*["'`]?([^\]"'`,;}]*)/g)].map(([, name, value]) => ({ name, value }))
+    for (const { name, value } of set)
+      if (known.has(name) && !(path === "web-tokens/theme.css" && shared.get(name) === value)) second.push(path + " sets " + name)
   }
-  assert.ok(sources.length > 20, "the component sources were found")
+  assert.deepEqual(second, [])
+})
+
+test("the components and stylesheets read only names that the layer or Tailwind defines", async () => {
+  // The palette of the Tailwind version that the app installs.
+  const tailwind = createRequire(new URL("web-app/package.json", src)).resolve("tailwindcss/theme.css")
+  const known = new Set([...base, ...declared((await readFile(tailwind, "utf8")) + theme)])
+  // The page sets the height of its header for the sticky content below it, which other files place.
+  known.add("--page-header-height")
+  const paths = await sources(/\.(?:css|tsx)$/)
+  const unknown = []
+  for (const path of paths) {
+    const source = path.endsWith(".css") ? await read(path) : await readFile(new URL(path, src), "utf8")
+    // A file may also set a name in a rule, a style or a class of its own and read it below.
+    const own = new Set([...source.matchAll(/(--[\w-]+)["'\]]*\s*:/g)].map(([, name]) => name))
+    for (const [, name] of source.matchAll(/\((--[\w-]+)/g))
+      if (!/^--(?:radix-|tw-|spacing$)/.test(name) && !own.has(name) && !known.has(name)) unknown.push(path + " reads " + name)
+  }
+  assert.ok(paths.filter(path => path.endsWith(".tsx")).length > 20, "the component sources were found")
   assert.deepEqual(unknown, [])
 })
 

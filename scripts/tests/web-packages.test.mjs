@@ -79,7 +79,7 @@ test("the packed web packages type check and build in an application without the
   const [tokens, ui, features] = ["@epic/web-tokens", "@epic/web-ui", "@epic/web-features"].map(name => packed.find(item => item.name === name))
   const contents = item => item.files.map(file => file.path.replaceAll("\\", "/")).sort()
 
-  assert.deepEqual(contents(tokens), ["brand.css", "fonts.css", "licenses/silkscreen-OFL.txt", "package.json", "theme.css", "widget.css"])
+  assert.deepEqual(contents(tokens), ["brand.css", "fonts.css", "licenses/silkscreen-OFL.txt", "package.json", "theme.css"])
   const modulesOf = async directory => (await readdir(join(root, directory), { recursive: true })).map(path => path.replaceAll("\\", "/"))
     .filter(path => /\.tsx?$/.test(path) && !/^(?:dist|node_modules)\//.test(path)).map(path => "dist/" + path.replace(/\.tsx?$/, ""))
   const compiled = names => names.flatMap(module => [module + ".js", module + ".d.ts"])

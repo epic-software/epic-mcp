@@ -10,13 +10,11 @@
     line-height: 1.4;
     font-weight: 400;
     letter-spacing: 0.005em;
-    color: light-dark(#63738b, var(--muted-foreground));
+    color: var(--muted-foreground);
   }
 
   .backlog-sheet {
-    color: light-dark(#131f38, var(--card-foreground));
-    --backlog-copy: light-dark(#465873, var(--card-foreground));
-    --muted-foreground: light-dark(#596981, #aeb7c5);
+    color: var(--card-foreground);
   }
 
   .backlog-sheet h2:not([data-slot="sheet-title"]) {
@@ -35,7 +33,8 @@
   }
 
   .backlog-copy {
-    color: var(--backlog-copy);
+    /* --copy of the portal's scenario page. */
+    color: color-mix(in srgb, var(--foreground) 34%, var(--muted-foreground));
     font-size: 0.875rem;
     line-height: 1.65;
     font-weight: 400;

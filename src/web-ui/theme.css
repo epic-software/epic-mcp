@@ -20,11 +20,11 @@
     font-weight: 400;
 }
 
-.epic-source-code :is(.hljs-keyword, .hljs-meta, .hljs-selector-tag) { color: var(--syntax-keyword); }
+.epic-source-code :is(.hljs-keyword, .hljs-literal, .hljs-selector-tag, .hljs-tag) { color: var(--syntax-keyword); }
+.epic-source-code :is(.hljs-name, .hljs-title, .hljs-built_in, .hljs-attr, .hljs-property) { color: var(--syntax-name); }
 .epic-source-code :is(.hljs-string, .hljs-regexp, .hljs-addition) { color: var(--syntax-string); }
-.epic-source-code :is(.hljs-number, .hljs-literal, .hljs-symbol) { color: var(--syntax-value); }
-.epic-source-code :is(.hljs-title, .hljs-built_in, .hljs-type, .hljs-variable, .hljs-attr, .hljs-name) { color: var(--syntax-name); }
-.epic-source-code :is(.hljs-comment, .hljs-quote) { color: var(--muted-foreground); }
+.epic-source-code :is(.hljs-number, .hljs-type, .hljs-meta, .hljs-variable, .hljs-symbol) { color: var(--syntax-value); }
+.epic-source-code :is(.hljs-comment, .hljs-quote) { color: var(--muted-foreground); font-style: italic; }
 
 @layer components {
   .markdown-content { @apply min-w-0 space-y-4 wrap-break-word leading-7; }
