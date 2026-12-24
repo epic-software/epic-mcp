@@ -357,6 +357,77 @@ public sealed class LiveReviewTests
         await Assert.That(model.Calls).IsEqualTo(6);
     }
 
+    /// <summary>The catalog of a host is a single account or an array, and an array of one names the workspace.</summary>
+    /// <param name="many">Whether the host answers an array.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Catalog_NamesOneAccount_IsUsedInBothForms(bool many, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        using var transport = new HostTransport(new ScriptedAnswers([new(HttpStatusCode.OK, many ? new[] { account } : account)]), TimeSpan.FromSeconds(15));
+
+        // Act
+        ReviewAccount read = await Connected(transport, TimeProvider.System).AccountAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(read).IsEqualTo(account);
+    }
+
+    /// <summary>
+    /// A catalog that names no single account gives the person a message through the tool, and the PC sends nothing after it.
+    /// </summary>
+    /// <param name="catalog">The JSON that the host answers.</param>
+    /// <param name="message">A part of what the person reads.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments("[]", "offers you no workspace for Reviews")]
+    [Arguments("""[{"workspaceId":"50000000-0000-0000-0000-000000000005","owner":"a"},{"workspaceId":"60000000-0000-0000-0000-000000000006","owner":"a"}]""",
+        "offers Reviews in several workspaces")]
+    [Arguments("{}", "cannot read")]
+    [Arguments("null", "cannot read")]
+    [Arguments("[null]", "cannot read")]
+    [Arguments("\"text\"", "cannot read")]
+    [Arguments("""{"workspaceId":"not an ID","owner":"a"}""", "cannot read")]
+    [Arguments("""{"workspaceId":5,"owner":"a"}""", "cannot read")]
+    [Arguments("""{"workspaceId":"00000000-0000-0000-0000-000000000000","owner":"a"}""", "cannot read")]
+    [Arguments("""{"workspaceId":"50000000-0000-0000-0000-000000000005"}""", "cannot read")]
+    [Arguments("{", "cannot read")]
+    public async Task Catalog_NamesNoSingleAccount_IsRefusedWithAMessage(string catalog, string message, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var temp = new TemporaryDirectory();
+        string database = Path.Combine(temp.Path, "epic.db");
+        await TestDatabase.CreateAsync(database, cancellationToken);
+        await using ServiceProvider services = new ServiceCollection().AddReviewsPersistence(database).BuildServiceProvider();
+        var api = new CatalogOnly(catalog);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        using var device = new ReviewDevice(ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        using var agent = new ReviewAgent(new HttpClient(new Responses(null)), "test", "review-model");
+        var local = Guid.NewGuid();
+        var live = new LiveReviews(Connected(transport, TimeProvider.System), device, new ReviewSources(services),
+            new ReviewCheckout(new Assignment(new(local, "Workspace", Guid.NewGuid(), "Source", null, temp.Path))),
+            services.GetRequiredService<ScanJournal>(), agent);
+        var module = new ReviewsModule(database, ConnectedIndex.Settings);
+        module.AttachToApp(WorkspaceModule.AppUri);
+
+        // Act
+        CallToolResult answer = await RegisteredTools.InvokeAsync(module, collection =>
+        {
+            collection.AddSingleton(live);
+            collection.AddSingleton<ICapabilityAuthorization>(new Allowed());
+        }, "reviews_live_read", new { workspaceId = local, request = new { action = "shared" } }, cancellationToken);
+
+        // Assert
+        await Assert.That(answer.IsError).IsTrue();
+        await Assert.That(string.Concat(answer.Content.OfType<TextContentBlock>().Select(static block => block.Text))).Contains(message);
+        await Assert.That(api.Requests).IsEqualTo(1);
+    }
+
     /// <summary>
     /// A customer host answers its catalog with the one account that Reviews serves, so the PC reviews in that workspace and
     /// not in the local one. Without an enrollment of the person, device and repository it refuses the queue: the PC sends it
@@ -1005,6 +1076,24 @@ public sealed class LiveReviewTests
         /// <inheritdoc />
         public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default)
             => workspaceId == item.WorkspaceId ? [item] : [];
+    }
+
+    /// <summary>Answers every request with one JSON text, as a host answers its catalog.</summary>
+    /// <param name="catalog">The body of the answer, which need not be valid JSON.</param>
+    private sealed class CatalogOnly(string catalog) : HttpMessageHandler
+    {
+        /// <summary>How many requests arrived.</summary>
+        internal int Requests { get; private set; }
+
+        /// <inheritdoc />
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(catalog, System.Text.Encoding.UTF8, "application/json")
+            });
+        }
     }
 
     /// <summary>

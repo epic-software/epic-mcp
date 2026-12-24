@@ -27,8 +27,37 @@ internal sealed class ReviewHost(HostConnection host, HostSettings settings, Tim
     /// <summary>Do not mix private rows when the same account signs in to different servers.</summary>
     internal string Scope(ReviewAccount account, Guid local) => ReviewScan.Hash(new { settings.Address.Origin, account, local });
 
-    /// <summary>Resolve the one connected workspace of the pilot deployment.</summary>
-    internal Task<ReviewAccount> AccountAsync(CancellationToken token) => SendAsync<ReviewAccount>("/catalog", null, token);
+    /// <summary>Resolve the one workspace in which the host serves Reviews to this person.</summary>
+    /// <remarks>
+    /// The catalog holds a single account or an array of accounts. Only an array of one names the workspace: nothing here
+    /// says which of several the person means, so none is chosen for them.
+    /// </remarks>
+    internal async Task<ReviewAccount> AccountAsync(CancellationToken token)
+    {
+        const string Unreadable = "The connected host sent a Reviews catalog that this version of Epic cannot read.";
+        JsonElement catalog;
+        try
+        {
+            catalog = await SendAsync<JsonElement>("/catalog", null, token);
+        }
+        catch (JsonException error)
+        {
+            throw new ReviewValidationException(Unreadable, error);
+        }
+
+        if (catalog.ValueKind == JsonValueKind.Array)
+        {
+            catalog = catalog.GetArrayLength() switch
+            {
+                0 => throw new ReviewValidationException("The connected host offers you no workspace for Reviews. Ask its administrator for access."),
+                1 => catalog[0],
+                _ => throw new ReviewValidationException("The connected host offers Reviews in several workspaces. This version of Epic works with one " +
+                    "and cannot tell which one you mean.")
+            };
+        }
+
+        return Account(catalog) ?? throw new ReviewValidationException(Unreadable);
+    }
 
     /// <summary>The shared projection is available without a checkout.</summary>
     internal async Task<WorkspaceFindingPage> SharedAsync(ReviewAccount account, string? cursor, CancellationToken token)
@@ -153,6 +182,14 @@ internal sealed class ReviewHost(HostConnection host, HostSettings settings, Tim
         "VersionLimit" => "This finding has reached the most versions the host keeps. Start a new scan to share later changes.",
         _ => "The scan or its approval changed. Refresh Live review."
     };
+
+    // An account with a workspace and an owner, or null when the element holds anything else.
+    private static ReviewAccount? Account(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object &&
+        element.TryGetProperty("workspaceId", out JsonElement workspace) && workspace.ValueKind == JsonValueKind.String &&
+        workspace.TryGetGuid(out Guid id) && id != Guid.Empty &&
+        element.TryGetProperty("owner", out JsonElement owner) && owner.ValueKind == JsonValueKind.String &&
+        owner.GetString() is { } subject && !string.IsNullOrWhiteSpace(subject) ? new(id, subject) : null;
 
     // A text member of a JSON object body, or null when the body has none.
     private static string? Member(HostAnswer answer, string name)
