@@ -1,19 +1,7 @@
 import { useState } from "react"
 import { Upload } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
-import { firstHeading } from "@epic/web-ui/markdown-heading"
-
-export function cleanMarkdown(markdown: string) {
-  return markdown.replace(/\uE200cite(?:\uE202[\w.-]+)+\uE201/g, "")
-}
-
-export function documentTitle(markdown: string) {
-  const frontMatter = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(markdown)
-  const title = frontMatter?.[1].match(/^title:[ \t]*(.+)$/m)?.[1].trim()
-  if (title) return title.replace(/^(["'])(.*)\1$/, "$2")
-  const body = frontMatter ? markdown.slice(frontMatter[0].length) : markdown
-  return firstHeading(body)
-}
+import { cleanMarkdown, documentTitle } from "./document-title.ts"
 
 /** The longest title that Index stores. */
 const maximumTitle = 200

@@ -5,7 +5,7 @@ import { useMermaidPreview } from "@epic/web-ui/components/mermaid-preview"
 import { useTheme } from "@epic/web-ui/components/theme-provider"
 import type { Appearance } from "@epic/web-ui/diagram-renderer"
 import { useHostCapabilities } from "../host.tsx"
-import { cleanMarkdown } from "./markdown-upload.tsx"
+import { cleanMarkdown } from "./document-title.ts"
 
 /** A document is drawn in the plain themes of Mermaid, because its author chose the diagram and not this view. */
 const plainAppearance: Appearance = theme => ({ theme: theme === "dark" ? "dark" : "neutral" })

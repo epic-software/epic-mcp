@@ -59,6 +59,16 @@ function newTabLinks(html: string) {
   return template.innerHTML
 }
 
+/** The HTML of the text, or undefined for a text with a block so long that the parser exhausts its stack. */
+function parse(markdown: string) {
+  try {
+    return marked.parse(markdown, { async: false, renderer })
+  } catch (failure) {
+    if (failure instanceof RangeError) return undefined
+    throw failure
+  }
+}
+
 type MarkdownDiagram = ComponentType<{ source: string }>
 
 export function Markdown({ markdown, emptyMessage, openLink, MermaidDiagram }: {
@@ -74,7 +84,9 @@ export function Markdown({ markdown, emptyMessage, openLink, MermaidDiagram }: {
   const ordinaryLinks = !openLink
   const content = useMemo(() => {
     if (!purifier.isSupported) return ""
-    const sanitized = purifier.sanitize(marked.parse(markdown, { async: false, renderer }), {
+    const parsed = parse(markdown)
+    if (parsed === undefined) return undefined
+    const sanitized = purifier.sanitize(parsed, {
       ALLOWED_TAGS: ["a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
         "li", "ol", "p", "pre", "span", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul"],
       ALLOWED_ATTR: ["href", "title", "align", "start", "class"],
@@ -116,6 +128,10 @@ export function Markdown({ markdown, emptyMessage, openLink, MermaidDiagram }: {
     try { await openLink?.(url) } catch { setBlockedUrl(url) }
   }
 
+  if (content === undefined) return <>
+    <p className="text-sm text-muted-foreground">This text is too long to format. It is shown as it was written.</p>
+    <pre className="mt-3 text-sm whitespace-pre-wrap wrap-anywhere">{markdown}</pre>
+  </>
   if (!content.length) return <p className="text-sm text-muted-foreground">{emptyMessage}</p>
   const linkEvents = { onClick: followLink, onAuxClick: followLink }
   return <>

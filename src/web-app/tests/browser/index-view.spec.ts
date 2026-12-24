@@ -318,6 +318,26 @@ test("a file that is no UTF-8 is refused in words, and a heading that is too lon
   expect(sent).toBeNull()
 })
 
+const largest = 10 * 1024 * 1024
+for (const [kind, text, title] of [
+  ["one line", "x".repeat(largest), null],
+  ["short lines", "short line\n".repeat(largest / 11).slice(0, largest - 10) + "\n# Titled\n", "Titled"],
+] as const) {
+  test("a file of the largest size is sent and shown when it is " + kind, async ({ page }) => {
+    await page.goto(address({ view: "sources", ...index }, "http"))
+    await page.getByRole("button", { name: "Upload", exact: true }).click()
+    const form = page.getByRole("dialog")
+    await form.getByLabel("Markdown file").setInputFiles(file("large.md", text))
+    await form.getByRole("button", { name: "Upload Markdown" }).click()
+    await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 15_000 })
+    const sent = await page.evaluate(() => window.indexView.gateway.calls.filter(({ operation }) => operation === "upload")
+      .map(({ request }) => (request as { title: string | null }).title))
+    expect(sent).toEqual([title])
+    await expect(page.getByText("This text is too long to format. It is shown as it was written.")).toBeVisible()
+    await expect(page.locator("pre")).toBeVisible()
+  })
+}
+
 test("the dossier editor sends nobody to an upload that the shell refuses", async ({ page }) => {
   for (const [writes, hint] of [[{}, "Upload Markdown in Sources to attach it here."], [{ upload: false }, "This index has no documents to attach."]] as const) {
     await page.goto(address(undefined, "http", "writes=" + encodeURIComponent(JSON.stringify(writes))))
