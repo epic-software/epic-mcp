@@ -29,6 +29,11 @@
   --positive: #00775d;
   --amber: #975800;
 
+  /* Verified, partial and open in the ring, the legend and the bars of a plan: project/dashboard.js of the portal, one set for both themes. */
+  --coverage-verified: #10b981;
+  --coverage-partial: #fbbf24;
+  --coverage-open: #fb7185;
+
   --accent-foreground: #1e293b;
   --primary-foreground: #ffffff;
   --destructive: #b91c1c;

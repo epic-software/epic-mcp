@@ -29,6 +29,19 @@ test("the view opens the first plan of a workspace from any gateway and shows it
   expect(request).toEqual({ workspaceId: expect.any(String) })
 })
 
+test("the coverage ring, legend and bars have the tones of the portal dashboard in both themes", async ({ page }) => {
+  await page.goto("/backlog-view.html")
+  const summary = page.getByRole("region", { name: "Verification summary" })
+  const tones = { Verified: "rgb(16, 185, 129)", Partial: "rgb(251, 191, 36)", Open: "rgb(251, 113, 133)" }
+  for (const dark of [false, true]) {
+    await page.evaluate(dark => document.documentElement.classList.toggle("dark", dark), dark)
+    for (const [status, tone] of Object.entries(tones))
+      await expect(summary.getByRole("button", { name: status, exact: false }).filter({ hasText: "%" }).locator("span span")).toHaveCSS("background-color", tone)
+    await expect(summary.locator("circle").last()).toHaveCSS("stroke", tones.Open)
+    await expect(summary.getByRole("button", { name: /Acceptance tests/ }).locator("[aria-hidden] > span")).toHaveCSS("background-color", tones.Verified)
+  }
+})
+
 test("choosing and creating a plan are intents, and the view follows the location it is given", async ({ page }) => {
   await page.goto("/backlog-view.html?stay")
   const picker = page.getByRole("combobox", { name: "Switch backlog" })

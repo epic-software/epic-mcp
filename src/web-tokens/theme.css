@@ -30,6 +30,9 @@
   --color-violet: var(--violet);
   --color-positive: var(--positive);
   --color-amber: var(--amber);
+  --color-coverage-verified: var(--coverage-verified);
+  --color-coverage-partial: var(--coverage-partial);
+  --color-coverage-open: var(--coverage-open);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);

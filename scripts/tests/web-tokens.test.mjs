@@ -58,7 +58,7 @@ test("the value layer gives every semantic name a value", () => {
 // The names whose light value also holds in the dark: type, spacing, shape, motion and layers, the white action colour,
 // the terminal, the overlay and the blue scale. Every other name needs a dark value of its own.
 const sameInDark = ["--action", "--action-foreground", "--card-gap", "--card-padding", "--chart-blue-1", "--chart-blue-2", "--chart-blue-3", "--chart-blue-4",
-  "--chart-blue-5", "--font-family-brand", "--font-family-mono", "--font-family-sans", "--font-mono", "--font-sans", "--layer-header", "--layer-overlay",
+  "--chart-blue-5", "--coverage-open", "--coverage-partial", "--coverage-verified", "--font-family-brand", "--font-family-mono", "--font-family-sans", "--font-mono", "--font-sans", "--layer-header", "--layer-overlay",
   "--layer-toast", "--line-body", "--line-title", "--motion-fast", "--motion-normal", "--overlay", "--radius", "--radius-card", "--radius-pill",
   "--shadow-overlay", "--space-1", "--space-2", "--space-3", "--space-4", "--space-5", "--space-6", "--space-8", "--terminal", "--terminal-accent",
   "--terminal-foreground", "--terminal-muted", "--terminal-orange", "--terminal-success", "--text-body", "--text-small", "--text-title",

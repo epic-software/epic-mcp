@@ -1,8 +1,8 @@
 import { Circle, CircleCheck, CircleDashed } from "lucide-react"
 import { Badge } from "@epic/web-ui/components/badge"
 
-// Verified, partial and open, in the tones that a status shows them in.
-export const stripes = ["bg-positive", "bg-amber", "bg-destructive"]
+// Verified, partial and open.
+export const stripes = ["bg-coverage-verified", "bg-coverage-partial", "bg-coverage-open"]
 
 export function Status({ value }: { value: string }) {
   const complete = ["Verified", "Accepted", "Completed", "Implemented"].includes(value)

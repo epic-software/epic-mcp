@@ -43,7 +43,7 @@ function Lines() {
     <path d="M-90 260 C64 237.2 201 278 336 264 S530 19 690 180"/></g></svg>
 }
 
-const colors = ["var(--positive)", "var(--amber)", "var(--destructive)"]
+const colors = ["var(--coverage-verified)", "var(--coverage-partial)", "var(--coverage-open)"]
 
 export function Coverage({ results }: { results: string[] }) {
   const values = countStatus(results.map(status => ({ status })))
