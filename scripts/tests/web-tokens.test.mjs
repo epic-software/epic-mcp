@@ -55,9 +55,9 @@ test("the value layer gives every semantic name a value", () => {
     assert.deepEqual(declarations.flatMap(({ value }) => reads(value)).filter(name => !base.includes(name) && !names(block).includes(name)), [])
 })
 
-// The names whose light value also holds in the dark: type, spacing, shape, motion and layers, the white action colour,
+// The names whose light value also holds in the dark: type, spacing, shape, motion and layers, the white and the blue action colour,
 // the terminal, the overlay and the blue scale. Every other name needs a dark value of its own.
-const sameInDark = ["--action", "--action-foreground", "--card-gap", "--card-padding", "--chart-blue-1", "--chart-blue-2", "--chart-blue-3", "--chart-blue-4",
+const sameInDark = ["--action", "--action-foreground", "--action-primary", "--action-primary-hover", "--card-gap", "--card-padding", "--chart-blue-1", "--chart-blue-2", "--chart-blue-3", "--chart-blue-4",
   "--chart-blue-5", "--coverage-open", "--coverage-partial", "--coverage-verified", "--font-family-brand", "--font-family-mono", "--font-family-sans", "--font-mono", "--font-sans", "--layer-header", "--layer-overlay",
   "--layer-toast", "--line-body", "--line-title", "--motion-fast", "--motion-normal", "--overlay", "--radius", "--radius-card", "--radius-pill",
   "--shadow-overlay", "--space-1", "--space-2", "--space-3", "--space-4", "--space-5", "--space-6", "--space-8", "--terminal", "--terminal-accent",
@@ -71,6 +71,17 @@ test("every light value has a dark value, apart from the ones that stay the same
   const fixed = Object.entries(layer).filter(([block]) => block.startsWith(everyTheme)).flatMap(([, declarations]) => declarations)
     .filter(({ value }) => /#[\da-f]{3,8}\b|\b(?:rgb|rgba|hsl|oklch)\(/i.test(value))
   assert.deepEqual(fixed, [])
+})
+
+test("the blue action colour holds in every scope and carries white text", () => {
+  const blues = names(light).filter(name => name.startsWith("--action-primary"))
+  assert.deepEqual(blues, ["--action-primary", "--action-primary-hover"])
+  for (const block of Object.keys(layer)) if (block !== light) assert.deepEqual(names(block).filter(name => blues.includes(name)), [])
+  const linear = channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  for (const { name, value } of layer[light].filter(({ name }) => blues.includes(name))) {
+    const [red, green, blue] = value.match(/[\da-f]{2}/gi).map(part => linear(parseInt(part, 16) / 255))
+    assert.ok(1.05 / (0.2126 * red + 0.7152 * green + 0.0722 * blue + 0.05) >= 4.5, name + " is readable under white")
+  }
 })
 
 test("no stylesheet or component gives a token a second value", async () => {

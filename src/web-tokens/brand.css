@@ -41,6 +41,9 @@
   /* The white button of the portal: bg-white with text-slate-950, in both themes. */
   --action: #ffffff;
   --action-foreground: #020618;
+  /* The blue button of the organization pages, under white text. It keeps its value in both themes and in every accent scope: --primary turns light in the dark. */
+  --action-primary: #155dca;
+  --action-primary-hover: #104da9;
 
   --status-backlog: #71717a;
   --status-todo: #0e7490;

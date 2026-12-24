@@ -12,6 +12,9 @@ const buttonVariants = cva(
           "border border-slate-300 bg-action font-semibold text-action-foreground shadow-xs hover:bg-slate-100 dark:border-transparent",
         /** The button that confirms, saves or submits. */
         contrast: "bg-foreground text-background hover:bg-foreground/90",
+        /** The one main action of a page, on the blue of the organization pages. It has the same colour in both themes. */
+        primary:
+          "border border-transparent bg-(--action-primary) font-semibold text-white shadow-xs hover:bg-(--action-primary-hover)",
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-destructive/40",
         outline:
