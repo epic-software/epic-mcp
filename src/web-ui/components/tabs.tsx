@@ -1,7 +1,7 @@
 import * as React from "react"
 import { Tabs as TabsPrimitive } from "radix-ui"
 
-import { cn } from "../utils"
+import { cn } from "../utils.ts"
 
 export const reviewTabListClass =
   "flex-wrap justify-start gap-x-1 gap-y-2 rounded-none border-0 bg-transparent p-0 pb-1"

@@ -26,7 +26,7 @@ const reporter = "web-ui/chrome/leave-guard.tsx"
 
 const sources = Object.entries(roots).flatMap(([name, root]) => readdirSync(root, { recursive: true, encoding: "utf8" })
   .map(path => path.replaceAll("\\", "/"))
-  .filter(path => /\.tsx?$/.test(path) && !path.includes("node_modules/"))
+  .filter(path => /\.tsx?$/.test(path) && !path.includes("node_modules/") && !path.startsWith("dist/"))
   .map(path => ({ path: `${name}/${path}`, text: readFileSync(new URL(path, root), "utf8") })))
   .filter(source => source.path !== store)
 

@@ -4,7 +4,7 @@ import { marked } from "marked"
 
 import { highlightCode } from "../code-highlighting.ts"
 import { externalHttpUrl } from "../links.ts"
-import { ExternalLinkFallback } from "./external-link-fallback"
+import { ExternalLinkFallback } from "./external-link-fallback.tsx"
 
 const renderer = new marked.Renderer()
 renderer.code = ({ text, lang }) => {

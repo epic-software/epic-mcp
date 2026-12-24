@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react"
 import { Tooltip as TooltipPrimitive } from "radix-ui"
-import { cn } from "../utils"
+import { cn } from "../utils.ts"
 
 function TooltipProvider({ delayDuration = 350, ...props }: ComponentProps<typeof TooltipPrimitive.Provider>) {
   return <TooltipPrimitive.Provider delayDuration={delayDuration} {...props} />

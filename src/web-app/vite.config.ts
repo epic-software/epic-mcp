@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { defineConfig, type Plugin } from "vite"
+import { defaultClientConditions, defineConfig, type Plugin } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
 import { viteSingleFile } from "vite-plugin-singlefile"
@@ -26,5 +26,7 @@ function verifyEpicAsset(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), viteSingleFile({ outputFileName: "epic.html", removeViteModuleLoader: true }), verifyEpicAsset()],
+  // The app reads the shared packages from source, so an edit shows without a package build.
+  resolve: { conditions: ["epic-source", ...defaultClientConditions] },
   build: { outDir: "dist-mcp" },
 })

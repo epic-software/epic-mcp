@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react"
 
-import { applyTheme, readThemePreference, resolveTheme, themeStorageKey, writeThemePreference, type Theme } from "../theme"
+import { applyTheme, readThemePreference, resolveTheme, themeStorageKey, writeThemePreference, type Theme } from "../theme.ts"
 
 const ThemeContext = createContext<{ theme: Theme; setTheme: (theme: Theme) => void } | undefined>(undefined)
 

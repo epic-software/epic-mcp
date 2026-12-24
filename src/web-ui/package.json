@@ -4,28 +4,101 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "build": "node ../../scripts/build/Build-WebPackage.mjs",
     "typecheck": "tsc --noEmit"
   },
   "exports": {
-    "./components/*": "./components/*.tsx",
-    "./utils": "./utils.ts",
-    "./theme": "./theme.ts",
-    "./brand-font": "./brand-font.ts",
-    "./diagram-renderer": "./diagram-renderer.ts",
-    "./code-highlighting": "./code-highlighting.ts",
-    "./links": "./links.ts",
-    "./model-context": "./model-context.ts",
-    "./contracts": "./contracts/epic-module.ts",
-    "./chrome/*": "./chrome/*.tsx",
-    "./router": "./router/route.ts",
-    "./scope": "./scope.ts",
-    "./tools": "./tools/tool-client.ts",
-    "./tool-read": "./tools/tool-read.ts",
-    "./launch-answers": "./tools/launch-answers.ts",
-    "./host-view": "./tools/host-view.ts",
-    "./payload": "./payload.ts",
+    "./components/*": {
+      "epic-source": "./components/*.tsx",
+      "types": "./dist/components/*.d.ts",
+      "default": "./dist/components/*.js"
+    },
+    "./utils": {
+      "epic-source": "./utils.ts",
+      "types": "./dist/utils.d.ts",
+      "default": "./dist/utils.js"
+    },
+    "./theme": {
+      "epic-source": "./theme.ts",
+      "types": "./dist/theme.d.ts",
+      "default": "./dist/theme.js"
+    },
+    "./brand-font": {
+      "epic-source": "./brand-font.ts",
+      "types": "./dist/brand-font.d.ts",
+      "default": "./dist/brand-font.js"
+    },
+    "./diagram-renderer": {
+      "epic-source": "./diagram-renderer.ts",
+      "types": "./dist/diagram-renderer.d.ts",
+      "default": "./dist/diagram-renderer.js"
+    },
+    "./code-highlighting": {
+      "epic-source": "./code-highlighting.ts",
+      "types": "./dist/code-highlighting.d.ts",
+      "default": "./dist/code-highlighting.js"
+    },
+    "./links": {
+      "epic-source": "./links.ts",
+      "types": "./dist/links.d.ts",
+      "default": "./dist/links.js"
+    },
+    "./model-context": {
+      "epic-source": "./model-context.ts",
+      "types": "./dist/model-context.d.ts",
+      "default": "./dist/model-context.js"
+    },
+    "./contracts": {
+      "epic-source": "./contracts/epic-module.ts",
+      "types": "./dist/contracts/epic-module.d.ts",
+      "default": "./dist/contracts/epic-module.js"
+    },
+    "./chrome/*": {
+      "epic-source": "./chrome/*.tsx",
+      "types": "./dist/chrome/*.d.ts",
+      "default": "./dist/chrome/*.js"
+    },
+    "./router": {
+      "epic-source": "./router/route.ts",
+      "types": "./dist/router/route.d.ts",
+      "default": "./dist/router/route.js"
+    },
+    "./scope": {
+      "epic-source": "./scope.ts",
+      "types": "./dist/scope.d.ts",
+      "default": "./dist/scope.js"
+    },
+    "./tools": {
+      "epic-source": "./tools/tool-client.ts",
+      "types": "./dist/tools/tool-client.d.ts",
+      "default": "./dist/tools/tool-client.js"
+    },
+    "./tool-read": {
+      "epic-source": "./tools/tool-read.ts",
+      "types": "./dist/tools/tool-read.d.ts",
+      "default": "./dist/tools/tool-read.js"
+    },
+    "./launch-answers": {
+      "epic-source": "./tools/launch-answers.ts",
+      "types": "./dist/tools/launch-answers.d.ts",
+      "default": "./dist/tools/launch-answers.js"
+    },
+    "./host-view": {
+      "epic-source": "./tools/host-view.ts",
+      "types": "./dist/tools/host-view.d.ts",
+      "default": "./dist/tools/host-view.js"
+    },
+    "./payload": {
+      "epic-source": "./payload.ts",
+      "types": "./dist/payload.d.ts",
+      "default": "./dist/payload.js"
+    },
     "./theme.css": "./theme.css"
   },
+  "files": [
+    "dist",
+    "theme.css"
+  ],
   "devDependencies": {
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

@@ -1,4 +1,4 @@
-import { Input } from "./input"
+import { Input } from "./input.tsx"
 
 export function ExternalLinkFallback({ url }: { url: string }) {
   return <>

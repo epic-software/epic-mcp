@@ -1,9 +1,9 @@
 import type { ComponentProps, ReactNode } from "react"
 import { ExternalLink } from "lucide-react"
 
-import { Button } from "./button"
-import { useExternalLink } from "./use-external-link"
-import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
+import { Button } from "./button.tsx"
+import { useExternalLink } from "./use-external-link.tsx"
+import { ExternalLinkFallback } from "./external-link-fallback.tsx"
 
 export function ProviderLink({ url, openLink, children, variant = "outline", title, inline = false }: {
   url: string

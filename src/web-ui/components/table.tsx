@@ -1,5 +1,5 @@
 import * as React from "react"
-import { cn } from "../utils"
+import { cn } from "../utils.ts"
 
 function Table({ className, containerProps, ...props }: React.ComponentProps<"table"> & {
   containerProps?: React.ComponentProps<"div">

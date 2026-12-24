@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { cn } from "../utils"
+import { cn } from "../utils.ts"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 

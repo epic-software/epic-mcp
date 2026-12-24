@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "workspace": "node start-workspace.mjs",
-    "test": "node --test \"tests/*.test.ts\"",
+    "test": "node --conditions=epic-source --test \"tests/*.test.ts\"",
     "build": "tsc --noEmit && vite build && node ../../scripts/build/Build-Mermaid.mjs dist-mcp",
     "typecheck": "tsc --noEmit",
     "test:browser": "node ../../scripts/build/Build-Mermaid.mjs dist-mcp && playwright test --list --reporter=./tests/browser/requirement-reporter.ts && playwright test",
