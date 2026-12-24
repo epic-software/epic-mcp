@@ -172,7 +172,7 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled:
   </form>
 
   return <section aria-label="Upload dossier sources" className="self-start space-y-3 rounded-xl border bg-card p-4 text-card-foreground">
-    <h2 className="font-semibold">Upload documents</h2>
+    <h2 className="text-lg font-semibold tracking-tight">Upload documents</h2>
     <p className="text-sm text-muted-foreground">Drop Markdown files to upload to Dossier sources.</p>
     <MarkdownDropzone multiple maximumBytes={gateway.maximumUploadBytes} disabled={disabled || Boolean(pending)} onChoose={choose} />
     {status && <p role="status" className="wrap-anywhere text-sm text-muted-foreground">{status}</p>}

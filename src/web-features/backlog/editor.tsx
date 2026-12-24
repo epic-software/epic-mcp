@@ -36,14 +36,14 @@ function Choice({ name, label, initial, required, options, change, locked }: {
 }
 
 function Check({ name, label, initial }: { name: string; label: string; initial?: boolean }) {
-  return <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 shrink-0" name={name} defaultChecked={initial} />{label}</label>
+  return <label className="flex items-start gap-2 text-sm font-medium"><input type="checkbox" className="mt-1 shrink-0" name={name} defaultChecked={initial} />{label}</label>
 }
 
 function Checks({ options, label, name, initial }: { options: Named[]; label: string; name: string; initial?: string[] | null }) {
   if (!options.length) return null
   return <fieldset className="max-h-44 space-y-2 overflow-auto rounded-lg border p-3">
     <legend className="px-1 text-sm font-medium">{label}</legend>
-    {options.map(o => <label key={o.id} className="flex items-start gap-2 text-sm">
+    {options.map(o => <label key={o.id} className="flex items-start gap-2 text-sm font-medium">
       <input type="checkbox" name={name} value={o.id} className="mt-1 shrink-0" defaultChecked={initial?.includes(o.id)} />
       <span>{o.id} · {o.title}</span>
     </label>)}

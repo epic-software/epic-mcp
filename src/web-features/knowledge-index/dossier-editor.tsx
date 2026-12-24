@@ -145,7 +145,7 @@ export function DossierEditor({ initial, focusPageId, documents, sourcesAvailabl
   </div>
 
   return <form className="space-y-5" onSubmit={submit}>
-    <h1 className="text-xl font-semibold">{focusPageId ? "Create page" : initial.expectedRevisionId ? "Edit dossier" : "Create dossier"}</h1>
+    <h1 className="text-xl leading-[1.1] font-semibold tracking-[-0.045em]">{focusPageId ? "Create page" : initial.expectedRevisionId ? "Edit dossier" : "Create dossier"}</h1>
     <fieldset disabled={saving || unconfirmed} className="min-w-0 space-y-5">
       <div className="space-y-2">
         <Label htmlFor="dossier-title">Dossier title</Label>
@@ -161,7 +161,7 @@ export function DossierEditor({ initial, focusPageId, documents, sourcesAvailabl
       </div>
       {pages.map(({ page, parentPageId }, position) => <section key={page.id} className="min-w-0 space-y-3 rounded-lg border bg-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">{position === 0 ? "Main page" : "Subpage " + position}</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{position === 0 ? "Main page" : "Subpage " + position}</h2>
           {position > 0 && <div className="flex flex-wrap gap-1">
             <Button type="button" variant="outline" size="sm" onClick={() => setPages((current) => makeMainPage(current, position))}>Make main page</Button>
             <Button type="button" variant="ghost" size="icon-sm" aria-label="Move subpage up" disabled={siblingPosition(pages, position, -1) < 0}
@@ -224,11 +224,11 @@ export function DossierEditor({ initial, focusPageId, documents, sourcesAvailabl
       <Button type="button" variant="outline" size="sm"
         onClick={() => setPages((current) => [...current, { page: newPage() }])}><Plus aria-hidden />Add subpage</Button>
       <section className="space-y-2" aria-labelledby="dossier-source-heading">
-        <h2 id="dossier-source-heading" className="font-semibold">Attach sources</h2>
+        <h2 id="dossier-source-heading" className="text-lg font-semibold tracking-tight">Attach sources</h2>
         {sourcesAvailable && documents.length === 0 && <p className="text-sm text-muted-foreground">
           {mayUpload ? "Upload Markdown in Sources to attach it here." : "This index has no documents to attach."}
         </p>}
-        {documents.map((document) => <label key={document.id} className="flex items-start gap-2 rounded-md border bg-card px-3 py-2">
+        {documents.map((document) => <label key={document.id} className="flex items-start gap-2 rounded-md border bg-card px-3 py-2 text-sm font-medium">
           <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={sourceIds.includes(document.id)}
             onChange={(event) => {
               const checked = event.target.checked

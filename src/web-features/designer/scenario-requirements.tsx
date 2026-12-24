@@ -236,7 +236,7 @@ function HighlightedExcerpt({ path, excerpt }: { path: string; excerpt: string }
         }
       }} />
     </div>
-    {manualCopy && <label className="grid gap-2 p-3 text-xs">
+    {manualCopy && <label className="grid gap-2 p-3 text-xs font-medium">
       The browser blocked clipboard access. Copy the selected text manually.
       <Textarea ref={copyField} aria-label={`Full excerpt from ${path}`} readOnly value={excerpt} rows={6} className="font-mono" />
     </label>}

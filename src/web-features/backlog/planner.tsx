@@ -71,7 +71,7 @@ export function Planner(props: Props) {
     </div>}
     {!empty && <Summary rows={rows} show={show} />}
     {empty && <section className="rounded-xl border bg-accent p-6 text-accent-foreground">
-      <h2 className="text-lg font-semibold">{mayPlan ? "What should we work on next?" : "Nothing is planned yet"}</h2>
+      <h2 className="text-lg font-semibold tracking-tight">{mayPlan ? "What should we work on next?" : "Nothing is planned yet"}</h2>
       <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">{mayPlan
         ? "Capture an idea with just a title, or define a milestone and the conditions it must meet. Proposals stay in the inbox until you schedule them."
         : "The milestones, proposals and requirements of this backlog appear here."}</p>
@@ -83,7 +83,7 @@ export function Planner(props: Props) {
         </TabsTrigger>)}
       </TabsList>
       <TabsContent value={tab}>
-        {tab === "requirement" && !milestone && <label className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        {tab === "requirement" && !milestone && <label className="mb-3 flex flex-wrap items-center gap-2 text-sm font-medium">
           <span>Show requirements</span>
           <select className={selectClass} value={workspaceScope ? "workspace" : "backlog"}
             onChange={event => { setWorkspaceScope(event.target.value === "workspace"); setFilter("") }}>
@@ -139,7 +139,7 @@ function Listing({ tab, rows, filter, open, create, clear, pending }: {
   const next = needsMilestone || (needsGate && !rows.milestone.length) ? "milestone" : needsGate ? "gate" : tab
   return <section className="overflow-hidden rounded-xl border bg-card shadow-xs" aria-label={tabs[tab]}>
     <div className="flex flex-wrap items-center gap-2 p-3 sm:p-4">
-      <label className="relative min-w-40 flex-1">
+      <label className="relative min-w-40 flex-1 text-sm font-normal">
         <Search aria-hidden className="absolute top-2.5 left-3 size-4 text-muted-foreground" />
         <Input type="search" aria-label={"Search " + tabs[tab]} placeholder={"Search " + tabs[tab].toLowerCase()} className="pl-9"
           value={query} onChange={e => { setQuery(e.target.value); setPage(0) }} />

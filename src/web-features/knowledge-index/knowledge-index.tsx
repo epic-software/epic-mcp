@@ -684,7 +684,7 @@ export function KnowledgeIndexes({ gateway, location: route, navigation, emptyGu
               }}>Refresh uploaded document</Button>}
             {activeDocument ? <DocumentReader document={activeDocument} markdown={documentRead.data?.markdown} error={documentRead.error?.message} ended={Boolean(liveEnded)} />
               : <section>
-                <h1 className="text-lg font-semibold">Sources</h1>
+                <h1 className="text-lg leading-[1.1] font-semibold tracking-[-0.045em]">Sources</h1>
                 {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}
                 {folders.length > 0 && may.upload ? <div className="mt-5">
                   <MarkdownDropzone maximumBytes={gateway.maximumUploadBytes} disabled={toolbarBusy || Boolean(uploadRetry)} onChoose={([file]) => openAction("upload", file)} />
@@ -694,10 +694,10 @@ export function KnowledgeIndexes({ gateway, location: route, navigation, emptyGu
               </section>}
           </div>
         </> : missing ? <div className="p-5">
-          <h1 className="text-lg font-semibold">Index not found</h1>
+          <h1 className="text-lg leading-[1.1] font-semibold tracking-[-0.045em]">Index not found</h1>
           <p className="mt-1 text-sm text-muted-foreground">This workspace has no index with this key. Choose one of its indexes.</p>
         </div> : <div className="p-5">
-          <h1 className="text-lg font-semibold">Workspaces</h1>
+          <h1 className="text-lg leading-[1.1] font-semibold tracking-[-0.045em]">Workspaces</h1>
           <p role={workspaceUnavailable ? "alert" : undefined} className="mt-1 text-sm text-muted-foreground">{workspaceUnavailable
             ? "The requested workspace is unavailable." : catalog.workspaces.length ? "Select a workspace." : "There is no workspace to show."}</p>
         </div>

@@ -18,7 +18,7 @@ import type { Scenario, ScenarioNarrative, ScenarioScope, WorkItemProviderRead }
 function FactList({ title, values }: { title: string; values: string[] }) {
   if (!values.length) return null
   return <section className="space-y-2">
-    <h2 className="text-sm font-semibold">{title}</h2>
+    <h2 className="text-sm font-semibold tracking-tight">{title}</h2>
     <ul className="list-disc space-y-1 ps-4 text-sm text-muted-foreground">
       {values.map((value, index) => <li key={index}>{value}</li>)}
     </ul>
@@ -87,7 +87,7 @@ export function ScenarioDetail({ gateway, scope, scenario, workItemProviders, on
         <ScenarioOverview narrative={narrative} />
       </TabsContent>
       <TabsContent value="process" className="space-y-4">
-        <h2 className="text-lg font-semibold">Process details &amp; visualization</h2>
+        <h2 className="text-lg font-semibold tracking-tight">Process details &amp; visualization</h2>
         <Tabs defaultValue={stepsOpen ? "steps" : "visualization"}>
           <TabsList aria-label="Process views">
             <TabsTrigger value="visualization">Visualization</TabsTrigger>
@@ -142,7 +142,7 @@ function ScenarioOverview({ narrative }: { narrative: ScenarioNarrative }) {
     </div>
 
     {narrative.alternativeOutcomes.length > 0 && <section className="space-y-3 border-t pt-4">
-      <h2 className="text-sm font-semibold">Alternative outcomes</h2>
+      <h2 className="text-sm font-semibold tracking-tight">Alternative outcomes</h2>
       <dl className="grid gap-3 sm:grid-cols-2">
         {narrative.alternativeOutcomes.map((item, index) => <div className="rounded-lg border bg-card p-3 text-sm" key={index}>
           <dt className="font-medium">{item.title}</dt>
@@ -153,7 +153,7 @@ function ScenarioOverview({ narrative }: { narrative: ScenarioNarrative }) {
     {narrative.openQuestions.length > 0 && <FactList title="Open questions"
       values={narrative.openQuestions.map(item => `${item.question} ${item.blocks}`)} />}
     {narrative.sourceSections && <section className="space-y-1 border-t pt-4">
-      <h2 className="text-sm font-semibold">Index source</h2>
+      <h2 className="text-sm font-semibold tracking-tight">Index source</h2>
       <p className="whitespace-pre-wrap text-sm text-muted-foreground">{narrative.sourceSections}</p>
     </section>}
   </div>

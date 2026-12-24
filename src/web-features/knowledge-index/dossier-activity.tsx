@@ -55,7 +55,7 @@ export function DossierActivity({ scope, gateway }: { scope: DossierScope; gatew
 
   return <section aria-labelledby="dossier-activity-heading" className="space-y-5">
     <header className="space-y-1">
-      <h2 id="dossier-activity-heading" className="text-xl font-semibold">Activity log</h2>
+      <h2 id="dossier-activity-heading" className="text-xl font-semibold tracking-tight">Activity log</h2>
       <p className="text-sm text-muted-foreground">Saved revisions, newest first.</p>
     </header>
     {page && (page.revisions.length ? <ol aria-label="Dossier revisions" className="ms-4 space-y-4 border-s ps-6">

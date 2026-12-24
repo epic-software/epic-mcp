@@ -230,7 +230,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
       <p role="status" className="border-b px-5 py-4 text-sm text-muted-foreground">{unavailable.message}</p>
       {indexes.map(index => <section key={indexKey(index)} aria-label={index.title}
         className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-5 py-2">
-        <h2 className="wrap-anywhere text-sm font-medium">{index.title}</h2>
+        <h2 className="wrap-anywhere text-sm font-medium tracking-tight">{index.title}</h2>
         <Button type="button" size="sm" variant="ghost" onClick={() => onSources(index)}><FolderOpen aria-hidden /> Sources</Button>
       </section>)}
     </section>
@@ -268,7 +268,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
             title.toLowerCase().includes(term) || (description ?? "").toLowerCase().includes(term)) : []
           return <section key={indexKey(index)} aria-label={index.title}>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-5 py-2">
-              <h2 className="wrap-anywhere text-sm font-medium">{index.title}</h2>
+              <h2 className="wrap-anywhere text-sm font-medium tracking-tight">{index.title}</h2>
               {LocalCopyMark && <LocalCopyMark kind="index" index={index} />}
               <div className="flex flex-wrap items-center gap-1">
                 <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onSources(index)}>

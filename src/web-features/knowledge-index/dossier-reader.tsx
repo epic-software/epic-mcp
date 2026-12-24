@@ -79,7 +79,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
       {sourceFeedback}
       {selectedSection === "activity" ? <DossierActivity scope={scope} gateway={gateway} />
         : selectedSection === "uploads" ? <section aria-labelledby="dossier-uploads-heading" className="space-y-4">
-          <h2 id="dossier-uploads-heading" className="text-xl font-semibold">{mayUpload ? "Uploads & sources" : "Sources"}</h2>
+          <h2 id="dossier-uploads-heading" className="text-xl font-semibold tracking-tight">{mayUpload ? "Uploads & sources" : "Sources"}</h2>
           <div className={uploadBox ? "grid items-start gap-5 @xl:grid-cols-[minmax(0,1fr)_18rem]" : undefined}>
             <section aria-labelledby="dossier-attached-sources-heading" className="min-w-0 space-y-3 rounded-xl border bg-card p-4 text-card-foreground">
               <h3 id="dossier-attached-sources-heading" className="font-semibold">Attached sources</h3>
@@ -99,7 +99,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
         </section>
         : target?.kind === "page" ? <>
           {folderPage && <>
-            <h2 className="wrap-anywhere text-xl font-semibold">{target.link.title}</h2>
+            <h2 className="wrap-anywhere text-xl font-semibold tracking-tight">{target.link.title}</h2>
             <section aria-labelledby="dossier-input-sources-heading" className="space-y-3 rounded-xl border bg-card p-4 text-card-foreground sm:p-5">
               <h3 id="dossier-input-sources-heading" className="font-semibold">Input sources</h3>
               <p className="text-sm text-muted-foreground">Files attached to this dossier revision.</p>
@@ -120,11 +120,11 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
             {uploadBox}
             <section aria-label="Dossier overview" className="min-w-0 space-y-4 rounded-xl border bg-card p-4 text-card-foreground sm:p-5">
               <div className="space-y-2">
-                <h2 className="font-semibold">Description</h2>
+                <h2 className="text-lg font-semibold tracking-tight">Description</h2>
                 <p className="whitespace-pre-wrap wrap-anywhere text-sm text-muted-foreground">{view.dossier.description || "No description provided."}</p>
               </div>
               <div className="space-y-2 border-t pt-4">
-                <h2 className="font-semibold">Executive summary</h2>
+                <h2 className="text-lg font-semibold tracking-tight">Executive summary</h2>
                 <Markdown markdown={view.executiveSummary} emptyMessage={maySave || mayUpload
                   ? "Add the required executive summary when editing this dossier or uploading its first source."
                   : "No executive summary provided."} />
@@ -200,7 +200,7 @@ function DossierSourceTable({ sources, documents, folders, disabled, onSource }:
 
 function AuthoredPage({ page, onSource, hideTitle }: { page: DossierPage; onSource: (id: string) => void; hideTitle?: boolean }) {
   return <article className="space-y-4">
-    {!hideTitle && <h2 className="wrap-anywhere text-lg font-semibold">{page.title}</h2>}
+    {!hideTitle && <h2 className="wrap-anywhere text-lg font-semibold tracking-tight">{page.title}</h2>}
     <Markdown markdown={page.markdown} emptyMessage="This page is empty." />
     {page.statements.some((statement) => statement.sources.length > 0) && <details className="space-y-3 rounded-lg border p-4">
       <summary className="cursor-pointer font-semibold">Cited evidence</summary>
@@ -243,7 +243,7 @@ function DossierTarget({ target, scope, revisionId, gateway, onSource, hideTitle
   </div>
   if (page) return <AuthoredPage page={page} onSource={onSource} hideTitle={hideTitle} />
   if (target.kind === "source" && markdown !== undefined) return <article className="space-y-4">
-    <h2 className="wrap-anywhere text-lg font-semibold">{target.source.originalFileName}</h2>
+    <h2 className="wrap-anywhere text-lg font-semibold tracking-tight">{target.source.originalFileName}</h2>
     <UploadedMarkdown markdown={markdown} emptyMessage="This source is empty." />
   </article>
   return <p role="status" className="text-sm text-muted-foreground">Loading dossier content…</p>

@@ -90,7 +90,7 @@ export function Backlog({ gateway, catalog, location, navigation }: {
     disabled={loading} onClick={() => { catalog.reload(); read.reload() }}><RefreshCw aria-hidden className={loading ? "animate-spin" : ""} /></Button>}>
     <div className="mx-auto w-full max-w-[1272px] space-y-4 p-4 sm:p-6">
       {error ? <div role="alert" className="space-y-3 rounded-xl border p-6 text-sm">
-        <h2 className="font-semibold">Milestones unavailable</h2>
+        <h2 className="text-lg font-semibold tracking-tight">Milestones unavailable</h2>
         <p>{error.message}</p>
         {retryHelps(error) && <Button variant="outline" onClick={catalog.error ? catalog.reload : read.reload}>Retry</Button>}
       </div> : current && read.data ? <Planner key={current.id + "/" + backlogId} data={read.data}
