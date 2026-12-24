@@ -69,7 +69,7 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
     </button>
   }
   function action(label: string, destination: Panel) {
-    return <Button type="button" size="sm" variant="outline" className="h-auto max-w-full py-2 text-left text-[0.8125rem] leading-normal font-semibold whitespace-normal"
+    return <Button type="button" size="sm" variant="outline" className="h-auto max-w-full rounded-2xl py-2 text-left text-[0.8125rem] leading-normal font-semibold whitespace-normal"
       data-backlog-link={JSON.stringify(destination)} onClick={() => open({ ...destination, edit: true })}>{label}</Button>
   }
   function progress(p: Progress) {

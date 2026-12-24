@@ -93,7 +93,7 @@ export function Summary({ rows, show }: { rows: Record<Tab, Row[]>; show: (tab: 
         const Icon = tab === "gate" ? Layers : ListChecks
         return <button key={tab} type="button" onClick={() => show(tab)}
           className="group flex cursor-pointer items-center gap-3 py-4 text-left sm:gap-4">
-          <span className={tab === "gate" ? "rounded-xl bg-accent p-2.5 text-primary" : "rounded-xl bg-violet-500/10 p-2.5 text-violet-500"}><Icon className="size-5" aria-hidden /></span>
+          <span className={tab === "gate" ? "rounded-xl bg-accent p-2.5 text-primary" : "rounded-xl bg-violet/12 p-2.5 text-violet"}><Icon className="size-5" aria-hidden /></span>
           <span className="min-w-0 flex-1 space-y-3">
             <span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
               <strong className="text-sm font-semibold group-hover:underline">{tab === "gate" ? "Milestone gates" : "Acceptance tests"}</strong>

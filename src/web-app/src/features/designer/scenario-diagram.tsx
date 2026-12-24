@@ -11,15 +11,16 @@ function diagramAppearance(theme: Theme): DiagramAppearance {
   return {
     theme: "base",
     look: "classic",
+    // Mermaid cannot read custom properties. These are the values of the token named beside each one.
     themeVariables: {
       darkMode: dark,
       fontFamily: '"Segoe UI", Arial, sans-serif',
       fontSize: "16px",
-      primaryColor: dark ? "#203847" : "#f0f9ff",
-      primaryTextColor: dark ? "#e3e7eb" : "#202a3b",
-      primaryBorderColor: dark ? "#668096" : "#7185a0",
-      lineColor: dark ? "#aeb7c5" : "#64748b",
-      edgeLabelBackground: dark ? "#141619" : "#ffffff",
+      primaryColor: dark ? "#22364b" : "#e0eaf5", // --accent
+      primaryTextColor: dark ? "#f2f5fa" : "#111827", // --foreground
+      primaryBorderColor: dark ? "#6e7d8e" : "#8c99a9", // --input
+      lineColor: dark ? "#a9b6c5" : "#58687c", // --muted-foreground
+      edgeLabelBackground: dark ? "#101a26" : "#ffffff", // --card
     },
     themeCSS: ".node rect.label-container { rx: 6px; ry: 6px; }",
     flowchart: { curve: "rounded", padding: 6, nodeSpacing: 14, rankSpacing: 28, wrappingWidth: 121 },

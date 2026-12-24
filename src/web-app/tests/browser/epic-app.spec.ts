@@ -1410,7 +1410,7 @@ test("Designer traces shared requirements by step and opens Git evidence without
 
   const assessment = panel.locator('[data-slot="collapsible"]').filter({ hasText: "The handler preserves the delivery point." })
   const evidence = assessment.getByRole("button", { name: "Show Git evidence" })
-  await expect(evidence).toHaveCSS("background-color", "rgb(224, 242, 254)")
+  await expect(evidence).toHaveCSS("background-color", "rgb(232, 238, 245)")
   await expect(evidence).toHaveAttribute("aria-expanded", "false")
   await expect(page.locator("body")).toHaveAttribute("data-implementation-reads", "[]")
   await evidence.press("Enter")
@@ -1437,7 +1437,7 @@ test("Designer traces shared requirements by step and opens Git evidence without
   expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
   await app.getByRole("button", { name: "Switch to dark theme" }).click()
   const hideEvidence = panel.getByRole("button", { name: "Hide Git evidence" })
-  await expect(hideEvidence).toHaveCSS("background-color", "rgb(32, 56, 71)")
+  await expect(hideEvidence).toHaveCSS("background-color", "rgb(24, 37, 53)")
   await expect(keyword).not.toHaveCSS("color", lightKeyword)
   await hideEvidence.click()
   await expect(excerpt).toBeHidden()

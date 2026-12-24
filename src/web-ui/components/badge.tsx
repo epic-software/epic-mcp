@@ -15,6 +15,8 @@ const badgeVariants = cva(
           "bg-destructive text-destructive-foreground focus-visible:ring-destructive/40 [a&]:hover:bg-destructive/90",
         outline:
           "border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
+        /** The status pill: the text sets the tone and the fill is a tenth of it. */
+        status: "bg-[color-mix(in_srgb,currentColor_10%,var(--card))]",
         ghost: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         link: "text-primary underline-offset-4 [a&]:hover:underline",
       },

@@ -15,7 +15,7 @@ const sections = [
 ] as const
 
 const menuTextSize = "text-xs"
-const menuRow = `${menuTextSize} h-auto min-w-0 justify-start px-2 py-1.5 text-start whitespace-normal hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground`
+const menuRow = `${menuTextSize} h-auto min-w-0 justify-start rounded-md px-2 py-1.5 text-start whitespace-normal hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-accent aria-[current=page]:text-signal`
 
 type PageListProps = {
   pages: Map<string | null, DossierLink[]>

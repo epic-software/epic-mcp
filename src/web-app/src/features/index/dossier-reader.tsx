@@ -82,7 +82,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
               <h3 id="dossier-attached-sources-heading" className="font-semibold">Attached sources</h3>
               {view.sources.length > 0 ? <ul className="space-y-1">{view.sources.map((source) => <li key={source.id}>
                 <Button type="button" variant={selectedSource === source.id ? "secondary" : "ghost"}
-                  className="h-auto min-h-9 w-full justify-start px-2 text-start whitespace-normal"
+                  className="h-auto min-h-9 w-full justify-start rounded-md px-2 text-start whitespace-normal"
                   aria-current={selectedSource === source.id ? "true" : undefined}
                   disabled={navigationBusy} onClick={() => openSource(source.id)}>
                   <FileText aria-hidden /><span className="min-w-0 wrap-anywhere">{source.originalFileName}</span>
@@ -144,7 +144,7 @@ function DossierContents({ pages, parent, disabled, onPage }: {
   return <ol className="list-decimal space-y-1 ps-5 text-sm marker:text-muted-foreground">
     {children.map((page) => <li key={page.pageId}>
       <Button type="button" variant="link" disabled={disabled} onClick={() => onPage(page)}
-        className="h-auto justify-start px-1 py-1 text-start whitespace-normal wrap-anywhere">{page.title}</Button>
+        className="h-auto justify-start rounded-md px-1 py-1 text-start whitespace-normal wrap-anywhere">{page.title}</Button>
       <DossierContents pages={pages} parent={page.pageId} disabled={disabled} onPage={onPage} />
     </li>)}
   </ol>

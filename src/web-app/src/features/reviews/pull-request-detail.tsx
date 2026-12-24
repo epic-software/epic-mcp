@@ -25,15 +25,15 @@ import { formatReviewDate } from "./finding-navigation"
 import { lineTotals, pullRequestReviewState, reviewerVote } from "./pull-request-detail"
 
 const tones = {
-  warning: "border-amber-500/25 bg-amber-500/10 text-foreground [&>svg]:text-amber-600 dark:[&>svg]:text-amber-300",
-  success: "border-emerald-500/25 bg-emerald-500/10 text-foreground [&>svg]:text-emerald-600 dark:[&>svg]:text-emerald-300",
+  warning: "border-amber/25 bg-amber/10 text-foreground [&>svg]:text-amber",
+  success: "border-positive/25 bg-positive/10 text-foreground [&>svg]:text-positive",
   neutral: "border-border bg-muted/30 text-foreground [&>svg]:text-muted-foreground",
 }
 
 function LineCount({ value, kind, sign }: { value: number | null; kind: string; sign: string }) {
   return <span aria-label={value === null ? `${kind} line count unavailable` : `${value} lines ${kind}`}
     title={value === null ? "Line count unavailable" : undefined}
-    className={`font-mono text-xs tabular-nums ${kind === "added" ? "text-emerald-700 dark:text-emerald-300" : kind === "modified" ? "text-amber-700 dark:text-amber-300" : "text-rose-700 dark:text-rose-300"}`}>
+    className={`font-mono text-xs tabular-nums ${kind === "added" ? "text-positive" : kind === "modified" ? "text-amber" : "text-destructive"}`}>
     {value === null ? "?" : `${sign}${value}`}
   </span>
 }
@@ -141,7 +141,7 @@ function PullRequestDetailContent({ detail, openLink, worktreeAction }: {
               <div key={index} className="flex flex-wrap items-center justify-between gap-3 border-b p-4 last:border-b-0">
                 <div className="flex min-w-0 items-center gap-3"><span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted text-xs font-medium">{reviewer.displayName.split(" ").map(name => name[0]).slice(0, 2).join("")}</span>
                   <span className="break-words text-sm">{reviewer.displayName}</span>{reviewer.isRequired && <Badge variant="outline" className="text-[10px]">Required</Badge>}</div>
-                <span className={`text-xs ${reviewer.vote >= 5 ? "text-emerald-700 dark:text-emerald-300" : reviewer.vote < 0 ? "text-rose-700 dark:text-rose-300" : "text-muted-foreground"}`}>{reviewerVote(reviewer.vote)}</span>
+                <span className={`text-xs ${reviewer.vote >= 5 ? "text-positive" : reviewer.vote < 0 ? "text-destructive" : "text-muted-foreground"}`}>{reviewerVote(reviewer.vote)}</span>
               </div>)}
           </Card>
           {data.policies.length > 0 && <Card className="gap-0 py-0 shadow-none">{data.policies.map((policy, index) =>
@@ -153,7 +153,7 @@ function PullRequestDetailContent({ detail, openLink, worktreeAction }: {
       </div>
       <Card className="gap-5 rounded-2xl shadow-none xl:sticky xl:top-6" aria-label="Pull request summary">
         <CardHeader className="gap-3 px-5">
-          <p className={`flex items-center gap-2 text-xs font-medium ${state.tone === "warning" ? "text-amber-700 dark:text-amber-300" : state.tone === "success" ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}`}><StatusIcon aria-hidden="true" className="size-4" />{state.title}</p>
+          <p className={`flex items-center gap-2 text-xs font-medium ${state.tone === "warning" ? "text-amber" : state.tone === "success" ? "text-positive" : "text-muted-foreground"}`}><StatusIcon aria-hidden="true" className="size-4" />{state.title}</p>
           <CardTitle className="text-xl">{state.required === null ? `${state.approved} approvals` : `${state.approved} of ${state.required} approvals`}</CardTitle>
           <p className="text-sm leading-relaxed text-muted-foreground">{state.pending.length ? `${state.pending.map(person => person.displayName).join(", ")}: review pending.` : "See reviewer decisions below."}</p>
         </CardHeader>

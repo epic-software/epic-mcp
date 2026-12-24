@@ -246,8 +246,8 @@ function WorktreeItem({ worktree, repositoryId, checkoutActions, deleteAction, m
       {!worktree.missing && hasMetrics && <dl aria-label="Worktree metrics" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <WorktreeStat label="Changed files">{worktree.changedFiles ?? "Unavailable"}</WorktreeStat>
         <WorktreeStat label="Lines">{worktree.addedLines == null || worktree.deletedLines == null ? "Unavailable"
-          : <><span className="text-emerald-700 dark:text-emerald-300" aria-label={worktree.addedLines + " added"}>+{worktree.addedLines}</span>{" "}
-            <span className="text-rose-700 dark:text-rose-300" aria-label={worktree.deletedLines + " deleted"}>-{worktree.deletedLines}</span></>}
+          : <><span className="text-positive" aria-label={worktree.addedLines + " added"}>+{worktree.addedLines}</span>{" "}
+            <span className="text-destructive" aria-label={worktree.deletedLines + " deleted"}>-{worktree.deletedLines}</span></>}
         </WorktreeStat>
         <WorktreeStat label="Commits">{worktree.commitsAhead ?? "Unavailable"}</WorktreeStat>
         {(worktree.uncommitted ?? 0) > 0 && <WorktreeStat label="Uncommitted">{worktree.uncommitted}</WorktreeStat>}

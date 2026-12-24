@@ -31,7 +31,7 @@ function ScenarioBranch({ title, containsCurrent, section, children, drop, overv
           </CollapsibleTrigger>}
         </> : <CollapsibleTrigger asChild>
           <SidebarMenuSubButton className={`${menuRow} gap-1.5 font-semibold ${section ? "bg-sidebar-foreground/5" : ""}`}>
-            <button type="button" className="group/branch data-current:data-[state=closed]:bg-sidebar-accent"
+            <button type="button" className="group/branch data-current:data-[state=closed]:bg-accent data-current:data-[state=closed]:text-signal"
               data-current={containsCurrent || undefined}>
               <ChevronRight className="text-muted-foreground motion-safe:transition-transform group-data-[state=open]/branch:rotate-90" aria-hidden />
               {title}

@@ -35,7 +35,7 @@ export function SettingsPage({ scopes, workspace, withoutWorkspace, href, gatewa
       : !pages ? <p role="status" className="text-sm text-muted-foreground">Loading settings pages...</p>
       : pages.length === 0 ? <p className="text-sm text-muted-foreground">No settings pages are available for the selected modules.</p>
       : <><label className="grid max-w-sm gap-2 text-sm font-medium">Settings page
-        <select aria-label="Settings page" className="h-10 rounded-md border bg-background px-3" value={selected} disabled={saving} onChange={event => setSelected(event.target.value)}>
+        <select aria-label="Settings page" className="h-10 rounded-lg border border-input bg-background focus-visible:outline-2 focus-visible:outline-ring px-3" value={selected} disabled={saving} onChange={event => setSelected(event.target.value)}>
           {pages.map(value => <option key={value.id} value={value.id}>{value.title}</option>)}
         </select></label>
         {page && (page.scope !== "workspace" ? <InstallationSettingsForm key={page.id} page={page} scope={scopes.launch} {...form} />

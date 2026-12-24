@@ -141,7 +141,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
         </div>
       </div> : <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
         <form className="mt-[clamp(1.75rem,5vh,3.5rem)] flex w-full max-w-[30.6rem] flex-col items-center gap-[clamp(1.5rem,4vh,3rem)]" onSubmit={launch}>
-          <Card className="w-full gap-0 rounded-2xl border-border bg-card py-0 text-foreground shadow-[0_16px_48px_#00000040]">
+          <Card className="w-full gap-0 rounded-2xl py-0 shadow-(--shadow-overlay)">
             <CardContent className="px-4 sm:px-7">
               <div className="flex items-center gap-3 py-6 sm:gap-5">
                 <WorkspaceFlask />
@@ -159,7 +159,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
                       <Folder aria-hidden="true" className="size-4 shrink-0" />
                       <span title={repository.path} className="min-w-0 flex-1 truncate">{repository.path}</span>
                       <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${repository.path}`} disabled={formLocked}
-                        className="hover:bg-accent hover:text-foreground" onClick={() => { setRepositories(current => current.filter(item => item.path !== repository.path)); setError("") }}>
+                        className="hover:bg-muted hover:text-foreground" onClick={() => { setRepositories(current => current.filter(item => item.path !== repository.path)); setError("") }}>
                         <X aria-hidden="true" />
                       </Button>
                     </div>
@@ -181,7 +181,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
                 ))}
                 <li className="py-2">
                   <DialogTrigger asChild>
-                    <Button type="button" variant="ghost" className="h-12 w-full justify-start rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground" disabled={formLocked}>
+                    <Button type="button" variant="ghost" className="h-12 w-full justify-start rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground" disabled={formLocked}>
                       <FolderPlus aria-hidden="true" />
                       Add repository
                       <ArrowRight aria-hidden="true" className="ml-auto" />

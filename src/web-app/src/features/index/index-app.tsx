@@ -541,7 +541,7 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
       <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Folders</h2>
       {folders.map((folder) => <Collapsible key={folder.id} defaultOpen>
         <CollapsibleTrigger asChild>
-          <Button variant="ghost" size="sm" className="group w-full justify-start px-2 font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
+          <Button variant="ghost" size="sm" className="group w-full justify-start rounded-md px-2 font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
             <ChevronRight className="motion-safe:transition-transform group-data-[state=open]:rotate-90" aria-hidden />
             <Folder aria-hidden /><span className="truncate">{folder.name}</span>
           </Button>
@@ -549,7 +549,7 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
         <CollapsibleContent className="ms-4 border-s border-sidebar-border ps-2">
           {documents.filter((item) => item.folderId === folder.id).map((item) =>
             <Button key={item.id} variant="ghost" size="sm"
-              className="w-full justify-start px-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground" title={item.originalFileName}
+              className="w-full justify-start rounded-md px-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-accent aria-[current=page]:text-signal" title={item.originalFileName}
               aria-current={item.id === activeDocument?.id ? "page" : undefined}
               disabled={toolbarBusy} onClick={() => navigate({ view: "sources", workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: item.id })}>
               <FileText aria-hidden /><span className="truncate">{item.originalFileName}</span>
@@ -568,14 +568,14 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
         <nav aria-label="Indexes" className="space-y-2">
           <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Indexes</h2>
           <ul className="space-y-1">
-            <li><Button type="button" variant={!index ? "secondary" : "ghost"}
-              className="w-full justify-start gap-2 px-2" aria-current={!index ? "page" : undefined}
+            <li><Button type="button" variant="ghost"
+              className="w-full justify-start gap-2 rounded-md px-2 hover:bg-sidebar-accent aria-[current=page]:bg-accent aria-[current=page]:text-signal" aria-current={!index ? "page" : undefined}
               disabled={toolbarBusy} onClick={openDashboard}>
               <LayoutDashboard className="text-muted-foreground" aria-hidden /> Dashboard
             </Button></li>
             {indexes.map((item) => <li key={indexKey(item)}>
-              <Button type="button" variant={index && indexKey(item) === indexKey(index) ? "secondary" : "ghost"}
-                className="w-full justify-start gap-2 px-2" title={item.title}
+              <Button type="button" variant="ghost"
+                className="w-full justify-start gap-2 rounded-md px-2 hover:bg-sidebar-accent aria-[current=page]:bg-accent aria-[current=page]:text-signal" title={item.title}
                 aria-current={index && indexKey(item) === indexKey(index) ? "page" : undefined} disabled={toolbarBusy}
                 onClick={() => navigate(indexDestination("index", item))}>
                 <BookOpen className="text-muted-foreground" aria-hidden />

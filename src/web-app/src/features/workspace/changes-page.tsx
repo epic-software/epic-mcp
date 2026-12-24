@@ -190,9 +190,9 @@ function PatchLines({ text }: { text: string }) {
   return <pre aria-label="Unified diff" tabIndex={0} className="max-h-[65vh] overflow-auto py-2 text-xs leading-6">
     <code className="block min-w-max">{rows.map((row, index) => <span key={index}
       className={cn("grid grid-cols-[3rem_3rem_1.5rem_minmax(0,1fr)] pr-4",
-        row.kind === "hunk" && "bg-sky-50 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200",
-        row.kind === "addition" && "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200",
-        row.kind === "deletion" && "bg-red-50 text-red-900 dark:bg-red-950/60 dark:text-red-200",
+        row.kind === "hunk" && "bg-signal/7",
+        row.kind === "addition" && "bg-positive/7",
+        row.kind === "deletion" && "bg-destructive/7",
         row.kind === "annotation" && "text-muted-foreground",
       )}>
       <span aria-hidden="true" className="select-none pr-2 text-right text-muted-foreground">{row.oldLine}</span>

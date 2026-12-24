@@ -11,7 +11,7 @@ const choices = ["Proposal", "Work", "Action", "Question", "Commitment", "Findin
 const states = ["Proposed", "Considering", "Planned", "In progress", "Completed", "Deferred", "Rejected", "Superseded"]
 const basics = ["Explicit", "Team mapping", "Derived", "Assumption", "Proposed"]
 const resultChoices = { Implementation: ["Implemented", "Partial", "Absent"], Verification: ["Verified", "Partial", "Failed", "Open"] }
-const selectClass = "h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring"
+const selectClass = "h-9 w-full min-w-0 rounded-lg border border-input bg-background focus-visible:outline-2 focus-visible:outline-ring px-2 text-sm"
 
 function Field({ name, label, initial, required, area, date, locked }: {
   name: string; label: string; initial?: string | null; required?: boolean; area?: boolean; date?: boolean; locked?: boolean

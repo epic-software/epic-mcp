@@ -14,9 +14,9 @@ import { ReferencedWorkItems } from "./scenario-work-items"
 import type { ScenarioScope } from "./scenario-model"
 
 const assessmentStatuses: Record<ImplementationUpdate["assessment"], { label: string; tone: string }> = {
-  Implemented: { label: "Implemented", tone: "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200" },
-  Partial: { label: "Partially implemented", tone: "border-orange-200 bg-orange-50 text-orange-900 dark:border-orange-900 dark:bg-orange-950/60 dark:text-orange-200" },
-  NoImplementationFound: { label: "Not implemented", tone: "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200" },
+  Implemented: { label: "Implemented", tone: "text-positive" },
+  Partial: { label: "Partially implemented", tone: "text-amber" },
+  NoImplementationFound: { label: "Not implemented", tone: "text-destructive" },
 }
 
 function groupBy<T>(items: T[], keyOf: (item: T) => string) {
@@ -111,7 +111,7 @@ function RequirementEvidence({ app, workspaceId, update }: {
           <code className="min-w-0 wrap-anywhere">{baseline.refName}</code>
         </div>
       </div>
-      <Badge variant="outline" className={`max-w-28 justify-self-end px-2.5 text-center whitespace-normal sm:max-w-none ${status.tone}`}>
+      <Badge variant="status" className={`max-w-28 justify-self-end px-2.5 text-center whitespace-normal sm:max-w-none ${status.tone}`}>
         {status.label}
       </Badge>
     </div>

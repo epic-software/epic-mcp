@@ -54,7 +54,7 @@ export function FolderPicker({ title, browseFolders, onSelect }: {
         {loading ? <p role="status" className="px-2 text-sm text-muted-foreground">Loading folders…</p>
           : listing?.folders.length ? <ul aria-label="Folders" className="max-h-[40dvh] overflow-auto rounded-md border border-border p-1">
             {listing.folders.map((folder) => <li key={folder.path}>
-              <Button type="button" variant="ghost" className="w-full justify-start text-left" onClick={() => navigate(folder.path)}>
+              <Button type="button" variant="ghost" className="w-full justify-start rounded-md text-left" onClick={() => navigate(folder.path)}>
                 <Folder aria-hidden="true" className="text-primary" /><span className="truncate">{folder.name}</span>
               </Button>
             </li>)}
