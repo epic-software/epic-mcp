@@ -24,7 +24,8 @@ function WorkItemLink({ item }: { item: WorkItem }) {
   </ProviderLink>
 }
 
-export function ReferencedWorkItems({ references }: { references?: WorkItemReference[] }) {
+/** `readAtProvider` is false for a server that reaches no provider. Whatever it answers was recorded, also without the word of the record. */
+export function ReferencedWorkItems({ references, readAtProvider }: { references?: WorkItemReference[]; readAtProvider: boolean }) {
   if (!references?.length) return null
   const items = references.flatMap(({ referenceId, item, recorded }) => item ? [{ referenceId, item, recorded }] : [])
   const unread = references.length - items.length
@@ -34,7 +35,8 @@ export function ReferencedWorkItems({ references }: { references?: WorkItemRefer
     {items.map(({ referenceId, item, recorded }, index) => <Fragment key={referenceId}>
       {index > 0 && ", "}
       <WorkItemLink item={item} />
-      {recorded && <> <RecordedNote inline act="recorded" by={recorded.recordedBy} at={recorded.recordedAtUtc} /></>}
+      {recorded ? <> <RecordedNote inline act="recorded" by={recorded.recordedBy} at={recorded.recordedAtUtc} /></>
+        : !readAtProvider && <span className="text-xs"> (as recorded)</span>}
     </Fragment>)}
     {unread > 0 && <>{items.length > 0 && ", "}{unread} {unread === 1 ? "work item" : "work items"} that could not be loaded</>}
   </div>
@@ -121,14 +123,14 @@ export function useScenarioWorkItems(gateway: DesignerGateway, scope: ScenarioSc
     }, "Could not remove the work-item link.")
   }
 
-  return { shown: absent !== undefined || available, absent, result, providers, connections, linkable: workItems?.link !== undefined && connections.length > 0,
+  return { shown: absent !== undefined || available, absent, result, providers, reachesProviders, connections, linkable: workItems?.link !== undefined && connections.length > 0,
     providerConnectionId, setSelectedConnection, locator, setLocator, saving, error, note, link, unlink }
 }
 
 export function ScenarioWorkItems({ workItems }: { workItems: ReturnType<typeof useScenarioWorkItems> }) {
   const may = useWrites("designer")
   const origin = useOrigins()?.workItems
-  const { absent, result, providers, connections, linkable, providerConnectionId, setSelectedConnection, locator, setLocator, saving, error, note,
+  const { absent, result, providers, reachesProviders, connections, linkable, providerConnectionId, setSelectedConnection, locator, setLocator, saving, error, note,
     link, unlink } = workItems
   const inputId = useId()
 
@@ -146,7 +148,8 @@ export function ScenarioWorkItems({ workItems }: { workItems: ReturnType<typeof 
             <span className="ms-2 wrap-anywhere text-muted-foreground">{reference.item.organization}</span>
             <p className="wrap-anywhere">{reference.item.title}</p>
           </> : <p className="text-muted-foreground">Work item unavailable</p>}
-          {reference.recorded && <RecordedNote act="Shown as recorded" by={reference.recorded.recordedBy} at={reference.recorded.recordedAtUtc} />}
+          {reference.recorded ? <RecordedNote act="Shown as recorded" by={reference.recorded.recordedBy} at={reference.recorded.recordedAtUtc} />
+            : reference.item && !reachesProviders && <p className="text-xs text-muted-foreground">Shown as recorded</p>}
         </div>
         {may("unlinkWorkItem") && <Button type="button" size="sm" variant="outline" disabled={saving}
           aria-label={reference.item ? `Unlink ${reference.item.displayKey} from ${reference.item.organization}` : "Unlink unavailable work item"}

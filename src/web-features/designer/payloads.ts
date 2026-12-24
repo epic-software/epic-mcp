@@ -53,12 +53,21 @@ export type TraceStep = { id: string; processFlowId: string; label: string; posi
 
 export type WorkItem = { displayKey: string; title: string; url: string; organization: string }
 /** Where and when a work item was recorded. Its title and address are those of that moment. */
-export type RecordedWorkItem = { provider: string; serviceUrl: string; recordedAtUtc: string; recordedBy?: string }
+export type RecordedWorkItem = {
+  provider: string
+  /** The base address of the provider, from a server that sends it. The view does not need it: the item has an address of its own. */
+  serviceUrl?: string
+  recordedAtUtc: string
+  recordedBy?: string
+}
 export type WorkItemReference = {
   referenceId: string
   /** Null when the server cannot read the item. */
   item: WorkItem | null
-  /** There when the item is shown as it was recorded, and left out when it was read at the provider. */
+  /**
+   * There when the item is shown as it was recorded, and left out when it was read at the provider. The view says of an item
+   * without it that it is a recorded one when the gateway reaches no provider.
+   */
   recorded?: RecordedWorkItem
   /** Only in the answer to a link: what it changed for other links of the same item. */
   note?: string
@@ -129,7 +138,7 @@ const flowResult = shape<FlowResult>({
 const workItemReference = shape<WorkItemReference>({
   referenceId: text,
   item: nullable(shape<WorkItem>({ displayKey: text, title: text, url: text, organization: text })),
-  recorded: optional(shape<RecordedWorkItem>({ provider: text, serviceUrl: text, recordedAtUtc: text, recordedBy: optional(text) })),
+  recorded: optional(shape<RecordedWorkItem>({ provider: text, serviceUrl: optional(text), recordedAtUtc: text, recordedBy: optional(text) })),
   note: optional(text),
 })
 

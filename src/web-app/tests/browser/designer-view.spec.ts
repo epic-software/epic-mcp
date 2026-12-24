@@ -237,6 +237,19 @@ test("Designer states no origin of its records for a shell that gives none", sha
   await expect(page.getByText(/sender/)).toHaveCount(0)
 })
 
+test("Designer never shows an item of a server without a provider as read there, also when its record says nothing", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?without=providers&scenario=accept")
+  await page.getByRole("tab", { name: "Requirements" }).click()
+  await expect(page.getByText(/^Referenced work-items: .*\(as recorded\)/)).toBeVisible()
+  await page.getByRole("tab", { name: "Work items" }).click()
+  await expect(page.getByRole("tabpanel", { name: "Work items" }).getByText("Shown as recorded", { exact: true })).toBeVisible()
+  // A server that reaches the provider reads the item there.
+  await page.goto("/designer-view.html?scenario=accept")
+  await page.getByRole("tab", { name: "Work items" }).click()
+  await expect(page.getByRole("tabpanel", { name: "Work items" }).getByRole("listitem")).not.toHaveCount(0)
+  await expect(page.getByText(/as recorded/)).toHaveCount(0)
+})
+
 test("Designer says that there are more updates and links than it shows", shared, async ({ page }) => {
   await page.goto("/designer-view.html?more&scenario=accept")
   await page.getByRole("tab", { name: "Requirements" }).click()

@@ -102,7 +102,8 @@ export function ScenarioRequirements({ gateway, scope, scenarioId }: { gateway: 
                 <Badge variant="outline" className="bg-muted/35 font-mono">{link.requirement.id}</Badge>
                 <div className="min-w-0 space-y-3 text-sm">
                   <p className="wrap-anywhere whitespace-pre-wrap leading-6">{link.requirement.description}</p>
-                  {!absent.workItems && <ReferencedWorkItems references={requirementWorkItems[link.requirement.id]} />}
+                  {!absent.workItems && <ReferencedWorkItems references={requirementWorkItems[link.requirement.id]}
+                    readAtProvider={gateway.workItems?.providers !== undefined} />}
                   {implementation && link.latestUpdates.map(update =>
                     <RequirementEvidence key={update.id} read={implementation} workspaceId={scope.workspaceId} update={update} />)}
                 </div>

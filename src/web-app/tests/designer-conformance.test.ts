@@ -53,8 +53,8 @@ function adapted(change: (gateway: DesignerGateway, bridge: ToolBridge) => Parti
 }
 
 test("the conformance options of Designer default to every case", () => {
-  assert.equal(names(standard).length, 118)
-  assert.equal(new Set(names(standard)).size, 118)
+  assert.equal(names(standard).length, 120)
+  assert.equal(new Set(names(standard)).size, 120)
   assert.deepEqual(names({ ...standard, writes: true, wording: true, workspaces: true, implementation: true, workItems: true, providers: true, confirms: true }), names(standard))
 })
 
@@ -148,7 +148,7 @@ test("a Designer adapter whose server answers a write with a receipt reads the s
   }
   const careful = receipts(failure => new GatewayError("rejected", (failure as Error).message, { cause: failure, writeOutcome: "Unknown" }))
   assert.deepEqual(await failures({ ...careful, confirms: false }), [])
-  assert.equal(names({ ...careful, confirms: false }).length, 122)
+  assert.equal(names({ ...careful, confirms: false }).length, 124)
   const hasty = receipts(failure => new GatewayError("write-rejected", (failure as Error).message, { cause: failure, writeOutcome: "NotCommitted" }))
   assert.deepEqual((await failures({ ...hasty, confirms: false })).length, 4)
 })

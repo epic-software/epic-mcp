@@ -125,6 +125,11 @@ const isWrite = (operation: DesignerOperation): operation is WriteOperation => O
 const recordedEnvelopes = { ...designerRecordedFixtures,
   trace: { ...designerRecordedFixtures.trace as object, moreEvidence: true, moreWorkItems: true } }
 
+/** The recorded links of a host that keeps the address of an item and not the one of its service. */
+const addressless = JSON.parse(JSON.stringify({ trace: designerRecordedFixtures.trace, workItems: designerRecordedFixtures.workItems }), function (this: object, key, value: unknown) {
+  return key === "serviceUrl" && !("repositoryLocator" in this) ? undefined : value
+}) as { trace: unknown; workItems: unknown }
+
 /** The trace as a server without these parts sends it. */
 function traceWithout({ implementation, workItems }: { implementation: boolean; workItems: boolean }) {
   const envelope = clone(designerFixtures.trace) as Record<string, unknown> & { requirements: Record<string, unknown>[] }
@@ -192,6 +197,15 @@ export function designerConformance({ connect, workspaces = true, implementation
     if (outcome.status === "rejected") throw new Error("The adapter refused a recorded answer.", { cause: outcome.reason })
     const parser = operation === "trace" ? traceParser({ implementation, workItems }) : designerParsers[operation]
     equal(outcome.value, parser(clone(recordedEnvelopes[operation]), ""), "the value")
+  })
+
+  if (workItems) for (const [operation, request, envelope] of [
+    ["trace", model.trace.request, addressless.trace], ["workItems", workItemChecks.workItems.request, addressless.workItems],
+  ] as const) check(operation + " returns a recorded work item without the address of its service", async () => {
+    const outcome = await settle(request(connected(async () => ({ envelope: clone(envelope) }))))
+    if (outcome.status === "rejected") throw new Error("The adapter refused a recorded answer.", { cause: outcome.reason })
+    const parser = operation === "trace" ? traceParser({ implementation, workItems }) : designerParsers.workItems
+    equal(outcome.value, parser(clone(envelope), ""), "the value")
   })
 
   /** Runs one request against an answer about another record. */
