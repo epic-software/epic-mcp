@@ -45,23 +45,42 @@ function renderSanitizedNode(node: Node, key: number, MermaidDiagram: MarkdownDi
   return createElement(node.localName, props, ...children)
 }
 
+/** Gives each HTTP and HTTPS link of sanitized HTML a tab of its own, for a shell without a host that opens links. */
+function newTabLinks(html: string) {
+  const template = document.createElement("template")
+  template.innerHTML = html
+  for (const link of template.content.querySelectorAll("a[href]")) {
+    const url = externalHttpUrl(link.getAttribute("href")!.trim())
+    if (!url) continue
+    link.setAttribute("href", url)
+    link.setAttribute("target", "_blank")
+    link.setAttribute("rel", "noopener noreferrer")
+  }
+  return template.innerHTML
+}
+
 type MarkdownDiagram = ComponentType<{ source: string }>
 
 export function Markdown({ markdown, emptyMessage, openLink, MermaidDiagram }: {
   markdown: string
   emptyMessage: string
-  /** Opens an HTTP or HTTPS link through the MCP host. Without one, the reader gets the URL to copy. */
+  /**
+   * Opens an HTTP or HTTPS link through the host, and leaves the reader the URL to copy when the host does not.
+   * Without a host to ask, the link is an ordinary one that opens a new tab.
+   */
   openLink: ((url: string) => Promise<void>) | undefined
   MermaidDiagram?: MarkdownDiagram | undefined
 }) {
+  const ordinaryLinks = !openLink
   const content = useMemo(() => {
     if (!purifier.isSupported) return ""
-    const html = purifier.sanitize(marked.parse(markdown, { async: false, renderer }), {
+    const sanitized = purifier.sanitize(marked.parse(markdown, { async: false, renderer }), {
       ALLOWED_TAGS: ["a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
         "li", "ol", "p", "pre", "span", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul"],
       ALLOWED_ATTR: ["href", "title", "align", "start", "class"],
       ALLOW_DATA_ATTR: false,
     }).trim()
+    const html = ordinaryLinks ? newTabLinks(sanitized) : sanitized
     if (!html || !MermaidDiagram) return html
 
     // Only diagram readers need React children. Parse the sanitized HTML in a detached template
@@ -69,7 +88,7 @@ export function Markdown({ markdown, emptyMessage, openLink, MermaidDiagram }: {
     const template = document.createElement("template")
     template.innerHTML = html
     return Array.from(template.content.childNodes, (node, index) => renderSanitizedNode(node, index, MermaidDiagram))
-  }, [markdown, MermaidDiagram])
+  }, [markdown, MermaidDiagram, ordinaryLinks])
   const [blockedUrl, setBlockedUrl] = useState<string>()
   const [linkError, setLinkError] = useState<string>()
 
@@ -83,8 +102,10 @@ export function Markdown({ markdown, emptyMessage, openLink, MermaidDiagram }: {
   // because the host keeps trusting whatever page that frame holds.
   async function followLink(event: MouseEvent<HTMLDivElement>) {
     if (event.defaultPrevented || event.button > 1 || !(event.target instanceof Element)) return
-    const href = event.target.closest("a")?.getAttribute("href")?.trim()
-    if (href === undefined) return
+    const link = event.target.closest("a")
+    const href = link?.getAttribute("href")?.trim()
+    if (!link || href === undefined) return
+    if (!openLink && link.target === "_blank") return
     event.preventDefault()
     setBlockedUrl(undefined)
     setLinkError(undefined)
@@ -92,10 +113,7 @@ export function Markdown({ markdown, emptyMessage, openLink, MermaidDiagram }: {
     if (!href || href.startsWith("#")) return
     const url = externalHttpUrl(href)
     if (!url) { setLinkError("Only HTTP and HTTPS links can be opened."); return }
-    try {
-      if (!openLink) throw new Error("Host link opening is unavailable.")
-      await openLink(url)
-    } catch { setBlockedUrl(url) }
+    try { await openLink?.(url) } catch { setBlockedUrl(url) }
   }
 
   if (!content.length) return <p className="text-sm text-muted-foreground">{emptyMessage}</p>
