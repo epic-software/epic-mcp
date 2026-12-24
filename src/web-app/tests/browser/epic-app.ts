@@ -249,6 +249,9 @@ if (params.has("app")) {
   window.addEventListener("restore-designer-read", () => { designerRejected = false })
   const workItemTool: Tool = async (args, name) => {
     if (workItemView && name.startsWith("designer_scenario_work_item_")) {
+      // Every scenario can be asked for its links. Only External order has any.
+      if (name === "designer_scenario_work_item_list" && args?.workspaceId === zulu.id && args.domainId === "pricing" && args.scenarioId === "Signing process")
+        return { content: [], structuredContent: { references: [] } }
       if (args?.workspaceId !== zulu.id || args.domainId !== "pricing" || args.scenarioId !== "External order") {
         throw new Error("Incorrect work-item scope.")
       }
