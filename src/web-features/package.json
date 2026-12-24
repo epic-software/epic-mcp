@@ -53,6 +53,25 @@
       "types": "./dist/backlog/rows.d.ts",
       "default": "./dist/backlog/rows.js"
     },
+    "./backlog/fixtures": {
+      "epic-source": "./backlog/fixtures.ts",
+      "types": "./dist/backlog/fixtures.d.ts",
+      "default": "./dist/backlog/fixtures.js"
+    },
+    "./backlog/memory": {
+      "epic-source": "./backlog/memory.ts",
+      "types": "./dist/backlog/memory.d.ts",
+      "default": "./dist/backlog/memory.js"
+    },
+    "./backlog/conformance": {
+      "epic-source": "./backlog/conformance.ts",
+      "types": "./dist/backlog/conformance.d.ts",
+      "default": "./dist/backlog/conformance.js"
+    },
+    "./backlog/fixtures/*.json": {
+      "epic-source": "./backlog/fixtures/*.json",
+      "default": "./dist/backlog/fixtures/*.json"
+    },
     "./backlog/typography": {
       "epic-source": "./backlog/typography.ts",
       "types": "./dist/backlog/typography.d.ts",

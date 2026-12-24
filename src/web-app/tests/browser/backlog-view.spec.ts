@@ -1,0 +1,93 @@
+import { expect, test, type Page } from "@playwright/test"
+
+// The shared Backlog view on the in-memory gateway, without a widget shell, a host or a bridge.
+const mobile = "20000000-0000-0000-0000-000000000003"
+type Operation = "read" | "change" | "decide" | "saveRequirement"
+
+function calls(page: Page, ...operations: Operation[]) {
+  return page.evaluate(wanted => window.backlogView.gateway.calls.filter(call => wanted.includes(call.operation as Operation))
+    .map(call => call.request as { change?: { operationId: string } }), operations)
+}
+
+function failNext(page: Page, operation: Operation, kind: "rejected" | "write-rejected" | "transport", message: string,
+  writeOutcome?: "Rejected" | "NotCommitted" | "Unknown") {
+  return page.evaluate(([operation, kind, message, writeOutcome]) => {
+    const { gateway, GatewayError } = window.backlogView
+    gateway.failNext(operation, new GatewayError(kind, message, { writeOutcome }))
+  }, [operation, kind, message, writeOutcome] as const)
+}
+
+test("the view opens the first plan of a workspace from any gateway and shows its records", async ({ page }) => {
+  await page.goto("/backlog-view.html")
+  await expect(page.getByRole("heading", { name: "Backlog", level: 1 })).toBeVisible()
+  await expect(page.getByText(/Connected · https:\/\/epic\.test · .* · Revision 12/)).toBeVisible()
+  await expect(page.getByRole("combobox", { name: "Switch backlog" })).toHaveText("Main")
+  await page.getByRole("button", { name: /Export opens|Review/ }).first().click()
+  await expect(page.getByRole("dialog").getByText("Export opens").first()).toBeVisible()
+  // Without a location the gateway chooses the plan. The view does not derive its ID from the workspace.
+  const [request] = await calls(page, "read")
+  expect(request).toEqual({ workspaceId: expect.any(String) })
+})
+
+test("choosing and creating a plan are intents, and the view follows the location it is given", async ({ page }) => {
+  await page.goto("/backlog-view.html?stay")
+  const picker = page.getByRole("combobox", { name: "Switch backlog" })
+  await picker.click()
+  await page.getByRole("option", { name: "Mobile" }).click()
+  expect(await page.evaluate(() => window.backlogView.intents)).toEqual(["open " + mobile])
+  // This shell keeps its location, as one does while it asks about a draft.
+  await expect(picker).toHaveText("Main")
+  await page.getByRole("button", { name: "New backlog" }).click()
+  await page.getByLabel("Backlog name").fill("Web")
+  await page.getByRole("button", { name: "Create backlog" }).click()
+  await expect(picker).toHaveText("Web")
+  const [{ change }] = await calls(page, "change")
+  expect(await page.evaluate(() => window.backlogView.intents)).toEqual(["open " + mobile, "created " + change!.operationId])
+  await expect(page.getByText(/Revision 1$/)).toBeVisible()
+})
+
+test("a failed read shows its message and Retry reads again", async ({ page }) => {
+  await page.goto("/backlog-view.html?unavailable")
+  const alert = page.getByRole("alert")
+  await expect(alert).toContainText("The backlog is unavailable.")
+  await alert.getByRole("button", { name: "Retry" }).click()
+  await expect(page.getByText(/Revision 12/)).toBeVisible()
+  await expect(alert).toHaveCount(0)
+})
+
+for (const [outcome, kind, retry] of [["Unknown", "rejected", true], [undefined, "transport", true], ["Rejected", "write-rejected", false]] as const)
+  test(`a save that failed as ${kind} with the outcome ${outcome ?? "missing"} ${retry ? "is held for the same request" : "stays editable"}`, async ({ page }) => {
+    await page.goto("/backlog-view.html")
+    await page.getByRole("button", { name: "New proposal" }).click()
+    const dialog = page.getByRole("dialog")
+    await dialog.getByLabel("Title").fill("Export customer history")
+    await failNext(page, "change", kind, "The save failed.", outcome)
+    await dialog.getByRole("button", { name: "Save work item" }).click()
+    await expect(dialog.getByRole("alert")).toContainText("The save failed.")
+    if (retry) await expect(dialog.getByLabel("Title")).toBeDisabled()
+    else await expect(dialog.getByLabel("Title")).toBeEnabled()
+    await dialog.getByRole("button", { name: retry ? "Retry same request" : "Save work item" }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByText("Export customer history")).toBeVisible()
+    const [first, second] = await calls(page, "change")
+    if (retry) expect(second).toEqual(first)
+    else expect(second.change!.operationId).not.toBe(first.change!.operationId)
+  })
+
+test("an unknown workspace asks for a choice instead of opening another one", async ({ page }) => {
+  await page.goto("/backlog-view.html?workspace=elsewhere")
+  await expect(page.getByText("Select an available workspace above.")).toBeVisible()
+  expect(await calls(page, "read")).toEqual([])
+})
+
+test("the open plan and record are reported only to a host that takes them", async ({ page }) => {
+  await page.goto("/backlog-view.html?host")
+  await page.getByRole("button", { name: /Export opens|Review/ }).first().click()
+  await expect(page.getByRole("dialog")).toBeVisible()
+  const parts = await page.evaluate(() => window.backlogView.opened.filter(({ part }) => part))
+  expect(parts.map(({ slot }) => slot)).toEqual(["page", "detail"])
+  expect(parts[0].part).toMatchObject({ items: [{ kind: "backlog", title: "Main", ids: { storage: "connected" } }] })
+  await page.goto("/backlog-view.html")
+  await expect(page.getByText(/Revision 12/)).toBeVisible()
+  expect(await page.evaluate(() => window.backlogView.opened)).toEqual([])
+})
