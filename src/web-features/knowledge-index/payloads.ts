@@ -119,8 +119,8 @@ const noticedDraft = shape<DossierDraft & { dataNotice?: string }>({
   description: text,
   executiveSummary: text,
   mainPage: pageDraft,
-  // The server leaves parentPageId out of a top-level page and never writes it as null.
-  subpages: list(shape<PageLinkDraft>({ page: pageDraft, whenToRead: text, parentPageId: optional(text) })),
+  // A page at the top has no parent: the Epic server leaves parentPageId out, and an editor and another server may write null.
+  subpages: list(shape<PageLinkDraft>({ page: pageDraft, whenToRead: text, parentPageId: optional(nullable(text)) })),
   sourceIds: list(text),
   statements: list(statement),
 })

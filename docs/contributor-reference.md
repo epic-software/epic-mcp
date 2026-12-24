@@ -34,7 +34,7 @@ Backlog, Designer and Index report their unsaved input to the shell: a changed f
 4. The person stays: keep the location, and put the address back when the browser has already moved. The view was never told, so the text, the uncertain save and its operation ID are still there.
 5. The person leaves: call `discard()`, and then pass the new location.
 
-The [Backlog example](../src/web-app/tests/browser/backlog-view.tsx) does this with the history of the browser. `open()` leaves out what the workspace scope holds, such as a step edit of Designer, because that outlives the page. Before the workspace itself changes, ask `workspaceScope.drafts.dirty()` as well. The Epic app keeps its own guard, with the same reports.
+The [Backlog example](../src/web-app/tests/browser/backlog-view.tsx) does this with the history of the browser. `open()` leaves out what the workspace scope holds, because that outlives the page. An open step edit of Designer is reported while its page shows it, and `discard()` drops it. Before the workspace itself changes, ask `workspaceScope.drafts.dirty()` as well. The Epic app keeps its own guard, with the same reports.
 
 ## Shared Designer
 
@@ -132,6 +132,17 @@ The [Index view](../src/web-features/knowledge-index/knowledge-index.tsx) works 
 - `index.localCopies` is for a shell that keeps a second copy of an index. `Page` stands around the view, `Mark` beside an index, a document and a dossier, `Action` in the toolbar and `Notice` with the feedback. Give each component one identity for the life of the page. A new identity of `Page` starts the view again and drops an open form.
 - `index.liveReads` lets the open lists follow the server. The view then reads them again every minute and when the window gets the focus. Without it they change on Refresh and on navigation.
 - The first dossier list of a page is read alone. A server that offers no dossiers refuses it with the code `MOD103` and the member `operation`, and the view asks for no other list. A failure with the code `EPICVIEW429` ends a batch of dossier lists in the same way until the next read.
+
+### What a shell must do to let a person write in Index
+
+1. Supply the members that the server has: `createIndex` and `createFolder`, `upload`, and `dossierEditing` with its three. Its `draft` is a read. A server can start with any of these groups.
+2. Send the ID of the edit with each write and let the server keep it: `operationId` for a new index or folder, `uploadId` for a document, `draft.revisionId` for a save and `uploadRevisionId` for a source. The view sends the identical request again after a lost answer, and expects the first receipt. An upload ID follows from the file and its place, so the same file has the same ID on another day and for another person.
+3. Take what the server repeats of the request out of every answer. The parsers pass other members on, the suite compares whole answers, and the view sends a draft back as it got it.
+4. Report `Rejected` for a refused write. Report `NotCommitted` only when the server looked for an earlier write with the ID and found none: the view then lets go of an upload whose outcome was unknown. Everything that may have been stored is `Unknown` or has no outcome.
+5. Set `maximumUploadBytes` to what a request can carry. A file grows by a third in base64. Let `draft` reject for a dossier that is too large to be sent back.
+6. Give `workspace.preferredOwner` and `fixedOwner` when the shell has one workspace, so that the form of a new index has chosen it.
+7. When a right ends, change the flags of `writes.index` and keep the gateway. An open form keeps its text and says that it cannot be sent.
+8. Run `indexConformance` with `hosted: false` and `summaries: false`: 130 cases. A [test](../src/web-app/tests/index-request-gateway.test.ts) runs a small adapter of this kind, also in front of the gateway in memory.
 
 Component tests use the [in-memory gateway](../src/web-features/knowledge-index/memory.ts). `creates`, `uploads`, `dossierEditing` and `summaries` set to false leave their members out.
 

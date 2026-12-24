@@ -146,7 +146,7 @@ export function createIndexMemory({ idempotentWrites = false, maximumUploadBytes
     const executiveSummary = request.executiveSummary ?? draft.executiveSummary
     if (!executiveSummary.trim()) refuse("The dossier needs an executive summary.")
     const { folders } = sourcesOf(request)
-    const folderId = request.folderId ?? (folders.find(({ name }) => name === "Sources") ?? addFolder(request, "Sources")).id
+    const folderId = request.folderId ?? (folders.find(({ name }) => name === "Dossier sources") ?? addFolder(request, "Dossier sources")).id
     const { id } = addDocument(request, folderId, request, "")
     return addRevision(request, { ...structuredClone(draft), revisionId: request.uploadRevisionId, expectedRevisionId: draft.revisionId, executiveSummary,
       sourceIds: [...draft.sourceIds, id] }, [...read.sources, sourceOf({ id, originalFileName: request.fileName })], [{ kind: "sourceAdded", subject: request.fileName }])
