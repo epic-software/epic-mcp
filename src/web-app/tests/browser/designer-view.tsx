@@ -4,9 +4,11 @@ import { Designer, type DesignerLocation } from "@epic/web-features/designer"
 import { createDesignerMemory } from "@epic/web-features/designer/memory"
 import { GatewayError } from "@epic/web-features/errors"
 import { HostCapabilitiesProvider, type HostCapabilities } from "@epic/web-features/host"
+import { Drafts } from "@epic/web-ui/chrome/leave-guard"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"
 import { createScope } from "@epic/web-ui/scope"
+import { useAskedHistory } from "./asked-history.tsx"
 import "../../src/index.css"
 
 // The shared view on the in-memory gateway: no widget shell, no host and no bridge.
@@ -48,21 +50,19 @@ function address(): DesignerLocation {
   return { workspaceId: workspace.id, domainId: query.get("context") ?? undefined, scenarioId: query.get("scenario") ?? undefined }
 }
 
+function write(query: URLSearchParams, to: DesignerLocation) {
+  for (const [name, value] of Object.entries({ context: to.domainId, scenario: to.scenarioId }))
+    if (value) query.set(name, value)
+    else query.delete(name)
+}
+
 function View() {
-  const [place, setPlace] = useState(address)
-  function go(to: DesignerLocation, replace = false) {
-    const url = new URL(window.location.href)
-    for (const [name, value] of Object.entries({ context: to.domainId, scenario: to.scenarioId }))
-      if (value) url.searchParams.set(name, value)
-      else url.searchParams.delete(name)
-    window.history[replace ? "replaceState" : "pushState"](null, "", url)
-    setPlace(to)
-  }
-  return <Designer gateway={gateway} location={place} workspaceScope={scope} emptyGuidance="Ask a designer to add one." navigation={{
+  const { place, go, drafts, revision, question } = useAskedHistory(scope, address, write)
+  return <><Drafts.Provider value={drafts}><Designer key={revision} gateway={gateway} location={place} workspaceScope={scope} emptyGuidance="Ask a designer to add one." navigation={{
     openDomain: to => { intents.push("context " + to.domainId); if (!params.has("stay")) go(to) },
     openScenario: to => { intents.push("open " + to.scenarioId); if (!params.has("stay")) go(to) },
     showScenario: to => { intents.push("show " + to.scenarioId); go(to, true) },
-  }} />
+  }} /></Drafts.Provider>{question}</>
 }
 
 /** A right can end while a person works, so the shell may change its mind. */

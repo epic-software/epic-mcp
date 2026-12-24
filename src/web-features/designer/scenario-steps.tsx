@@ -1,5 +1,6 @@
-import { useLayoutEffect } from "react"
+import { useEffect, useLayoutEffect } from "react"
 import { Pencil, Plus } from "lucide-react"
+import { useDraftSignal } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
@@ -32,6 +33,13 @@ export function ScenarioSteps({ gateway, scope, flowId, onEditing }: {
     if (denied) held.clear()
     onEditing(open && !denied)
   }, [denied, held, onEditing, open])
+  // The shell asked about this open editor, and the person gave it up. The workspace scope would show it again on the next page.
+  const page = useDraftSignal()
+  useEffect(() => {
+    if (!open || !page) return
+    page.addEventListener("abort", held.clear)
+    return () => page.removeEventListener("abort", held.clear)
+  }, [held, open, page])
   // A save answers to the draft, and another page than this one may have sent it.
   // The page that is mounted when the answer is there shows the saved steps and ends the draft, before paint.
   const saved = draft?.saved

@@ -328,3 +328,73 @@ test("a work item in Designer is an ordinary link without a host that opens it",
   await expect(link).toHaveAttribute("rel", "noopener noreferrer")
   await expect(link).toHaveAttribute("href", "https://dev.azure.com/Sales/_workitems/edit/42")
 })
+
+const question = (page: Page) => page.getByRole("dialog", { name: "Discard drafts?" })
+
+/** Opens Accept from Settle, so Back has a place to go. */
+async function openAccept(page: Page) {
+  await page.goto("/designer-view.html?scenario=settle")
+  await expect(heading(page, "Settle")).toBeVisible()
+  await page.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "Orders", exact: true }).click()
+  await expect(heading(page, "Accept")).toBeVisible()
+}
+
+test("Back asks about an open Designer edit: Keep keeps the text and the address, Discard leaves", shared, async ({ page }) => {
+  await openAccept(page)
+  await page.getByRole("button", { name: "Edit scenario" }).click()
+  const title = page.getByRole("dialog", { name: "Edit scenario" }).getByLabel("Title")
+  await title.fill("Accept an order")
+  const place = page.url()
+  await page.goBack()
+  await expect(question(page)).toContainText("the open draft in Designer")
+  await question(page).getByRole("button", { name: "Keep drafts" }).click()
+  await expect(question(page)).toHaveCount(0)
+  await expect(title).toHaveValue("Accept an order")
+  expect(page.url()).toBe(place)
+
+  await page.goBack()
+  await question(page).getByRole("button", { name: "Discard drafts" }).click()
+  await expect(heading(page, "Settle")).toBeVisible()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  expect(await calls(page, "saveScenario")).toEqual([])
+  await page.goForward()
+  await expect(heading(page, "Accept")).toBeVisible()
+  await expect(question(page)).toHaveCount(0)
+})
+
+test("Back asks about a Designer save that may have been done, and Keep keeps the retry of the same request", shared, async ({ page }) => {
+  await openAccept(page)
+  await page.getByRole("button", { name: "Edit scenario" }).click()
+  const form = page.getByRole("dialog", { name: "Edit scenario" })
+  await form.getByLabel("Title").fill("Accept an order")
+  await failNext(page, "saveScenario", lost, true)
+  await form.getByRole("button", { name: "Save scenario" }).click()
+  await expect(form.getByRole("alert")).toContainText("The reply was lost.")
+  await page.goBack()
+  await question(page).getByRole("button", { name: "Keep drafts" }).click()
+  await expect(question(page)).toHaveCount(0)
+  await form.getByRole("button", { name: /Save scenario|Retry/ }).click()
+  await expect.poll(async () => (await calls(page, "saveScenario")).length).toBe(2)
+  const sent = await calls(page, "saveScenario")
+  expect(sent[1]).toEqual(sent[0])
+})
+
+test("Back asks about an open Designer step edit: Keep keeps the text, Discard leaves and drops the edit", shared, async ({ page }) => {
+  await openAccept(page)
+  await openSteps(page)
+  await page.getByRole("button", { name: "Edit steps" }).click()
+  const form = page.getByRole("dialog", { name: "Edit process steps" })
+  await form.getByRole("textbox").first().fill("Draft a quote")
+  await page.goBack()
+  await question(page).getByRole("button", { name: "Keep drafts" }).click()
+  await expect(question(page)).toHaveCount(0)
+  await expect(form.getByRole("textbox").first()).toHaveValue("Draft a quote")
+
+  await page.goBack()
+  await question(page).getByRole("button", { name: "Discard drafts" }).click()
+  await expect(heading(page, "Settle")).toBeVisible()
+  await expect(question(page)).toHaveCount(0)
+  await page.goForward()
+  await expect(heading(page, "Accept")).toBeVisible()
+  await expect(form).toHaveCount(0)
+})
