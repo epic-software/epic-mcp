@@ -237,6 +237,9 @@ export function KnowledgeIndexes({ gateway, location: route, navigation, emptyGu
   const uploadRetry = index && uploadRetries.get(indexKey(index))
 
   function openAction(next: Action, file?: File) {
+    // A form that opens is another edit, so an attempt that ended unknown in an earlier form says nothing about it.
+    indexAttempt.settle()
+    folderAttempt.settle()
     setUploadNotice("")
     setActionError("")
     setDroppedFile(file)

@@ -113,6 +113,27 @@ test("a new folder whose reply was lost is sent again with the same operation ID
   expect(sent[1].operationId).toBe(sent[0].operationId)
 })
 
+test("a refused folder in a new form says nothing about the lost one before it", async ({ page }) => {
+  await page.goto(address({ view: "sources", ...index }))
+  const fail = (kind: "transport" | "write-rejected", message: string) => page.evaluate(([kind, message]) => {
+    const { gateway, GatewayError } = window.indexView
+    gateway.failNext("createFolder", new GatewayError(kind, message, { writeOutcome: kind === "transport" ? undefined : "Rejected" }))
+  }, [kind, message] as const)
+  const dialog = page.getByRole("dialog")
+  async function create(name: string) {
+    await page.getByRole("button", { name: "New folder" }).click()
+    await dialog.getByRole("textbox").fill(name)
+    await dialog.getByRole("button", { name: /Create/ }).click()
+  }
+  await fail("transport", "The reply was lost.")
+  await create("Notes")
+  await expect(dialog.getByRole("alert")).toHaveText("The reply was lost.")
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await fail("write-rejected", "This name is taken.")
+  await create("Other")
+  await expect(dialog.getByRole("alert")).toHaveText("This name is taken.")
+})
+
 test("a right that ends keeps the text of an open form and blocks its save", async ({ page }) => {
   await page.goto(address({ view: "sources", ...index }))
   await page.getByRole("button", { name: "New folder" }).click()
