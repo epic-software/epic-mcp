@@ -357,6 +357,55 @@ public sealed class LiveReviewTests
         await Assert.That(model.Calls).IsEqualTo(6);
     }
 
+    /// <summary>
+    /// A customer host answers its catalog with the one account that Reviews serves, so the PC reviews in that workspace and
+    /// not in the local one. Without an enrollment of the person, device and repository it refuses the queue: the PC sends it
+    /// once, asks for no enrollment, runs no model and keeps no scan.
+    /// </summary>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    public async Task CustomerHost_QueueWithoutEnrollment_IsRefusedAndKeepsNoScan(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var temp = new TemporaryDirectory();
+        string database = Path.Combine(temp.Path, "epic.db");
+        await TestDatabase.CreateAsync(database, cancellationToken);
+        string folder = Directory.CreateDirectory(Path.Combine(temp.Path, "source")).FullName;
+        await GitAsync(folder, cancellationToken, "init", "-b", "main");
+        await GitAsync(folder, cancellationToken, "remote", "add", "origin", "https://example.test/team/source.git");
+        await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "bool Allow(bool dispatched) => true;\r\n", cancellationToken);
+        await GitAsync(folder, cancellationToken, "add", "Rules.cs");
+        await GitAsync(folder, cancellationToken, "-c", "user.name=Review", "-c", "user.email=review@example.test", "commit", "-m", "Seed");
+        MakeGitObjectsWritable(folder);
+        await using ServiceProvider services = new ServiceCollection().AddReviewsPersistence(database).BuildServiceProvider();
+        var local = Guid.NewGuid();
+        var repository = Guid.NewGuid();
+        var api = new CustomerHostWithoutEnrollment(Guid.NewGuid());
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        using var device = new ReviewDevice(ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        var model = new Responses(null);
+        using var agent = new ReviewAgent(new HttpClient(model), "test", "review-model");
+        var checkout = new ReviewCheckout(new Assignment(new(local, "Workspace", repository, "Source", null, folder)));
+        var live = new LiveReviews(Connected(transport, TimeProvider.System), device, new ReviewSources(services), checkout,
+            services.GetRequiredService<ScanJournal>(), agent);
+        var draft = new LiveCommand("preview", Guid.NewGuid(), RepositoryId: repository, Question: "Can a dispatched order be cancelled?",
+            Checks: ["Main path"], Files: ["Rules.cs"]);
+
+        // Act
+        LiveResult preview = await live.ExecuteAsync(local, draft, cancellationToken);
+        ReviewValidationException? refusal = await Assert.That(async () => await live.ExecuteAsync(local,
+            draft with { Action = "queue", Digest = preview.Preview!.Manifest.Digest }, cancellationToken)).Throws<ReviewValidationException>();
+        LiveResult after = await live.ExecuteAsync(local, new("read"), cancellationToken);
+
+        // Assert
+        await Assert.That(preview.Account).IsEqualTo(new ReviewAccount(api.Workspace, CustomerHostWithoutEnrollment.Owner));
+        await Assert.That(refusal!.Message).Contains("the device and repository enrollment shown in the preview");
+        await Assert.That(api.Requests.Where(static request => request.StartsWith("POST", StringComparison.Ordinal)))
+            .IsEquivalentTo([$"POST /api/reviews/v1/workspaces/{api.Workspace:D}/scans"]);
+        await Assert.That(after.Scans!).IsEmpty();
+        await Assert.That(model.Calls).IsEqualTo(0);
+    }
     /// <summary>Live tools are registered only for a connected app.</summary>
     [Test]
     [EpicRequirement("connected-review-execution")]
@@ -958,6 +1007,36 @@ public sealed class LiveReviewTests
             => workspaceId == item.WorkspaceId ? [item] : [];
     }
 
+    /// <summary>
+    /// Answers as a customer host does for a person whose PC is not enrolled: one account in the catalog, an empty 403 for a
+    /// queue, and no route for a request or a list of enrollments, which gives an empty 413 for a body and 404 for a read.
+    /// </summary>
+    /// <param name="workspace">The one workspace in which the host serves Reviews.</param>
+    private sealed class CustomerHostWithoutEnrollment(Guid workspace) : HttpMessageHandler
+    {
+        /// <summary>The subject of the signed-in person.</summary>
+        internal const string Owner = "person-one";
+
+        private readonly List<string> _requests = [];
+
+        /// <summary>The one workspace in which the host serves Reviews.</summary>
+        internal Guid Workspace => workspace;
+
+        /// <summary>The method and path of every request, in the order they arrived.</summary>
+        internal IReadOnlyList<string> Requests => _requests;
+
+        /// <inheritdoc />
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            _requests.Add($"{request.Method} {path}");
+            return Task.FromResult(path == "/api/reviews/v1/catalog"
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { workspaceId = workspace, owner = Owner }) }
+                : new HttpResponseMessage(request.Method == HttpMethod.Get ? HttpStatusCode.NotFound
+                    : path == $"/api/reviews/v1/workspaces/{workspace:D}/scans" ? HttpStatusCode.Forbidden
+                    : HttpStatusCode.RequestEntityTooLarge));
+        }
+    }
     private sealed class TestApi : HttpMessageHandler
     {
         private readonly ReviewAccount _account = new(new Guid("50000000-0000-0000-0000-000000000005"), "owner");
