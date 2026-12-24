@@ -1,8 +1,13 @@
 import assert from "node:assert/strict"
+import { createRequire } from "node:module"
 import test from "node:test"
-import { marked } from "marked"
 import { cleanMarkdown, documentTitle } from "../../web-features/knowledge-index/document-title.ts"
 import { firstHeading } from "@epic/web-ui/markdown-heading"
+
+/** The parser that the shared Markdown view has. */
+const { marked } = createRequire(import.meta.resolve("@epic/web-ui/markdown-heading"))("marked") as {
+  marked: { lexer(markdown: string): { type: string; depth: number; text: string }[] }
+}
 
 /** The largest document that Index takes. */
 const maximum = 10 * 1024 * 1024
@@ -11,7 +16,7 @@ const fill = (text: string, end = "") => text.repeat(Math.ceil(maximum / text.le
 /** What the parser of the Markdown view calls the first heading of level one. */
 function parsed(markdown: string) {
   for (const token of marked.lexer(markdown)) {
-    if (token.type === "heading" && token.depth === 1 && token.text.trim()) return token.text.trim() as string
+    if (token.type === "heading" && token.depth === 1 && token.text.trim()) return token.text.trim()
   }
 }
 
