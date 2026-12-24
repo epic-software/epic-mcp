@@ -17,12 +17,51 @@
 - Run `npm run check:web` for the same frontend checks as CI. Knip checks unused code and dependencies. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through installed Epic UI packages and Mermaid calls from shared UI source. The compiler checks the Epic app, the shared UI and the shared features.
 - Without the condition the shared packages resolve to compiled modules and declarations in `dist`. Build them with `npm run build --workspace @epic/web-ui --workspace @epic/web-features`, in that order, because the features compile against the declarations of the UI. The [package check](../scripts/tests/web-packages.test.mjs) packs the three packages, installs them outside the checkout, and type checks and builds a page. It downloads packages that are not in the npm cache.
 - The design tokens are CSS only. `theme.css` maps each semantic name to a Tailwind utility once. `brand.css` holds the one set of values, in light and dark. Every shell loads both files. A container takes another accent with `data-accent="organization"` or `data-accent="sign-up"`. The [token check](../scripts/tests/web-tokens.test.mjs) refuses a name without a value and a second value for a name in any other file. The base rules of `@epic/web-ui/theme.css`, reduced motion included, hold only inside `data-epic-ui`, which the shared page, the chrome and everything that opens outside them carry. No exported stylesheet styles the page of its consumer.
-- A shared feature reads and writes through a typed gateway. Backlog defines [its operations](../src/web-features/backlog/gateway.ts), the [parsers of the answers](../src/web-features/backlog/payloads.ts) and [one error type](../src/web-features/errors.ts) for all features. The [MCP adapter](../src/web-app/src/features/backlog/gateway.ts) is the only place in the app that names a Backlog tool. Every adapter has to pass the [conformance suite](../src/web-features/backlog/conformance.ts). Its options `writes`, `wording` and `paged` say what an adapter does not do, and `codes` names the codes that its transport gives to a failed write. After a write ended unknown, only its receipt or the wording that is read back settles it, and a refused repeat does not. A gateway whose server answers a repeated requirement save with the first receipt says so with `idempotentRequirementSave`. The MCP tool does not. Component tests use the [in-memory gateway](../src/web-features/backlog/memory.ts). The [boundary tests](../src/web-app/tests/boundaries.test.ts) keep MCP packages, routers, the widget and HTTP clients out of the shared packages.
+- A shared feature reads and writes through a typed gateway. [Designer has its own section](#shared-designer). Backlog defines [its operations](../src/web-features/backlog/gateway.ts), the [parsers of the answers](../src/web-features/backlog/payloads.ts) and [one error type](../src/web-features/errors.ts) for all features. The [MCP adapter](../src/web-app/src/features/backlog/gateway.ts) is the only place in the app that names a Backlog tool. Every adapter has to pass the [conformance suite](../src/web-features/backlog/conformance.ts). Its options `writes`, `wording` and `paged` say what an adapter does not do, and `codes` names the codes that its transport gives to a failed write. After a write ended unknown, only its receipt or the wording that is read back settles it, and a refused repeat does not. A gateway whose server answers a repeated requirement save with the first receipt says so with `idempotentRequirementSave`. The MCP tool does not. Component tests use the [in-memory gateway](../src/web-features/backlog/memory.ts). The [boundary tests](../src/web-app/tests/boundaries.test.ts) keep MCP packages, routers, the widget and HTTP clients out of the shared packages.
 - A shell tells a shared view what is possible around it through the [host capabilities](../src/web-features/host.tsx). With `readOnly` a view offers no control that writes. With `writes` a shell refuses single writes of a feature, such as `{ backlog: { decide: false, createBacklog: false } }`, and the view leaves out the controls of those. The [location of Backlog](../src/web-features/backlog/backlog.tsx) names the workspace, the plan and the open record as plain data. The view asks for another location through its navigation, and the shell decides whether that is an address.
-- The [Backlog fixtures](../src/web-features/backlog/fixtures) are the answers of the real tools. A [contract test](../tests/Epic.ContractTests/ConnectedMode/ConnectedBacklogTests.cs) compares them. After an intended change of a tool answer, run that test with `EPIC_REGENERATE_WEB_PAYLOADS=1` and review the difference.
+- The [Backlog fixtures](../src/web-features/backlog/fixtures) are the answers of the real tools. A [contract test](../tests/Epic.ContractTests/ConnectedMode/ConnectedBacklogTests.cs) compares them. After an intended change of a tool answer, run that test with `EPIC_REGENERATE_WEB_PAYLOADS=1` and review the difference. The [Designer fixtures](../src/web-features/designer/fixtures) work the same way, with [their own test](../tests/Epic.ContractTests/DesignerEnvelopeTests.cs).
 - Index owns its components and scoped source reads in the shared Epic app. The published Index browser smoke opens the real MCP Apps resource and renders a Mermaid diagram from an uploaded Markdown file.
 - The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
 - Both Node jobs block on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
+
+## Shared Designer
+
+The [Designer view](../src/web-features/designer/designer.tsx) works on any [DesignerGateway](../src/web-features/designer/gateway.ts). The [MCP adapter](../src/web-app/src/features/designer/gateway.ts) is the only place in the app that names a Designer tool the view calls.
+
+| Operation | Tool of the Epic app |
+| --- | --- |
+| `workspaces` (optional, the view never asks) | `designer_workspace_list` |
+| `domains` | `designer_domain_list` |
+| `scenarios` | `designer_scenario_list` |
+| `flow` | `designer_flow_read` |
+| `trace` | `designer_scenario_trace` |
+| `implementation` (optional) | `designer_implementation_update_read` |
+| `workItems.providers` (optional, with the three below) | `designer_work_item_provider_list` |
+| `workItems.list` | `designer_scenario_work_item_list` |
+| `workItems.link` | `designer_scenario_work_item_link` |
+| `workItems.unlink` | `designer_scenario_work_item_unlink` |
+| `saveScenario` | `designer_scenario_save` |
+| `reorderScenarios` | `designer_scenario_reorder` |
+| `saveFlow` | `designer_flow_save` |
+
+- Every write carries an `operationId` that the view makes and keeps for an identical repeat of an edit whose outcome is unknown. The Designer tools take no operation ID, so the MCP adapter leaves it out. Their guard is the expected version.
+- An `expectedVersion` of null creates a scenario. A reorder names every scenario of the section with its own version. A flow save expects the `structureVersion` that the edit was made on.
+- A shell whose server keeps the operation ID sets `idempotentWrites`. It may answer a repeat from its record, and the saved record may then be newer than that write. The view keeps the higher version. An edit whose outcome is unknown is locked, and the view offers only the same request again. Without `idempotentWrites` the edit stays open. In both cases a refused repeat of an unknown attempt does not settle it.
+- The flags of `writes.designer` are `createScenario`, `saveScenario`, `createFlow`, `reorderScenarios`, `saveFlow`, `linkWorkItem` and `unlinkWorkItem`. A write that is not named is allowed, and `readOnly` overrides them all. `createScenario` and `createFlow` also travel as `saveScenario`, so a server has to check them itself.
+- The options of the [conformance suite](../src/web-features/designer/conformance.ts) are `hosted`, `writes`, `wording` and `codes`, as for Backlog, and four of its own. `workspaces`, `implementation` and `workItems` are false for an adapter without those operations, and the suite then checks that the gateway leaves them out and that a trace without them still reads. `confirms` is false for an adapter whose server answers a write with a bare receipt. That adapter reads the saved record back, and a failed read must not call the write refused.
+
+### What a shell must do to show Designer
+
+1. Implement `DesignerGateway` over its own transport with the [shared parsers](../src/web-features/designer/payloads.ts), and pass `designerConformance`. A server without evidence or work items parses its trace with `traceParser`.
+2. Pass a `location` with the workspace and, when they are open, the context definition and the scenario. The IDs are free text, so encode them or carry them as query values.
+3. Answer the navigation. `openDomain` and `openScenario` are choices of the person. `showScenario` names what is already on screen, so replace the history entry and do not ask about a draft.
+4. Pass a `workspaceScope` from `createScope` that lives as long as the workspace is open. It holds an open step edit while the person is on another page. End it when the workspace changes.
+5. Render inside `ThemeProvider` and an element with `data-epic-ui`, and load the shared stylesheets. A shell that asks before it leaves a page with an open edit provides the `Drafts` context of `@epic/web-ui/chrome/leave-guard`, where the view reports its edits.
+6. Provide the [host capabilities](../src/web-features/host.tsx) that differ from the defaults. `unavailable.designer` states in a short sentence why `implementation` or `workItems` cannot be served, for example where that data is recorded. The view keeps their place, shows the sentence and calls nothing for them. `diagrams` draws Mermaid with the renderer of the shell, and without it the view shows the source. `openLink` opens a work item, and without it the view renders an ordinary link.
+7. Pass `emptyGuidance` with what a person can do about a workspace without context definitions.
+8. Report a body that is too large as `write-rejected` with the outcome `Rejected` and a sentence that says that nothing was saved. A narrative text or a step description can have 100,000 characters and a narrative list 200 entries, so an edit can exceed a limit of the transport. The view shows the sentence and keeps the edit open.
+
+Component tests use the [in-memory gateway](../src/web-features/designer/memory.ts).
 
 ## .NET acceptance verification
 
