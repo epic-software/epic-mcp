@@ -80,7 +80,7 @@ export function WorkspaceDialogs({ draftGuard, selection, hasProject }: {
           <Button variant="ghost" onClick={selection.cancel}>Cancel</Button>
           {transition.intent.kind === "open" && <Button variant="outline"
             onClick={selection.openConfirmedWithoutLinking}>Open without linking</Button>}
-          <Button onClick={selection.confirm}>Link workspace</Button>
+          <Button variant="contrast" onClick={selection.confirm}>Link workspace</Button>
         </DialogFooter></>}
       </DialogContent>
     </Dialog>

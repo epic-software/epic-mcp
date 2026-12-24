@@ -84,7 +84,7 @@ function NameDialog(props: Props & { create: boolean; close: () => void }) {
         {uncertain && <p className="text-sm">The change may have been saved. Retry with the same details or close and refresh to check.</p>}
         <DialogFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={close}>{uncertain ? "Close" : "Cancel"}</Button>
-          <Button type="submit" disabled={busy || pending || !trimmed || duplicate || trimmed === initial}>
+          <Button variant="contrast" type="submit" disabled={busy || pending || !trimmed || duplicate || trimmed === initial}>
             {busy ? "Saving…" : uncertain ? "Retry save" : create ? "Create backlog" : "Save name"}
           </Button>
         </DialogFooter>

@@ -40,27 +40,13 @@
 }
 .reviews-live .review-nav { padding-block: 12px; border-bottom: 1px solid var(--border); margin-bottom: 21px; }
 .reviews-live .actions { gap: 10px; }
-.reviews-live [data-slot="button"], .reviews-drawer [data-slot="button"] {
-  cursor: pointer;
-  height: 40px;
-  border-radius: 99px;
-  background: transparent;
-  color: var(--foreground);
-  border: 1px solid var(--border);
-  box-shadow: none;
-  padding-inline: 16px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.reviews-live [data-size="icon"] { padding-inline: 0; width: 38px; }
-.reviews-live .tabs [data-slot="button"] { border-color: transparent; border-radius: 8px; color: var(--muted-foreground); }
+.reviews-live .tabs [data-slot="button"] { border-radius: 8px; color: var(--muted-foreground); }
 .reviews-live .tabs [aria-pressed="true"] { background: var(--muted); color: var(--foreground); }
 .reviews-live .tabs [aria-pressed="true"] svg, .reviews-live .signal-ink { color: var(--signal); }
-.reviews-live .primary[data-slot="button"], .reviews-drawer .primary[data-slot="button"] { background: var(--foreground); color: var(--background); padding-inline: 20px; }
 .reviews-live :is(button, summary, select), .reviews-drawer :is(button, summary, select) { cursor: pointer; }
 .reviews-live :is(button, summary, select):focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
 .reviews-live button:disabled, .reviews-drawer button:disabled { cursor: not-allowed; }
-.reviews-live :is([data-slot="button"], .brief):hover, .reviews-drawer :is([data-slot="button"], .brief):hover { border-color: var(--signal); }
+.reviews-live .brief:hover { border-color: var(--signal); }
 .reviews-live .history {
   width: 146px;
   max-width: 100%;
@@ -298,7 +284,6 @@
   outline: none;
 }
 .reviews-drawer [data-slot="sheet-description"] { font-size: 14px; line-height: 20px; color: var(--muted-foreground); }
-.reviews-drawer > button.absolute { padding: 6px; background: transparent; }
 .reviews-drawer .notice {
   font-size: 12px;
   color: var(--signal);
@@ -487,7 +472,6 @@
 }
 .reviews-drawer .review-trail small { display: block; margin: 3px 0; }
 .reviews-drawer .review-trail code, .reviews-drawer .review-state code { font-size: 12px; }
-.reviews-drawer .review-commands [data-slot="button"] { padding-inline: 14px; }
 .reviews-collection {
   min-height: calc(100dvh - 100px); overflow-wrap: anywhere;
 }

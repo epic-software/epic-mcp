@@ -63,8 +63,7 @@ export function FolderPicker({ title, browseFolders, onSelect }: {
         {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
       </div>
       <DialogFooter>
-        <Button type="button" disabled={!selected} onClick={() => { if (selected) onSelect(selected) }}
-          className="bg-action text-action-foreground hover:bg-action/90">Use this folder</Button>
+        <Button type="button" variant="contrast" disabled={!selected} onClick={() => { if (selected) onSelect(selected) }}>Use this folder</Button>
       </DialogFooter>
     </DialogContent>
   )

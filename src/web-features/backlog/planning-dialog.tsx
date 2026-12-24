@@ -149,7 +149,7 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
             <Button type="button" variant="destructive" onClick={() => leave(discard)}>Discard draft</Button>
           </div> : <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => requestClose(trail.length ? "back" : "close")} disabled={busy}>Cancel</Button>
-            <Button type="submit" disabled={busy || props.pending}>{busy ? "Saving…" : checkingWording ? "Check and retry" : uncertain ? "Retry same request" : "Save " + title}</Button>
+            <Button variant="contrast" type="submit" disabled={busy || props.pending}>{busy ? "Saving…" : checkingWording ? "Check and retry" : uncertain ? "Retry same request" : "Save " + title}</Button>
           </div>}
         </div>
       </form> : <section ref={body} aria-label="Record details"

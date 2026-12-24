@@ -117,7 +117,7 @@ function LinkDialog({ candidate, retry, gateway, onStart }: {
         {error && <p role="alert" className="text-sm">{error}</p>}
         <DialogFooter>
           <DialogClose asChild><Button variant="outline" type="button" disabled={busy}>Cancel</Button></DialogClose>
-          <Button type="submit" disabled={busy}>{busy ? "Starting clone..." : "Link"}</Button>
+          <Button variant="contrast" type="submit" disabled={busy}>{busy ? "Starting clone..." : "Link"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

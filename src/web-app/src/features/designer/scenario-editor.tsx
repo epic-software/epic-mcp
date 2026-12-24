@@ -146,7 +146,7 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter className="shrink-0">
           <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving}>{saving ? "Saving…" : original ? "Save scenario" : "Create process"}</Button>
+          <Button variant="contrast" type="submit" disabled={saving}>{saving ? "Saving…" : original ? "Save scenario" : "Create process"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

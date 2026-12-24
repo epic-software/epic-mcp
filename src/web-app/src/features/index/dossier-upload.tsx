@@ -161,7 +161,7 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
     <DialogFooter>
       {(pending.mode === "browse" || !retrying) &&
         <Button type="button" variant="outline" disabled={uploading} onClick={dismiss}>{retrying ? "Pause upload" : "Cancel"}</Button>}
-      <Button type="submit" disabled={disabled || uploading || !pending.remaining.length || (needsSummary && !retrying && !pending.summary.trim())}>
+      <Button variant="contrast" type="submit" disabled={disabled || uploading || !pending.remaining.length || (needsSummary && !retrying && !pending.summary.trim())}>
         {uploading ? "Uploading…" : pending.failure ? "Retry upload" : "Upload"}
       </Button>
     </DialogFooter>

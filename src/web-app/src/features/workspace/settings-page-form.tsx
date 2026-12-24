@@ -138,7 +138,7 @@ function SettingsForm({ page, workspace, draft: [values, setValues, draft], gate
             </div>
           }
           if (field.editor === "toggle") return <div key={field.id} className="flex items-center gap-3">
-            <input id={id} type="checkbox" className="size-4 accent-action" checked={value === true} disabled={saving} onChange={event => update(field.id, event.target.checked)} />
+            <input id={id} type="checkbox" className="size-4 accent-primary" checked={value === true} disabled={saving} onChange={event => update(field.id, event.target.checked)} />
             <label className="text-sm font-medium" htmlFor={id}>{field.label}</label>
           </div>
           const length = field.maximumLength != null && <p className="text-xs text-muted-foreground">{settingsValueLength(field, value)} / {field.maximumLength} characters</p>
@@ -162,7 +162,7 @@ function SettingsForm({ page, workspace, draft: [values, setValues, draft], gate
         {!ready && (initial.error
           ? <div className="space-y-3"><p role="alert">{initial.error.message}</p><Button type="button" variant="outline" onClick={initial.reload}>Try again</Button></div>
           : <p role="status" className="text-sm text-muted-foreground">Refreshing settings...</p>)}
-        <div className="flex items-center gap-3"><Button type="submit" disabled={saving || !ready || (!changed && !canRepair) || !!validation} className="bg-action text-action-foreground hover:bg-action/90">{saving ? "Saving..." : canRepair ? "Repair workspace folder" : "Save settings"}</Button>{saved && <p role="status" className="text-sm text-muted-foreground">Settings saved.</p>}</div>
+        <div className="flex items-center gap-3"><Button type="submit" variant="contrast" disabled={saving || !ready || (!changed && !canRepair) || !!validation}>{saving ? "Saving..." : canRepair ? "Repair workspace folder" : "Save settings"}</Button>{saved && <p role="status" className="text-sm text-muted-foreground">Settings saved.</p>}</div>
       </form>
       {picking !== undefined && <FolderPicker title="Select folder" browseFolders={browseFolders}
         onSelect={path => { update(picking, path); setPicking(undefined) }} />}

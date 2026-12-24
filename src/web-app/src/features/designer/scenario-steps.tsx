@@ -106,7 +106,7 @@ function StepEditor({ draft, onSteps, onSave, onClose }: {
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter className="shrink-0">
           <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={saving || !steps.length}>{saving ? "Saving…" : "Save steps"}</Button>
+          <Button variant="contrast" type="submit" disabled={saving || !steps.length}>{saving ? "Saving…" : "Save steps"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

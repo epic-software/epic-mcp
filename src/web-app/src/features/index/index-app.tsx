@@ -704,7 +704,7 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
             <Button type="button" variant="outline" disabled={busy} onClick={() => setAction(undefined)}>
               {action === "upload" && uploadRetry ? "Pause upload" : "Cancel"}
             </Button>
-            <Button type="submit" disabled={busy || (action === "index" && !workspaceId)}>
+            <Button variant="contrast" type="submit" disabled={busy || (action === "index" && !workspaceId)}>
               {busy ? "Saving…" : action === "upload" && uploadRetry ? "Retry upload" : actionTitle}
             </Button>
           </DialogFooter>

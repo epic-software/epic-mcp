@@ -91,7 +91,7 @@ export function Intent({ scan, parent, rerun }: {
       {intent.context.map(pin => <Source key={pin.source + "/" + pin.key} pin={pin} />)}
       {!intent.context.length && <p>No Designer, Index or Backlog context attached.</p>}
     </section>
-    {rerun && <Button className="primary" onClick={rerun}>Prepare a rerun <RotateCcw /></Button>}
+    {rerun && <Button variant="contrast" onClick={rerun}>Prepare a rerun <RotateCcw /></Button>}
   </>
 }
 
@@ -238,7 +238,7 @@ export function Evidence({ scan, index, proceed, api }: { scan: Scan; index: num
         ]} />
       </details>}
     </div>
-    {!track && finding && <Button className="primary" onClick={proceed}>{scan.publishedAt ? "Workspace receipt" : "Preview promotion"} <ArrowRight /></Button>}
+    {!track && finding && <Button variant="contrast" onClick={proceed}>{scan.publishedAt ? "Workspace receipt" : "Preview promotion"} <ArrowRight /></Button>}
   </>
 }
 

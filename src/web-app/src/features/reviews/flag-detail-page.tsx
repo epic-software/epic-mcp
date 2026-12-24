@@ -135,7 +135,7 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink
         {attempt && <p role="status" className="text-sm">Decision unconfirmed. Check its status before choosing another verdict.</p>}
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={Boolean(attempt) || saving || !canDecide} onClick={() => void decide("Dismissed")}>Dismiss</Button>
-          <Button disabled={Boolean(attempt) || saving || !canDecide} onClick={() => void decide("Accepted")}>Accept</Button>
+          <Button variant="contrast" disabled={Boolean(attempt) || saving || !canDecide} onClick={() => void decide("Accepted")}>Accept</Button>
           {attempt && <Button variant="outline" disabled={saving} onClick={() => void decide(attempt.verdict)}>
             {saving ? "Checking..." : "Check decision status"}
           </Button>}

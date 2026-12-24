@@ -135,7 +135,7 @@ export function ScenarioWorkItems({ app, workItems }: { app: App; workItems: Ret
         <Label htmlFor={inputId}>Work-item ID or URL</Label>
         <Input id={inputId} value={locator} onChange={event => setLocator(event.target.value)} readOnly={saving} />
       </div>
-      <Button size="sm" type="submit" disabled={saving || !providerConnectionId || !locator.trim()}>Link work item</Button>
+      <Button variant="contrast" size="sm" type="submit" disabled={saving || !providerConnectionId || !locator.trim()}>Link work item</Button>
     </form>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
   </div>

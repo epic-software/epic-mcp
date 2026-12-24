@@ -548,7 +548,7 @@ for (const theme of ["dark", "light"] as const) for (const width of [1440, 390])
   await expect(post.locator("svg.lucide-send")).toBeVisible()
   await expect(sheet.getByRole("link", { name: "Open finding", exact: true })).toBeInViewport()
   await expect(sheet.getByRole("button", { name: "Close quickview", exact: true })).toBeInViewport()
-  expect(await post.evaluate(node => getComputedStyle(node).backgroundColor)).toBe("oklch(0.508 0.118 165.612)")
+  expect(await post.evaluate(node => getComputedStyle(node).backgroundColor)).toBe(theme === "dark" ? "rgb(242, 245, 250)" : "rgb(17, 24, 39)")
   expect(await sheet.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
   const controls = [sheet.getByLabel("Lines:", { exact: true }), sheet.getByRole("button", { name: "Include", exact: true }), post]
   const boxes = await Promise.all(controls.map(control => control.boundingBox()))

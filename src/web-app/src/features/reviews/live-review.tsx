@@ -104,7 +104,7 @@ function ReviewBoard({ scan, scans, repository, workspace, paused, pause, busy, 
       <div className="row actions">
         <Button variant="outline" onClick={() => show()}><Clock3 />Run details</Button>
         {pending && <Button disabled={busy} variant="outline" onClick={() => open("stop")}><Square />Stop</Button>}
-        <Button disabled={busy} className="primary" onClick={rerun}><RotateCcw />Re-run</Button>
+        <Button disabled={busy} variant="contrast" onClick={rerun}><RotateCcw />Re-run</Button>
       </div>
     </div>
     <button type="button" className="brief" aria-haspopup="dialog" onClick={() => open("intent")}>
@@ -148,7 +148,7 @@ function ReviewBoard({ scan, scans, repository, workspace, paused, pause, busy, 
         <span>Private evidence on this PC</span>
         <div className="row actions">
           <Button variant="outline" onClick={() => show(first)}>View evidence <ArrowRight /></Button>
-          {scan.finding && <Button disabled={busy} className="primary" onClick={() => open("promotion")}>
+          {scan.finding && <Button disabled={busy} variant="contrast" onClick={() => open("promotion")}>
             {scan.publishedAt ? "Workspace receipt" : "Preview promotion"} <ArrowRight />
           </Button>}
         </div>
@@ -388,7 +388,7 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
       </>}
       {approve?.finding && <>
         <Projection api={api} owner={state?.account.owner} finding={approve.finding} workspace={workspaceName} />
-        <Button className="primary" disabled={busy} onClick={() => void act(async () => {
+        <Button variant="contrast" disabled={busy} onClick={() => void act(async () => {
           const result = await api("publish", { scanId: approve.manifest.scanId, digest: approve.step.projectionHash })
           setState(result)
           const published = result.scans?.find(item => item.manifest.scanId === approve.manifest.scanId)
@@ -428,7 +428,7 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
                 }} />
             </Source>)}
         </fieldset>
-        <Button className="primary" disabled={busy || !edit.files.trim() || !edit.question.trim() || !edit.first.trim()} onClick={() => review("preview", edit)}>Preview intent <ArrowRight /></Button>
+        <Button variant="contrast" disabled={busy || !edit.files.trim() || !edit.question.trim() || !edit.first.trim()} onClick={() => review("preview", edit)}>Preview intent <ArrowRight /></Button>
         <Button variant="outline" onClick={close} disabled={busy}>Cancel</Button>
       </>}
       {edit && preview && <>
@@ -442,7 +442,7 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
           </details>
           {!state?.available && <p>Configure the signed-in Codex CLI or API access on this PC and restart Epic before queueing.</p>}
         </section>
-        <Button className="primary" disabled={busy || !state?.available} onClick={() => review("queue", edit)}><CircleCheck />Queue scan</Button>
+        <Button variant="contrast" disabled={busy || !state?.available} onClick={() => review("queue", edit)}><CircleCheck />Queue scan</Button>
         <Button variant="outline" disabled={busy} onClick={() => setPreview(undefined)}>Edit brief</Button>
       </>}
     </ReviewDrawer>

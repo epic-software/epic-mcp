@@ -96,7 +96,7 @@ export function FlagWorkflow({ scan, track, api, workspace, busy, act, update, s
   if (mode === "share" && preview && approval === track.approvalDigest) return <>
     <h3>{track.publishedAt ? "Share this update?" : "Promote this finding?"}</h3>
     <Projection api={api} owner={scan.account.owner} finding={preview.finding} workspace={workspace} preview={preview} />
-    <Button className="primary" disabled={!permitted} onClick={() => cmd("share")}><CloudUpload />
+    <Button variant="contrast" disabled={!permitted} onClick={() => cmd("share")}><CloudUpload />
       {track.publishedAt ? "Approve update" : "Approve and promote"}
     </Button>
     {cancel}
@@ -108,17 +108,17 @@ export function FlagWorkflow({ scan, track, api, workspace, busy, act, update, s
       <code className="commit-sha">{target?.head ?? scan.manifest.head}</code></div>
     <p>One independent call to {model} will use the frozen rule, both cases and {scan.intent.files.length} committed file(s).
       {mode === "resolve" ? " The original finding stays in the history." : ""}</p>
-    <Button className="primary" disabled={!permitted} onClick={() => cmd(mode)}><ShieldCheck />Start independent check</Button>
+    <Button variant="contrast" disabled={!permitted} onClick={() => cmd(mode)}><ShieldCheck />Start independent check</Button>
     {cancel}
   </>
   if (mode === "dismiss") return <>
     <label>Reason for dismissal<textarea className="field" rows={3} maxLength={500} value={reason} onChange={e => explain(e.target.value)} /></label>
-    <Button className="primary" disabled={!permitted || !reason.trim()} onClick={() => cmd("decide", "Dismissed")}>Confirm dismissal</Button>
+    <Button variant="contrast" disabled={!permitted || !reason.trim()} onClick={() => cmd("decide", "Dismissed")}>Confirm dismissal</Button>
     {cancel}
   </>
   if (mode === "stop" && track.pending) return <>
     <p>Stop this check? Its request stays in the history. No proof will be recorded.</p>
-    <Button disabled={busy} onClick={() => cmd("cancelCheck")}>Stop verification</Button>{cancel}
+    <Button variant="contrast" disabled={busy} onClick={() => cmd("cancelCheck")}>Stop verification</Button>{cancel}
   </>
   return <>
     <div className="review-state" role="status">
@@ -138,8 +138,8 @@ export function FlagWorkflow({ scan, track, api, workspace, busy, act, update, s
     <div className="review-commands">
       {track.pending ? <Button variant="outline" disabled={busy} onClick={() => show("stop")}><Square />Stop check</Button> :
         !track.finding ? track.state !== "Refuted" &&
-          <Button className="primary" disabled={!permitted} onClick={() => show("verify")}><ShieldCheck />Verify flag</Button> : <>
-          {preview && <Button className="primary" disabled={!permitted} onClick={() => { setApproval(track.approvalDigest); show("share") }}>
+          <Button variant="contrast" disabled={!permitted} onClick={() => show("verify")}><ShieldCheck />Verify flag</Button> : <>
+          {preview && <Button variant="contrast" disabled={!permitted} onClick={() => { setApproval(track.approvalDigest); show("share") }}>
             <CloudUpload />{track.publishedAt ? "Preview update" : "Preview promotion"}</Button>}
           {track.state !== "Dismissed" && <Button variant="outline" disabled={!permitted} onClick={() => void act(async () => {
             const result = await api("target", { scanId: scan.manifest.scanId })

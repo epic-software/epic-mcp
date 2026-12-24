@@ -132,7 +132,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
       {savedWorkspace ? <div className="mt-8 space-y-4 text-center">
         <p role="status">{savedWorkspace.name} is ready.</p>
         <div className="flex flex-wrap justify-center gap-2">
-          <Button type="button" disabled={launching} onClick={async () => {
+          <Button variant="contrast" type="button" disabled={launching} onClick={async () => {
             setLaunching(true)
             try { await onOpenWorkspace(savedWorkspace) } finally { setLaunching(false) }
           }}>Retry linking workspace</Button>
@@ -192,7 +192,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
               {error && <p role="alert" className="border-t border-border py-3 text-sm text-destructive">{error}</p>}
             </CardContent>
           </Card>
-          <Button type="submit" size="lg" className="h-12 gap-3 rounded-xl bg-action text-base font-medium text-action-foreground shadow-lg shadow-action/15 hover:bg-action/90 has-[>svg]:px-7 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:bg-action/45 disabled:text-action-foreground/70 disabled:opacity-100"
+          <Button type="submit" variant="contrast" size="lg" className="h-12 gap-3 text-base has-[>svg]:px-7"
             disabled={launching || (!pendingLaunch && !complete)}>
             {launching ? "Launching workspace…" : pendingLaunch ? "Check workspace registration" : "Launch workspace"}
             <ArrowRight aria-hidden="true" />
