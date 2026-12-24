@@ -1,14 +1,10 @@
 import { GatewayError } from "../errors.ts"
+import { createMemory, type GatewayMemory } from "../memory.ts"
 import { backlogFixtures } from "./fixtures.ts"
 import type { BacklogGateway, BacklogRequirementRequest } from "./gateway.ts"
 import { backlogCatalog, backlogParsers, type BacklogOperation, type Change, type EditIdentity, type View } from "./payloads.ts"
 
-export interface BacklogMemory extends BacklogGateway {
-  /** Every call that reached the gateway, in order. */
-  readonly calls: readonly { operation: BacklogOperation; request?: unknown }[]
-  /** Lets the next call of this operation fail. With `applied` the write takes effect first, as when only its reply was lost. */
-  failNext(operation: BacklogOperation, failure: GatewayError, options?: { applied?: boolean }): void
-}
+export interface BacklogMemory extends BacklogGateway, GatewayMemory<BacklogOperation> {}
 
 /**
  * A Backlog that lives in memory, for component tests. It starts with the plans of the fixtures and applies edits to them.
@@ -24,36 +20,8 @@ export function createBacklogMemory({ idempotentRequirementSave = false }: Pick<
   const plans = new Map(seed.backlogs.map(({ id }) => [id, id === seed.backlogId ? seed : { ...structuredClone(empty), backlogId: id }]))
   const names = seed.backlogs
   const wording = seed.requirements
-  const calls: { operation: BacklogOperation; request?: unknown }[] = []
-  const failures = new Map<BacklogOperation, { failure: GatewayError; applied: boolean }>()
-  const receipts = new Map<string, { request: string; receipt: unknown }>()
+  const { memory, run, once } = createMemory<BacklogOperation>()
   let edits = 0
-
-  async function run<T>(operation: BacklogOperation, request: unknown, signal: AbortSignal | undefined, answer: () => T): Promise<T> {
-    signal?.throwIfAborted()
-    calls.push({ operation, request: structuredClone(request) })
-    // An answer always arrives later than the call, as over any transport.
-    await Promise.resolve()
-    signal?.throwIfAborted()
-    const planned = failures.get(operation)
-    failures.delete(operation)
-    if (planned && !planned.applied) throw planned.failure
-    const result = structuredClone(answer())
-    if (planned) throw planned.failure
-    return result
-  }
-
-  /** Answers an identical repeat with the first receipt, as the server does. Another edit under the same operation ID conflicts. */
-  function once<T>(operationId: string, request: unknown, save: () => T): T {
-    const body = JSON.stringify(request)
-    const known = receipts.get(operationId)
-    if (known && known.request !== body)
-      throw new GatewayError("write-rejected", "This operation ID belongs to another edit.", { writeOutcome: "Rejected" })
-    if (known) return known.receipt as T
-    const receipt = save()
-    receipts.set(operationId, { request: body, receipt })
-    return receipt
-  }
 
   function plan(workspace: string, backlogId: string) {
     const found = workspace === workspaceId ? plans.get(backlogId) : undefined
@@ -99,8 +67,7 @@ export function createBacklogMemory({ idempotentRequirementSave = false }: Pick<
 
   return {
     idempotentRequirementSave,
-    calls,
-    failNext(operation, failure, { applied = false } = {}) { failures.set(operation, { failure, applied }) },
+    ...memory,
     catalog: ({ signal } = {}) => run("catalog", undefined, signal, () => catalog),
     read: (request, { signal } = {}) => run("read", request, signal, () =>
       ({ ...plan(request.workspaceId, request.backlogId ?? seed.backlogId), backlogs: names, requirements: wording })),

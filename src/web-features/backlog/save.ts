@@ -1,6 +1,7 @@
 import { GatewayError } from "../errors.ts"
+import { refused, sendWrite } from "../write.ts"
 import type { BacklogGateway } from "./gateway.ts"
-import { refused, type Mutation, type RequirementEdit, type View } from "./payloads.ts"
+import type { Mutation, RequirementEdit, View } from "./payloads.ts"
 
 // Reads whether the workspace has the wording of this edit. Another version than the edited one shows that somebody saved since.
 async function wordingSaved(gateway: BacklogGateway, workspaceId: string, backlogId: string, edit: RequirementEdit) {
@@ -27,13 +28,7 @@ async function wordingSaved(gateway: BacklogGateway, workspaceId: string, backlo
  * back, settles the edit. So an outcome that `refused` accepts always means that nothing of this edit was saved.
  */
 export async function saveMutation(gateway: BacklogGateway, workspaceId: string, edit: Mutation, retry = false) {
-  try {
-    await send(gateway, workspaceId, edit, retry)
-  } catch (failure) {
-    if (!retry || !(failure instanceof GatewayError) || !refused(failure)) throw failure
-    throw new GatewayError("rejected", "This attempt was not accepted, but an earlier one may have been saved. " + failure.message,
-      { cause: failure, code: failure.code, writeOutcome: "Unknown", member: failure.member })
-  }
+  await sendWrite(() => send(gateway, workspaceId, edit, retry), retry)
 }
 
 async function send(gateway: BacklogGateway, workspaceId: string, edit: Mutation, retry: boolean) {

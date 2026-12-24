@@ -1,6 +1,8 @@
 import { flag, list, nullable, number, oneOf, optional, shape, text, type Parser } from "@epic/web-ui/payload"
 import { GatewayError } from "../errors.ts"
 
+export { refused } from "../write.ts"
+
 const note = nullable(text)
 const ids = nullable(list(text))
 const storage = oneOf("local", "connected")
@@ -71,10 +73,6 @@ export type Decision = Pick<ReturnType<typeof decision>, "milestoneId" | "gateId
 /** What ties an edit to the plan it was made on, and an exact retry to the first attempt. */
 export type EditIdentity = { backlogId: string; operationId: string; expectedVersion: string }
 export type Mutation = EditIdentity & (Change | { decision: Decision } | { requirement: RequirementEdit })
-
-export function refused(failure: unknown) {
-  return failure instanceof GatewayError && (failure.writeOutcome === "NotCommitted" || failure.writeOutcome === "Rejected")
-}
 
 // The server returns the editing summary, catalogue rows, saved baselines and live comparisons in that order.
 // A single obligation can include the wording of hundreds of requirements and need several messages.
