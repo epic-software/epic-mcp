@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Settings } from "lucide-react"
 import { followPage } from "./leave-guard.tsx"
-import { EpicWordmark } from "../components/epic-wordmark.tsx"
+import { EpicFlask, EpicWordmark } from "../components/epic-wordmark.tsx"
 import { ThemeSwitch } from "../components/theme-switch.tsx"
 import { Button } from "../components/button.tsx"
 
@@ -21,12 +21,12 @@ export function EpicChrome({ home, navigation, appSelector, settings, onNavigate
       Skip to content
     </button>
     <header className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-b border-top-navigation-border bg-top-navigation px-4 py-2 text-top-navigation-foreground sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-6">
-      <a href={home} onClick={followPage(onNavigate, home)} aria-label="Epic home" className="justify-self-start rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><EpicWordmark /></a>
+      <a href={home} onClick={followPage(onNavigate, home)} aria-label="Epic home" className="flex items-center gap-2 justify-self-start rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><EpicFlask /><EpicWordmark /></a>
       {navigation.length > 0 && <nav aria-label="Epic pages" className="col-span-2 row-start-2 min-w-0 overflow-x-auto sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:ms-12">
         <ul className="flex w-max items-center gap-1">
           {navigation.map(({ href, label, active }) => <li key={href}>
             <a href={href} onClick={followPage(onNavigate, href)} aria-current={active ? "page" : undefined}
-              className="inline-flex h-9 items-center rounded-lg px-3 text-[13px] font-semibold tracking-[.06em] text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:text-foreground dark:aria-[current=page]:text-white">
+              className="inline-flex h-8 items-center rounded-lg px-3 text-[13px] font-semibold tracking-[.06em] text-muted-foreground uppercase outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:text-foreground dark:aria-[current=page]:text-white">
               {label}
             </a>
           </li>)}

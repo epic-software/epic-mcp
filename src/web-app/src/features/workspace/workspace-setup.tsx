@@ -7,6 +7,7 @@ import { useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowRight, Folder, FolderPlus, X } from "lucide-react"
 
 import { Button } from "@epic/web-ui/components/button"
+import { EpicFlask } from "@epic/web-ui/components/epic-wordmark"
 import { Card, CardContent } from "@epic/web-ui/components/card"
 import { Dialog, DialogTrigger } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
@@ -14,23 +15,6 @@ import { Label } from "@epic/web-ui/components/label"
 import { workspaceSetupDraft, type WorkspaceEntry, type WorkspaceIdentity } from "../../contracts/epic-module.ts"
 import { FolderPicker } from "./folder-picker"
 import type { WorkspaceRepositoryDraft, WorkspaceSetupGateway } from "./workspace-tools"
-
-function WorkspaceFlask() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 30" className="h-19 w-15 shrink-0" shapeRendering="crispEdges">
-      <path fill="#1c1b36" d="M7 9h10v4h-2v4h2v3h2v3h2v5h-2v1H5v-1H3v-5h2v-3h2v-3h2v-4H7z" />
-      <path fill="#a5a8e9" d="M8 10h8v2h-3v6h3v3h2v3h2v3h-2v1H6v-1H4v-3h2v-3h2v-3h3v-6H8z" />
-      <path fill="#edf0ff" d="M9 10h6v1h-3v7h3v2h-4v1H8v-2h2v-8H9z" />
-      <path fill="#55c6f2" d="M9 21h7v2h2v2h1v2H5v-2h2v-2h2z" />
-      <path fill="#25284a" d="M7 23h3v4H7zm4-2h3v6h-3zm4-1h3v7h-3z" />
-      <path fill="#b6f0ff" d="M8 24h1v2H8z" />
-      <path fill="#9ef6b9" d="M12 22h1v4h-1zM11 7h2v2h-2z" />
-      <path fill="#f9da79" d="M16 21h1v5h-1zM16 5h2v2h-2z" />
-      <path fill="#73d4ff" d="M11 2h3v3h-3zM7 6h2v2H7z" />
-      <path fill="#c3ecff" d="M12 2h1v1h-1zM8 22h1v1H8z" />
-    </svg>
-  )
-}
 
 type LaunchAttempt = { draftId: string; name: string; repositories: WorkspaceRepositoryDraft[] }
 type SetupDraft = { name: string; repositories: WorkspaceRepositoryDraft[]; pendingLaunch?: LaunchAttempt }
@@ -144,7 +128,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
           <Card className="w-full gap-0 rounded-2xl py-0 shadow-(--shadow-overlay)">
             <CardContent className="px-4 sm:px-7">
               <div className="flex items-center gap-3 py-6 sm:gap-5">
-                <WorkspaceFlask />
+                <EpicFlask className="h-19 w-15" />
                 <div className="min-w-0 flex-1 space-y-2">
                   <Label htmlFor="workspace-name" className="text-sm font-medium text-foreground">Workspace name</Label>
                   <Input id="workspace-name" type="text" placeholder="Epic Development" required maxLength={200}
