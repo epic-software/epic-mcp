@@ -157,6 +157,7 @@ function FindingList({ gateway, workspace: { id: workspaceId, name: workspace = 
     if (failure && !anotherReader(failure)) setOwn(undefined)
   })
   // biome-ignore lint/correctness/useExhaustiveDependencies(again): Asking again reads the same finding again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(gateway): The finding of another server or reader is another one.
   useEffect(() => {
     if (!served || !placed) return
     const end = whenVisible(() => void open())
