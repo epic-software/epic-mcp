@@ -1,31 +1,36 @@
 @import "@epic/web-tokens/theme.css";
 
+/*
+ * The base of the shared views. It holds inside data-epic-ui only, so a consumer keeps its own page.
+ * The page, the chrome and everything that opens outside them carry that attribute.
+ */
 @layer base {
-    * {
+    :where([data-epic-ui], [data-epic-ui] *) {
         @apply border-border outline-ring/50;
     }
 
-    body {
-        @apply bg-background font-sans text-sm leading-normal text-foreground antialiased;
-        margin: 0;
+    :where([data-epic-ui]) {
+        @apply font-sans text-sm leading-normal text-foreground antialiased;
     }
 
-    b, strong {
+    :where([data-epic-ui]) :is(b, strong) {
         font-weight: 600;
     }
 
-    pre, [role="tree"] {
+    :where([data-epic-ui]) :is(pre, [role="tree"]) {
         scrollbar-width: thin;
     }
 
-    button, a {
+    :where([data-epic-ui]) :is(button, a) {
         -webkit-tap-highlight-color: transparent;
     }
 }
 
-#root {
-    font-family: var(--font-family-sans);
-    font-weight: 400;
+@media (prefers-reduced-motion: reduce) {
+    :is([data-epic-ui], [data-epic-ui] *), :is([data-epic-ui], [data-epic-ui] *)::before, :is([data-epic-ui], [data-epic-ui] *)::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+    }
 }
 
 .epic-source-code :is(.hljs-keyword, .hljs-literal, .hljs-selector-tag, .hljs-tag) { color: var(--syntax-keyword); }

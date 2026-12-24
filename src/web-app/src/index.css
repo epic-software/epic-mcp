@@ -12,9 +12,9 @@
 @source "./components";
 @source "./features";
 
-@media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        transition-duration: 0.01ms !important;
+@layer base {
+    body {
+        @apply bg-background font-sans text-sm leading-normal text-foreground antialiased;
+        margin: 0;
     }
 }

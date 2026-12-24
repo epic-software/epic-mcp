@@ -28,6 +28,7 @@ function PopoverContent({
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         data-slot="popover-content"
+        data-epic-ui
         data-accent={accent}
         align={align}
         sideOffset={sideOffset}

@@ -91,3 +91,19 @@ test("the open plan and record are reported only to a host that takes them", asy
   await expect(page.getByText(/Revision 12/)).toBeVisible()
   expect(await page.evaluate(() => window.backlogView.opened)).toEqual([])
 })
+
+test("a shell that loads the shared views honours reduced motion in them and keeps its own page", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.goto("/backlog-view.html")
+  await page.getByRole("button", { name: "Refresh backlog" }).evaluate(button => { button.style.transitionDuration = "1s" })
+  await expect(page.getByRole("button", { name: "Refresh backlog" })).toHaveCSS("transition-duration", "1e-05s")
+  await page.getByRole("button", { name: /Export opens|Review/ }).first().click()
+  await expect(page.getByRole("dialog")).toHaveCSS("animation-duration", "1e-05s")
+  // An element of the shell, beside the views.
+  const own = await page.evaluate(() => {
+    const element = document.body.appendChild(document.createElement("p"))
+    element.style.transitionDuration = "1s"
+    return getComputedStyle(element).transitionDuration
+  })
+  expect(own).toBe("1s")
+})

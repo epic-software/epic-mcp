@@ -42,6 +42,7 @@ function DropdownMenuContent({
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
+        data-epic-ui
         data-accent={accent}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
@@ -234,6 +235,7 @@ function DropdownMenuSubContent({
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
+      data-epic-ui
       data-accent={accent}
       className={cn(
         "z-50 min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1.5 text-sm text-popover-foreground shadow-(--shadow-overlay)",

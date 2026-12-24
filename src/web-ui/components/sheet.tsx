@@ -31,6 +31,7 @@ function SheetOverlay({
   return (
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
+      data-epic-ui
       className={cn(
         "fixed inset-0 z-50 bg-slate-950/40 data-[state=open]:animate-in data-[state=open]:fade-in-0",
         className
@@ -60,6 +61,7 @@ function SheetContent({
       <SheetPrimitive.Content
         inert={locked}
         data-slot="sheet-content"
+        data-epic-ui
         data-accent={accent}
         className={cn(
           "fixed z-50 flex flex-col gap-4 bg-card text-card-foreground shadow-2xl data-[state=open]:animate-in data-[state=open]:duration-200",

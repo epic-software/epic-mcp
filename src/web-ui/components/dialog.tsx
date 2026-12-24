@@ -40,6 +40,7 @@ function DialogOverlay({
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
+      data-epic-ui
       className={cn(
         "fixed inset-0 z-50 bg-(--overlay)",
         className
@@ -88,6 +89,7 @@ function DialogContent({
       <DialogPrimitive.Content
         inert={locked}
         data-slot="dialog-content"
+        data-epic-ui
         data-accent={accent}
         className={cn(
           "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100svh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-2xl border bg-card p-6 text-card-foreground outline-none sm:max-w-lg",

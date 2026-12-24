@@ -113,3 +113,24 @@ test("the components and stylesheets read only names that the layer or Tailwind 
 test("the shared UI defines no token of its own", () => {
   assert.deepEqual(declared(sharedUi), [])
 })
+
+/** The selectors of a stylesheet, one by one, without the steps of a keyframe. */
+function selectors(css) {
+  return [...css.replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*\s*\}/g, "").matchAll(/([^{};]+)\{/g)].map(([, rule]) => rule.trim())
+    .filter(rule => !rule.startsWith("@")).flatMap(rule => rule.split(/,(?![^(]*\))/)).map(selector => selector.trim())
+}
+
+test("an exported stylesheet styles only the shared views and never the page of its consumer", async () => {
+  const exported = (await Promise.all(["web-tokens", "web-ui", "web-features"].map(async name =>
+    Object.values(JSON.parse(await readFile(new URL(name + "/package.json", src), "utf8")).exports)
+      .filter(target => typeof target === "string" && target.endsWith(".css")).map(target => name + target.slice(1))))).flat()
+  assert.deepEqual(exported.sort(), ["web-features/backlog/typography.css", "web-tokens/brand.css", "web-tokens/fonts.css",
+    "web-tokens/theme.css", "web-ui/theme.css"])
+  // The value layer has to reach the root. It declares custom properties there and nothing that a page shows.
+  const declarations = [...(await read("web-tokens/brand.css")).matchAll(/[{;]\s*([\w-]+)\s*:/g)].map(([, name]) => name)
+  assert.deepEqual([...new Set(declarations.filter(name => !name.startsWith("--")))], ["color-scheme"])
+  // A selector starts at a class of a shared component or inside data-epic-ui.
+  const scoped = /^(?:\.(?:backlog|epic|markdown)-|:(?:where|is)\(\[data-epic-ui\])/
+  for (const path of exported.filter(path => path !== "web-tokens/brand.css"))
+    assert.deepEqual(selectors(await read(path)).filter(selector => !scoped.test(selector)), [], path)
+})
