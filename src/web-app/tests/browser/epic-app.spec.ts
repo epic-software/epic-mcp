@@ -14,6 +14,19 @@ const designerScenarios = (views = "workspace,index,designer") =>
   `/epic-app.html?view=designer&views=${views}&twoWorkspaces&linked=zulu&scenarios`
 const reviewsRoute = "/epic-app.html?view=workspace&reviews&twoWorkspaces"
 
+test("Epic takes light or dark from the host and none of its colours or fonts", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.goto(`${reviewsRoute}&views=workspace,index,designer&ownStyles`)
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("banner").getByRole("button", { name: "Switch to light theme" })).toBeVisible()
+  const root = await app.locator("html").evaluate(element => ({
+    names: Array.from(element.style).filter(name => name.startsWith("--")),
+    font: getComputedStyle(element.ownerDocument.body).fontFamily,
+    weight: getComputedStyle(element).getPropertyValue("--font-weight-semibold"),
+  }))
+  expect(root).toEqual({ names: [], font: expect.stringMatching(/^"Segoe UI", Arial/), weight: "600" })
+})
+
 for (const width of [375, 1100]) {
   test(`the Epic header keeps navigation and app controls in order at ${width}px`, { tag: "@requirement:epic-shell-browser-header-navigation" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 812 })

@@ -349,7 +349,7 @@ if (params.has("app")) {
   // noServerTools: a client that shows the app but runs none of its calls. The launch then answers the first reads of
   // the Index dashboard, as the server does for such a client.
   const runsToolCalls = !params.has("noServerTools")
-  const bridge = fakeHost({ takesMessages: params.has("messages"), runsToolCalls, tools: {
+  const bridge = fakeHost({ takesMessages: params.has("messages"), runsToolCalls, ownStyles: params.has("ownStyles"), tools: {
     settings_pages_list: () => ({ content: [], structuredContent: {
       pages: settingsPages.pages.filter(page => params.has("allSettings") || page.id === "workspace.context"),
     } }),

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps"
+import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps"
 import { useApp } from "@modelcontextprotocol/ext-apps/react"
 
 import { ModelContextProvider } from "@epic/web-ui/components/model-context"
@@ -77,10 +77,6 @@ export function ConnectEpic() {
   }, [app, isConnected])
 
   useEffect(() => {
-    if (host?.styles?.variables) applyHostStyleVariables(host.styles.variables)
-  }, [host?.styles?.variables])
-
-  useEffect(() => {
     if (!app || requestedFullscreen.current) return
     if (host?.displayMode === "fullscreen") { requestedFullscreen.current = true; return }
     if (host?.displayMode !== "inline" || !host.availableDisplayModes?.includes("fullscreen")) return
@@ -104,6 +100,7 @@ export function ConnectEpic() {
     } catch { setDisplayError("The host could not change the display mode.") }
   }}>{nextMode === "fullscreen" ? "Fullscreen" : "Exit fullscreen"}</Button>
 
+  // The host decides on light or dark. Its colours and fonts stay out: every Epic shell has the one design of @epic/web-tokens.
   return <ThemeProvider hostTheme={host?.theme}><ModelContextProvider app={app}>
     <EpicShell key={launch.revision} launch={launch.entry} scopes={launch.scopes} bridge={app}
       displayControl={<>{display}{displayError && <p role="status">{displayError}</p>}</>}
