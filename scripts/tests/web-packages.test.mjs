@@ -23,7 +23,6 @@ function run(cwd, ...args) {
 const page = `import { createRoot } from "react-dom/client"
 import { Backlog, useBacklogCatalog } from "@epic/web-features/backlog"
 import { createBacklogMemory } from "@epic/web-features/backlog/memory"
-import { loadBacklogFonts } from "@epic/web-features/backlog/typography"
 import { Button } from "@epic/web-ui/components/button"
 import "./page.css"
 
@@ -31,7 +30,6 @@ import "./page.css"
 // @ts-expect-error
 export const refused = <Button variant="unknown" />
 
-loadBacklogFonts()
 const gateway = createBacklogMemory()
 function Plan() {
   const catalog = useBacklogCatalog(gateway)
@@ -81,7 +79,7 @@ test("the packed web packages type check and build in an application without the
   const [tokens, ui, features] = ["@epic/web-tokens", "@epic/web-ui", "@epic/web-features"].map(name => packed.find(item => item.name === name))
   const contents = item => item.files.map(file => file.path.replaceAll("\\", "/")).sort()
 
-  assert.deepEqual(contents(tokens), ["brand.css", "fonts.css", "licenses/inter-OFL.txt", "licenses/silkscreen-OFL.txt", "package.json", "theme.css", "widget.css"])
+  assert.deepEqual(contents(tokens), ["brand.css", "fonts.css", "licenses/silkscreen-OFL.txt", "package.json", "theme.css", "widget.css"])
   const modulesOf = async directory => (await readdir(join(root, directory), { recursive: true })).map(path => path.replaceAll("\\", "/"))
     .filter(path => /\.tsx?$/.test(path) && !/^(?:dist|node_modules)\//.test(path)).map(path => "dist/" + path.replace(/\.tsx?$/, ""))
   const compiled = names => names.flatMap(module => [module + ".js", module + ".d.ts"])
@@ -91,7 +89,6 @@ test("the packed web packages type check and build in an application without the
     "dist/assets/silkscreen-OFL.txt", "dist/assets/silkscreen-latin-400.woff2", "package.json", "theme.css"].sort())
   const fixtures = ["catalog", "change", "decide", "read", "requirement-save"].map(name => `backlog/fixtures/${name}.json`)
   assert.deepEqual(contents(features), [...compiled(featureSources), ...fixtures.map(path => "dist/" + path),
-    ...["open-sans-400.woff2", "open-sans-600.woff2", "open-sans-700.woff2", "open-sans-OFL.txt"].map(name => "dist/backlog/assets/" + name),
     "backlog/typography.css", "package.json"].sort())
 
   const { packages } = JSON.parse(await readFile(join(root, "package-lock.json"), "utf8"))
@@ -119,7 +116,7 @@ test("the packed web packages type check and build in an application without the
   await write("page.css", styles)
   // The page of this test needs no font file, only the address that fonts.css names.
   await mkdir(join(fixture, "public/assets/fonts"), { recursive: true })
-  for (const font of ["inter-latin-variable", "silkscreen-latin-400"]) await writeFile(join(fixture, `public/assets/fonts/${font}.woff2`), "")
+  await writeFile(join(fixture, "public/assets/fonts/silkscreen-latin-400.woff2"), "")
 
   run(fixture, npm, "install", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline")
   // A consumer needs no overrides of its own to get one highlighter.
@@ -128,8 +125,8 @@ test("the packed web packages type check and build in an application without the
   run(fixture, "node_modules/typescript/bin/tsc", "--project", ".")
   run(fixture, "node_modules/vite/bin/vite.js", "build")
 
-  // Every public module also loads without a bundler, by its public name. The bundled fonts are the exception: Vite inlines their bytes.
-  const bundled = ["@epic/web-ui/brand-font", "@epic/web-features/backlog/typography"]
+  // Every public module also loads without a bundler, by its public name. The bundled font is the exception: Vite inlines its bytes.
+  const bundled = ["@epic/web-ui/brand-font"]
   assert.deepEqual(bundled.filter(specifier => !specifiers.includes(specifier)), [])
   const modules = typed.filter(specifier => !specifier.endsWith(".json") && !bundled.includes(specifier))
   run(fixture, "--input-type=module", "--eval", `import { statSync } from "node:fs"

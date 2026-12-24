@@ -1,12 +1,11 @@
 @layer components {
   /* The sheet mounts outside the page, so both roots carry the same type settings. */
   .backlog-type {
-    font-family: "Open Sans", "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 
   .backlog-id {
-    font-family: ui-monospace, Consolas, "Liberation Mono", monospace;
+    font-family: var(--font-family-mono);
     font-size: 0.75rem;
     line-height: 1.4;
     font-weight: 400;

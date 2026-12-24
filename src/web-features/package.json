@@ -72,11 +72,6 @@
       "epic-source": "./backlog/fixtures/*.json",
       "default": "./dist/backlog/fixtures/*.json"
     },
-    "./backlog/typography": {
-      "epic-source": "./backlog/typography.ts",
-      "types": "./dist/backlog/typography.d.ts",
-      "default": "./dist/backlog/typography.js"
-    },
     "./backlog/typography.css": "./backlog/typography.css"
   },
   "files": [

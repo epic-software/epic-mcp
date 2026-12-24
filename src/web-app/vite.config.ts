@@ -16,8 +16,8 @@ function verifyEpicAsset(): Plugin {
         if (Object.keys(bundle).length !== 1 || html?.type !== "asset" || typeof html.source !== "string") {
           this.error("Epic must build to one self-contained HTML resource.")
         }
-        // The MCP host distributes the fonts inside the HTML, so the license must travel with it.
-        const license = readFileSync(new URL("../web-features/backlog/assets/open-sans-OFL.txt", import.meta.url), "utf8")
+        // The MCP host distributes the brand font inside the HTML, so the license must travel with it.
+        const license = readFileSync(new URL("../web-ui/assets/silkscreen-OFL.txt", import.meta.url), "utf8")
         html.source = html.source.replace("</head>", "<!--\n" + license + "-->\n</head>").replace(/\r\n|\r|\n/g, "\r\n")
       },
     },

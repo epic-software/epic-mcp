@@ -1,6 +1,5 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Backlog, useBacklogCatalog, type BacklogLocation, type BacklogNavigation } from "@epic/web-features/backlog"
-import { loadBacklogFonts } from "@epic/web-features/backlog/typography"
 import { HostCapabilitiesProvider, type HostCapabilities } from "@epic/web-features/host"
 import { useModelContextReporter } from "@epic/web-ui/components/model-context"
 import { href, route } from "@epic/web-ui/router"
@@ -17,7 +16,6 @@ export const backlogFeature: EpicFeature = {
 }
 
 function BacklogPage({ context }: { context: PageContext }) {
-  useLayoutEffect(loadBacklogFonts, [])
   const { active, services: { bridge }, workspace, requestedWorkspaceId } = context
   const gateway = useMemo(() => mcpBacklogGateway(bridge), [bridge])
   const catalog = useBacklogCatalog(gateway)
