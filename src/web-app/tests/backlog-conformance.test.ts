@@ -50,7 +50,7 @@ function adapted(change: (gateway: BacklogGateway) => Partial<BacklogGateway>): 
 }
 
 test("@requirement:backlog-gateway the conformance options default to every case", () => {
-  assert.equal(names(standard).length, 46)
+  assert.equal(names(standard).length, 49)
   assert.deepEqual(names({ ...standard, writes: true, wording: true, paged: true }), names(standard))
 })
 
@@ -66,6 +66,13 @@ test("@requirement:backlog-gateway a read-only adapter skips the write cases and
   const unclear = async () => { throw new GatewayError("rejected", "Backlog is read-only here.") }
   assert.deepEqual(await failures({ ...readOnly, ...adapted(() => ({ change: unclear, decide: refuse, saveRequirement: refuse })), writes: false }),
     ["change is refused without a request"])
+})
+
+test("@requirement:backlog-gateway an adapter that calls a lost write not committed fails the case of the repeat", async () => {
+  const eager = adapted(gateway => ({ change: (...args) => gateway.change(...args).catch((failure: GatewayError) => {
+    throw failure.kind === "transport" ? new GatewayError("write-rejected", failure.message, { writeOutcome: "NotCommitted" }) : failure
+  }) }))
+  assert.deepEqual(await failures(eager), ["change reports a failure of the kind transport", "change stays unknown when a repeat of an unknown attempt is refused"])
 })
 
 test("@requirement:backlog-gateway a transport without the words of its server still has to report the kind, the code and the outcome", async () => {

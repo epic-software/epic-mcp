@@ -4,7 +4,7 @@ import { useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
-import { errorMessage, GatewayError } from "../errors.ts"
+import { errorMessage } from "../errors.ts"
 import { useWrites } from "../host.tsx"
 import { refused, type Mutation, type View } from "./payloads.ts"
 
@@ -61,8 +61,8 @@ function NameDialog(props: Props & { create: boolean; close: () => void }) {
       if (create) props.select(edit.operationId)
       else props.reload()
     } catch (failure) {
+      // The refusal of a repeat is unknown too, so an uncertain edit stays uncertain until it is confirmed.
       if (!refused(failure)) setUncertain(edit)
-      if (failure instanceof GatewayError && failure.writeOutcome === "NotCommitted") setUncertain(undefined)
       setError(errorMessage(failure, "The backlog change could not be confirmed."))
     } finally { setBusy(false) }
   }

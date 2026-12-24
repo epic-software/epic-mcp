@@ -10,11 +10,11 @@ function calls(page: Page, ...operations: Operation[]) {
 }
 
 function failNext(page: Page, operation: Operation, kind: "rejected" | "write-rejected" | "transport", message: string,
-  writeOutcome?: "Rejected" | "NotCommitted" | "Unknown") {
-  return page.evaluate(([operation, kind, message, writeOutcome]) => {
+  writeOutcome?: "Rejected" | "NotCommitted" | "Unknown", applied = false) {
+  return page.evaluate(([operation, kind, message, writeOutcome, applied]) => {
     const { gateway, GatewayError } = window.backlogView
-    gateway.failNext(operation, new GatewayError(kind, message, { writeOutcome }))
-  }, [operation, kind, message, writeOutcome] as const)
+    gateway.failNext(operation, new GatewayError(kind, message, { writeOutcome }), { applied })
+  }, [operation, kind, message, writeOutcome, applied] as const)
 }
 
 test("the view opens the first plan of a workspace from any gateway and shows its records", async ({ page }) => {
@@ -109,6 +109,37 @@ for (const [outcome, kind, retry] of [["Unknown", "rejected", true], [undefined,
     const [first, second] = await calls(page, "change")
     if (retry) expect(second).toEqual(first)
     else expect(second.change!.operationId).not.toBe(first.change!.operationId)
+  })
+
+for (const [operation, address, open, field, value, save, repeat] of [
+  ["change", "", "New proposal", "Title", "Export history", "Save work item", "Retry same request"],
+  ["decide", "?kind=gate&id=g1", "Record decision", "Decision reason", "Too early", "Save decision", "Retry same request"],
+  ["saveRequirement", "", "New requirement", "Requirement wording", "Keep the date", "Save requirement", "Retry same request"],
+  ["change", "", "Rename backlog", "Backlog name", "Release", "Save name", "Retry save"],
+  ["change", "", "New backlog", "Backlog name", "Web", "Create backlog", "Retry save"],
+] as const)
+  test(`${open} that may have been saved stays so when its repeat is refused`, async ({ page }) => {
+    await page.goto("/backlog-view.html" + address)
+    await expect(page.getByText(/Revision 12/)).toBeVisible()
+    if (operation === "saveRequirement") await page.getByRole("tab", { name: /Requirements/ }).click()
+    await page.getByRole("button", { name: open, exact: true }).click()
+    const dialog = page.getByRole("dialog")
+    if (operation === "decide") await dialog.getByLabel("Decision *", { exact: true }).selectOption("Rejected")
+    if (operation === "saveRequirement") await dialog.getByLabel("Requirement ID").fill("R9")
+    await dialog.getByLabel(field).fill(value)
+    await failNext(page, operation, "transport", "The reply was lost.", undefined, true)
+    await dialog.getByRole("button", { name: save }).click()
+    const uncertain = dialog.getByText(/may have (succeeded|been saved)\. Retry/)
+    await expect(uncertain).toBeVisible()
+    await failNext(page, operation, "write-rejected", "Sign in again.", "NotCommitted")
+    await dialog.getByRole("button", { name: repeat }).click()
+    await expect(dialog.getByRole("alert")).toContainText("This attempt was not accepted, but an earlier one may have been saved. Sign in again.")
+    await expect(uncertain).toBeVisible()
+    await expect(dialog.getByLabel(field)).toHaveJSProperty(open.endsWith("backlog") ? "readOnly" : "value", open.endsWith("backlog") ? true : value)
+    await dialog.getByRole("button", { name: repeat }).click()
+    await expect(dialog).toHaveCount(0)
+    const sent = await calls(page, operation)
+    expect(sent).toEqual([sent[0], sent[0], sent[0]])
   })
 
 test("an unknown workspace asks for a choice instead of opening another one", async ({ page }) => {

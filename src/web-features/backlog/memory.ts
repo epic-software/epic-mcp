@@ -25,6 +25,7 @@ export function createBacklogMemory(): BacklogMemory {
   const wording = seed.requirements
   const calls: { operation: BacklogOperation; request?: unknown }[] = []
   const failures = new Map<BacklogOperation, { failure: GatewayError; applied: boolean }>()
+  const receipts = new Map<string, { request: string; receipt: unknown }>()
   let edits = 0
 
   async function run<T>(operation: BacklogOperation, request: unknown, signal: AbortSignal | undefined, answer: () => T): Promise<T> {
@@ -39,6 +40,18 @@ export function createBacklogMemory(): BacklogMemory {
     const result = structuredClone(answer())
     if (planned) throw planned.failure
     return result
+  }
+
+  /** Answers an identical repeat with the first receipt, as the server does. Another edit under the same operation ID conflicts. */
+  function once<T>(operationId: string, request: unknown, save: () => T): T {
+    const body = JSON.stringify(request)
+    const known = receipts.get(operationId)
+    if (known && known.request !== body)
+      throw new GatewayError("write-rejected", "This operation ID belongs to another edit.", { writeOutcome: "Rejected" })
+    if (known) return known.receipt as T
+    const receipt = save()
+    receipts.set(operationId, { request: body, receipt })
+    return receipt
   }
 
   function plan(workspace: string, backlogId: string) {
@@ -91,13 +104,15 @@ export function createBacklogMemory(): BacklogMemory {
       ({ ...plan(request.workspaceId, request.backlogId ?? seed.backlogId), backlogs: names, requirements: wording })),
     change: (request, { signal } = {}) => run("change", request, signal, () => {
       const { operationId } = request.change
-      return apply(admit(request.workspaceId, request.change), operationId, structuredClone(request.change))
+      return once(operationId, request, () => apply(admit(request.workspaceId, request.change), operationId, structuredClone(request.change)))
     }),
     decide: (request, { signal } = {}) => run("decide", request, signal, () => {
       const { milestoneId, gateId, outcome, reason, expectedScope, operationId } = request.decision
-      const view = admit(request.workspaceId, request.decision)
-      view.plan.decisions.push({ milestoneId, gateId, outcome, reason, scope: expectedScope, actor: "reviewer", recordedAt: "2026-01-01T00:00:00+00:00" })
-      return record(view, operationId)
+      return once(operationId, request, () => {
+        const view = admit(request.workspaceId, request.decision)
+        view.plan.decisions.push({ milestoneId, gateId, outcome, reason, scope: expectedScope, actor: "reviewer", recordedAt: "2026-01-01T00:00:00+00:00" })
+        return record(view, operationId)
+      })
     }),
     saveRequirement: (request, { signal } = {}) => run("saveRequirement", request, signal, () => {
       const { id, description, expectedVersion, operationId } = request.requirement
@@ -105,6 +120,9 @@ export function createBacklogMemory(): BacklogMemory {
       // The server stores an ID in capitals and returns that form.
       const canonical = id.toUpperCase()
       const row = wording.find(requirement => requirement.id === canonical)
+      // Without a version the server creates the requirement, or reuses the one that has exactly this wording.
+      if (row?.descriptionVersion && expectedVersion === null && row.description === description)
+        return { workspaceId, operationId, submittedId: id, requirement: { ...row, descriptionVersion: row.descriptionVersion } }
       if ((row?.descriptionVersion ?? null) !== expectedVersion)
         throw new GatewayError("write-rejected", "The requirement changed. Refresh before saving.", { writeOutcome: "Rejected" })
       const requirement = { id: canonical, description, descriptionVersion: "wording-" + ++edits }

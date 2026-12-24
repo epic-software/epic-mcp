@@ -4,7 +4,7 @@ import { useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@epic/web-ui/components/sheet"
 import { useOpenItems, useWrites } from "../host.tsx"
-import { errorMessage, GatewayError } from "../errors.ts"
+import { errorMessage } from "../errors.ts"
 import { afterSave, Editor, prepare } from "./editor.tsx"
 import { refused, type Mutation, type View } from "./payloads.ts"
 import { Details } from "./details.tsx"
@@ -120,8 +120,8 @@ export function PlanningSheet({ record, draft, openRecord, destination, close, .
       await props.save(request, !!uncertain)
       props.saved(afterSave(panel))
     } catch (failure) {
+      // The refusal of a repeat is unknown too, so an uncertain edit stays uncertain until it is confirmed.
       if (request && !refused(failure)) setUncertain(request)
-      if (failure instanceof GatewayError && failure.writeOutcome === "NotCommitted") setUncertain(undefined)
       setError(errorMessage(failure, "The save could not be confirmed."))
     } finally { setBusy(false) }
   }

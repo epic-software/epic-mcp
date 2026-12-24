@@ -21,8 +21,22 @@ async function wordingSaved(gateway: BacklogGateway, workspaceId: string, backlo
 /**
  * Sends one edit of the planning views and returns once its receipt confirms that very edit. A lost reply to a wording
  * edit is settled by reading the wording back, over any transport, before the edit is offered again.
+ *
+ * A `retry` repeats an edit whose first attempt ended unknown. The refusal of a repeat is true of that request only, because the
+ * first attempt may be in the plan. It therefore rejects with the outcome `Unknown`: only a receipt, or the wording that is read
+ * back, settles the edit. So an outcome that `refused` accepts always means that nothing of this edit was saved.
  */
 export async function saveMutation(gateway: BacklogGateway, workspaceId: string, edit: Mutation, retry = false) {
+  try {
+    await send(gateway, workspaceId, edit, retry)
+  } catch (failure) {
+    if (!retry || !(failure instanceof GatewayError) || !refused(failure)) throw failure
+    throw new GatewayError("rejected", "This attempt was not accepted, but an earlier one may have been saved. " + failure.message,
+      { cause: failure, code: failure.code, writeOutcome: "Unknown", member: failure.member })
+  }
+}
+
+async function send(gateway: BacklogGateway, workspaceId: string, edit: Mutation, retry: boolean) {
   const { backlogId, operationId, expectedVersion } = edit
   if ("requirement" in edit) {
     const wording = edit.requirement

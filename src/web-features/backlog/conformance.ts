@@ -2,7 +2,8 @@ import type { CallOptions } from "../gateway.ts"
 import { GatewayError, type FailureKind, type WriteOutcome } from "../errors.ts"
 import { backlogFixtures } from "./fixtures.ts"
 import type { BacklogGateway } from "./gateway.ts"
-import { backlogCatalog, backlogParsers, type BacklogOperation } from "./payloads.ts"
+import { backlogCatalog, backlogParsers, refused, type BacklogOperation, type Mutation } from "./payloads.ts"
+import { saveMutation } from "./save.ts"
 
 /** A failure that the fake transport has to produce, in the way its server, its host or its network would. */
 export interface ConformanceFailure {
@@ -56,17 +57,24 @@ const { workspaceId, backlogId, version } = answers.read
 const { milestones, decisions } = answers.read.plan
 const wording = answers.saveRequirement.requirement
 
+/** The edit that each fixture confirms. */
+const plan = { backlogId, expectedVersion: version }
+const { milestoneId, gateId, outcome, reason, scope } = decisions[0]
+const edits: Record<"change" | "decide" | "saveRequirement", Mutation> = {
+  change: { ...plan, operationId: answers.change.operationId, milestone: milestones[0] },
+  decide: { ...plan, operationId: answers.decide.operationId, decision: { milestoneId, gateId, outcome, reason, expectedScope: scope } },
+  saveRequirement: { ...plan, operationId: answers.saveRequirement.operationId,
+    requirement: { id: answers.saveRequirement.submittedId, description: wording.description, expectedVersion: null } },
+}
+
 /** The request that each fixture answers. */
 const requests: Record<BacklogOperation, (gateway: BacklogGateway, options?: CallOptions) => Promise<unknown>> = {
   catalog: (gateway, options) => gateway.catalog(options),
   read: (gateway, options) => gateway.read({ workspaceId, backlogId }, options),
   change: (gateway, options) => gateway.change({ workspaceId, change: { backlogId, operationId: answers.change.operationId,
     expectedVersion: version, milestone: milestones[0] } }, options),
-  decide: (gateway, options) => {
-    const { milestoneId, gateId, outcome, reason, scope } = decisions[0]
-    return gateway.decide({ workspaceId, decision: { backlogId, operationId: answers.decide.operationId, expectedVersion: version,
-      milestoneId, gateId, outcome, reason, expectedScope: scope } }, options)
-  },
+  decide: (gateway, options) => gateway.decide({ workspaceId, decision: { backlogId, operationId: answers.decide.operationId,
+    expectedVersion: version, milestoneId, gateId, outcome, reason, expectedScope: scope } }, options),
   saveRequirement: (gateway, options) => gateway.saveRequirement({ workspaceId, requirement: { id: answers.saveRequirement.submittedId,
     description: wording.description, expectedVersion: null, operationId: answers.saveRequirement.operationId } }, options),
 }
@@ -170,6 +178,27 @@ export function backlogConformance({ connect, hosted, writes: sendsWrites = true
         reported(await attempt(operation, { failure }), failure)
       })
     }
+
+    check(operation + " stays unknown when a repeat of an unknown attempt is refused", async () => {
+      const refusals = (["Rejected", "NotCommitted"] as const).map(writeOutcome =>
+        ({ failure: { kind: "write-rejected", message: "The edit was not saved.", code: "MOD409", writeOutcome } }) as const)
+      const lost = { failure: { kind: "transport", message: "The connection was lost." } } as const
+      const attempts: ConformanceAnswer[] = [lost, ...refusals, { envelope: backlogFixtures[operation] }]
+      const sent: BacklogOperation[] = []
+      const gateway = connect(async call => {
+        sent.push(call.operation)
+        return clone(attempts[sent.length - 1])
+      })
+      for (const index of attempts.keys()) {
+        const outcome = await settle(saveMutation(gateway, workspaceId, clone(edits[operation]), index > 0))
+        if (index === attempts.length - 1) {
+          if (outcome.status === "rejected") throw new Error("The receipt of a repeat did not confirm the edit.", { cause: outcome.reason })
+        } else if (outcome.status === "fulfilled" || refused(outcome.reason)) {
+          throw new Error("Attempt " + (index + 1) + " settled an edit whose first attempt may have been saved.")
+        }
+      }
+      equal(sent, attempts.map(() => operation), "the requests that were sent")
+    })
   }
 
   if (joinsPages) check("read joins the pages of a large review", async () => {
