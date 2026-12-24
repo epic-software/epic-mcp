@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Pencil } from "lucide-react"
+import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabListClass } from "@epic/web-ui/components/tabs"
 import { errorMessage } from "../errors.ts"
@@ -65,6 +66,8 @@ export function ScenarioDetail({ gateway, scope, scenario, workItemProviders, on
   }
 
   return <article className="mx-auto w-full max-w-5xl space-y-6 px-5 py-6 sm:px-8 sm:py-8">
+    {/* These saves have no open form, so the scenario itself reports the one that is on its way. */}
+    <DraftGuard label="Designer" dirty={creating || workItems.saving} />
     <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-b pb-5">
       <h1 className="min-w-0 text-2xl leading-[1.1] font-semibold tracking-[-0.045em] wrap-anywhere sm:text-3xl">{scenario.title}</h1>
       {may("saveScenario") && <Button type="button" size="sm" variant="outline" className="justify-self-end" onClick={onEdit} disabled={creating}>

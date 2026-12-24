@@ -21,6 +21,12 @@ if (params.has("more")) {
   const { trace } = gateway
   gateway.trace = async (...args) => ({ ...await trace(...args), moreEvidence: true, moreWorkItems: true })
 }
+const missing = params.get("missing")?.split(",")
+if (missing) {
+  const { trace } = gateway
+  gateway.trace = async (...args) => ({ ...await trace(...args), evidenceUnavailable: missing.includes("evidence"),
+    ...missing.includes("workItems") && { requirementWorkItems: {}, workItemsUnavailable: true } })
+}
 const { workspaces: [workspace] } = await gateway.workspaces!()
 const { domains: [domain] } = await gateway.domains({ workspaceId: workspace.id })
 if (params.has("empty")) gateway.domains = async () => ({ domains: [] })

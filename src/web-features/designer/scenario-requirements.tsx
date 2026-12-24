@@ -63,7 +63,7 @@ export function ScenarioRequirements({ gateway, scope, scenarioId }: { gateway: 
   if (!result) return <p role="status" className="text-sm text-muted-foreground">Loading requirements…</p>
   if (result.error !== undefined) return <p role="alert" className="text-sm text-destructive">{result.error}</p>
 
-  const { flows, steps, requirements, evidenceUnavailable, requirementWorkItems, moreEvidence, moreWorkItems } = result.data
+  const { flows, steps, requirements, evidenceUnavailable, requirementWorkItems, workItemsUnavailable, moreEvidence, moreWorkItems } = result.data
   if (!requirements.length) return <p className="text-sm text-muted-foreground">No requirements linked to this scenario.</p>
 
   const byStep = groupBy(requirements, link => link.stepId)
@@ -81,6 +81,8 @@ export function ScenarioRequirements({ gateway, scope, scenarioId }: { gateway: 
       ? <p role="status" className="text-sm text-muted-foreground">Some implementation evidence could not be loaded.</p>
       : !updated && !moreEvidence &&
         <p className="text-sm text-muted-foreground">No implementation updates are available for this scenario.</p>}
+    {!absent.workItems && workItemsUnavailable &&
+      <p role="status" className="text-sm text-muted-foreground">The work items of these requirements could not be loaded.</p>}
     {!absent.implementation && moreEvidence &&
       <p className="text-sm text-muted-foreground">There are more implementation updates than are shown here. A requirement without an update can have one.</p>}
     {!absent.workItems && moreWorkItems &&

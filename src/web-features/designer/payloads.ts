@@ -81,6 +81,8 @@ export type ScenarioTrace = {
   requirements: RequirementLink[]
   evidenceUnavailable: boolean
   requirementWorkItems: Record<string, WorkItemReference[]>
+  /** The adapter could not read the work items of the requirements, so `requirementWorkItems` is empty. Left out when it read them. */
+  workItemsUnavailable?: boolean
   /** The server has more updates than it sent. Left out when these are all. */
   moreEvidence?: boolean
   /** The server has more links to work items than it sent. Left out when these are all. */
@@ -181,6 +183,7 @@ export function traceParser({ implementation = true, workItems = true } = {}): P
     })),
     evidenceUnavailable: implementation ? flag : none(false),
     requirementWorkItems: workItems ? dictionary(list(workItemReference)) : none({}),
+    workItemsUnavailable: workItems ? optional(flag) : none(undefined),
     moreEvidence: implementation ? optional(flag) : none(undefined),
     moreWorkItems: workItems ? optional(flag) : none(undefined),
   })

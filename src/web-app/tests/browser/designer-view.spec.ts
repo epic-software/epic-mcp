@@ -398,3 +398,63 @@ test("Back asks about an open Designer step edit: Keep keeps the text, Discard l
   await expect(heading(page, "Accept")).toBeVisible()
   await expect(form).toHaveCount(0)
 })
+
+/** Holds the answer of a write until the page gets the event "answer". */
+async function hold(page: Page, operation: "unlinkWorkItem" | "saveScenario" | "reorderScenarios") {
+  await page.evaluate(operation => {
+    const { gateway } = window.designerView
+    const answered = new Promise<void>(resolve => window.addEventListener("answer", () => resolve(), { once: true }))
+    const held = <Request, Answer>(write: (request: Request) => Promise<Answer>) => async (request: Request) => {
+      const answer = await write(request)
+      await answered
+      return answer
+    }
+    if (operation === "unlinkWorkItem") gateway.workItems!.unlink = held(gateway.workItems!.unlink)
+    else if (operation === "saveScenario") gateway.saveScenario = held(gateway.saveScenario)
+    else gateway.reorderScenarios = held(gateway.reorderScenarios)
+  }, operation)
+}
+
+for (const { name, operation, from, to, title, send } of [
+  { name: "an unlink of a work item", operation: "unlinkWorkItem", from: "Settle", to: "Orders", title: "Accept", async send(page: Page) {
+    await page.getByRole("tab", { name: "Work items" }).click()
+    await page.getByRole("button", { name: /^Unlink/ }).first().click()
+  } },
+  { name: "a new process flow", operation: "saveScenario", from: "Accept", to: "Settle", title: "Settle", async send(page: Page) {
+    await page.getByRole("tab", { name: "Process", exact: true }).click()
+    await page.getByRole("tab", { name: "Steps" }).click()
+    await page.getByRole("button", { name: "Create flow" }).click()
+  } },
+] as const) test(`Back asks in Designer while ${name} is on its way, and no longer after its answer`, shared, async ({ page }) => {
+  await page.goto("/designer-view.html?scenario=" + from.toLowerCase())
+  await expect(heading(page, from)).toBeVisible()
+  await page.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: to, exact: true }).click()
+  await expect(heading(page, title)).toBeVisible()
+  await hold(page, operation)
+  await send(page)
+  await expect.poll(async () => (await calls(page, operation)).length).toBe(1)
+
+  await page.goBack()
+  await expect(question(page)).toContainText("the open draft in Designer")
+  await question(page).getByRole("button", { name: "Keep drafts" }).click()
+  await expect(question(page)).toHaveCount(0)
+  await expect(heading(page, title)).toBeVisible()
+
+  await page.evaluate(() => window.dispatchEvent(new Event("answer")))
+  await expect(page.getByRole("button", { name: operation === "saveScenario" ? "Add steps" : "Edit scenario" })).toBeEnabled()
+  await expect.poll(() => page.locator("[data-epic-draft]").count()).toBe(0)
+  await page.goBack()
+  await expect(heading(page, from)).toBeVisible()
+  await expect(question(page)).toHaveCount(0)
+})
+
+test("Designer says that the work items of its requirements are missing, next to missing evidence", shared, async ({ page }) => {
+  const [evidence, items] = ["Some implementation evidence could not be loaded.", "The work items of these requirements could not be loaded."]
+  for (const [missing, seen] of [["evidence", [1, 0]], ["workItems", [0, 1]], ["evidence,workItems", [1, 1]]] as const) {
+    await page.goto("/designer-view.html?scenario=accept&missing=" + missing)
+    await page.getByRole("tab", { name: "Requirements" }).click()
+    await expect(page.getByText(/linked to/)).toBeVisible()
+    await expect(page.getByText(evidence)).toHaveCount(seen[0])
+    await expect(page.getByText(items)).toHaveCount(seen[1])
+  }
+})
