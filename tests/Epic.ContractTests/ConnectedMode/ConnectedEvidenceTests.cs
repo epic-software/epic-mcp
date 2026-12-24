@@ -159,7 +159,7 @@ public sealed class ConnectedEvidenceTests
         // Arrange
         await using EvidenceArrangement app = await EvidenceArrangement.StartAsync(cancellationToken);
         GitSourceDetail source = await app.Host.Local<IDesignerSourceRecords>().RegisterAsync(s_workspace,
-            new("GitHub", new Uri("https://github.com/"), "energy", "42", "energy/pricing", "pricing"), cancellationToken);
+            new("GitHub", new Uri("https://github.com/"), "https://github.com/energy", "42", "energy/pricing", "pricing"), "person-two", cancellationToken);
 
         // Act
         CallToolResult actual = await app.Pc.CallAsync("designer_git_source_inspect",

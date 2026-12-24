@@ -2091,7 +2091,7 @@ public sealed class DesignerTests
 
         public Task<(string RequirementId, WorkItemReference Reference)[]> StoredRequirementWorkItemsAsync() =>
             services.GetRequiredService<IDesignerStore<IDesignerWorkItemReader, IDesignerWorkItemWriter>>()
-                .ReadAsync(s_workspace, reader => reader.RequirementWorkItemsAsync(s_workspace, ["REQ-01"], Cancellation), Cancellation);
+                .ReadAsync(s_workspace, reader => reader.RequirementWorkItemsAsync(s_workspace, ["REQ-01"], null, Cancellation), Cancellation);
         public IWorkspaceCatalogQueryService Catalog => services.GetRequiredService<IWorkspaceCatalogQueryService>();
         public GitReader Git => git;
         public DesignerQueryLog Queries => queries;

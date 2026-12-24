@@ -29,7 +29,8 @@ public interface IDesignerTraceReader : IDesignerHierarchyReader, IDesignerRequi
 
     /// <summary>
     /// Reads the latest assessment for each active step requirement, source and ref. Null for
-    /// <paramref name="requirementId"/> reads them for every requirement of the steps.
+    /// <paramref name="requirementId"/> reads them for every requirement of the steps. With <paramref name="most"/> it reads
+    /// at most that many, those recorded last.
     /// </summary>
-    Task<AssessmentRecord[]> LatestUpdatesAsync(Guid workspaceId, Guid[] steps, string? requirementId, CancellationToken cancellationToken);
+    Task<AssessmentRecord[]> LatestUpdatesAsync(Guid workspaceId, Guid[] steps, string? requirementId, int? most, CancellationToken cancellationToken);
 }

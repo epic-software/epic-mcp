@@ -96,7 +96,7 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, Desi
     /// <returns>The readable sources, or an error result.</returns>
     [McpServerTool(Name = GitSourceListName, Title = "List Git sources", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(GitSourceCatalog))]
-    [Description("Lists the registered Git sources of a workspace that the provider lets the caller read now. Each source is checked at its provider.")]
+    [Description("Lists the registered Git sources of a workspace that the provider lets the caller read now. Each source is checked at its provider. With storage connected it lists every source as it was recorded on the host, without a check at the provider: everyone with Designer read on the host sees them.")]
     public partial Task<CallToolResult> ListSourcesAsync(Guid workspaceId,
         [Description(DesignerEvidenceStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>
         storages.RunAsync(authorization, writes: false, storage, services =>

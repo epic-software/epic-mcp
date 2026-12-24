@@ -54,9 +54,11 @@ public sealed class DesignerEvidenceSession(DbContext db) : IDesignerEvidenceWri
     /// <param name="workspaceId">The workspace of the steps.</param>
     /// <param name="steps">The steps whose assessments are read.</param>
     /// <param name="requirementId">The one requirement to read them for, or null for every requirement of the steps.</param>
+    /// <param name="most">The most assessments to read, those recorded last, or null for all of them.</param>
     /// <param name="cancellationToken">Ends the read.</param>
     /// <returns>The latest assessments, in no particular order.</returns>
-    public async Task<AssessmentRecord[]> LatestUpdatesAsync(Guid workspaceId, Guid[] steps, string? requirementId, CancellationToken cancellationToken)
+    public async Task<AssessmentRecord[]> LatestUpdatesAsync(Guid workspaceId, Guid[] steps, string? requirementId, int? most,
+        CancellationToken cancellationToken)
     {
         DbSet<UpdateRow> updates = db.Set<UpdateRow>();
         DbSet<StepRequirementRow> links = db.Set<StepRequirementRow>();
@@ -67,6 +69,11 @@ public sealed class DesignerEvidenceSession(DbContext db) : IDesignerEvidenceWri
             !updates.Any(next => next.WorkspaceId == row.WorkspaceId && next.StepId == row.StepId &&
                 next.RequirementId == row.RequirementId && next.GitRepositorySourceId == row.GitRepositorySourceId &&
                 next.RefName == row.RefName && next.Sequence > row.Sequence));
+        if (most is { } count)
+        {
+            latest = latest.OrderByDescending(row => row.RecordedAtUtc).ThenBy(row => row.RequestId).Take(count);
+        }
+
         SavedUpdate[] rows = await WithBaseline(latest).ToArrayAsync(cancellationToken).ConfigureAwait(false);
         return rows.Select(ToRecord).ToArray();
     }
@@ -119,6 +126,18 @@ public sealed class DesignerEvidenceSession(DbContext db) : IDesignerEvidenceWri
             Explanation = location.Explanation,
             ArchiveEntryPath = location.ArchiveEntryPath
         }));
+    }
+
+    /// <inheritdoc />
+    public async Task<int> LeaveOutExcerptsAsync(Guid workspaceId, Guid id, int? position, CancellationToken cancellationToken)
+    {
+        CodeLocationRow[] rows = await (from location in db.Set<CodeLocationRow>().AsTracking()
+                                        join update in db.Set<UpdateRow>() on location.ImplementationUpdateId equals update.Id
+                                        where update.WorkspaceId == workspaceId && update.RequestId == id && location.Excerpt != null
+                                            && (position == null || location.Position == position)
+                                        select location).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        Array.ForEach(rows, row => db.Entry(row).Property(item => item.Excerpt).CurrentValue = null);
+        return rows.Length;
     }
 
     /// <inheritdoc />

@@ -41,17 +41,12 @@ public sealed class RecordImplementationUpdateRequest()
         Guid? sourceId = null;
         Guid? latest = null;
         DateTimeOffset scannedAt = default;
+        string author = "";
         if ((ReadId(input.StepId, "stepId", out Guid? stepId) ?? ReadId(input.SourceId, "sourceId", out sourceId)
-            ?? ReadId(input.ExpectedLatestUpdateId, "expectedLatestUpdateId", out latest) ?? ReadTime(input.ScannedAtUtc, out scannedAt)) is { } refused)
+            ?? ReadId(input.ExpectedLatestUpdateId, "expectedLatestUpdateId", out latest) ?? ReadTime(input.ScannedAtUtc, out scannedAt)
+            ?? ReadAuthor(services, request, out author)) is { } refused)
         {
             return ValueTask.FromResult<RequestResult>(refused);
-        }
-
-        string? author = services.Author is { } person ? person.PersonBehind(request.Entry.Origin) : request.Entry.Origin.Asker;
-        if (string.IsNullOrWhiteSpace(author))
-        {
-            return ValueTask.FromResult<RequestResult>(new RequestResult.Refused(RequestCode.NotAllowed,
-                "An assessment names who recorded it, and nobody is signed in."));
         }
 
         IDesignerEvidenceRecords evidence = Registered(services.Evidence);

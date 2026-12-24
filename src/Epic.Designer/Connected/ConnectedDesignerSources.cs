@@ -16,6 +16,9 @@ namespace Epic.Designer;
 public sealed class ConnectedDesignerSources(IDesignerSourceRecords host, IDesignerSources local, IWorkspaceProviderConnections connections,
     HostedSourceAccess access, IHostedGitSourceReader git, TimeProvider clock) : IDesignerSources
 {
+    // The most sources that one list shows. The host gives them in pages.
+    private const int MaximumSources = 1000;
+
     private readonly HostSourceAccess _sources = new(connections, access);
 
     /// <inheritdoc />
@@ -34,13 +37,25 @@ public sealed class ConnectedDesignerSources(IDesignerSourceRecords host, IDesig
         ResolvedHostedRepository resolved = await git.ResolveAsync(connection, DesignerRules.Text(request.RepositoryLocator, "Repository locator"),
             cancellationToken).ConfigureAwait(false);
         return await host.RegisterAsync(request.WorkspaceId, new(connection.Provider, connection.ServiceUrl, resolved.Identity.Organization,
-            resolved.Identity.NativeRepositoryId, resolved.Locator, resolved.Name), cancellationToken).ConfigureAwait(false);
+            resolved.Identity.NativeRepositoryId, resolved.Locator, resolved.Name), author: null, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     /// <remarks>The list is what the host recorded. No provider is asked, so none can be unavailable.</remarks>
-    public async Task<GitSourceCatalog> ListSourcesAsync(Guid workspaceId, CancellationToken cancellationToken) =>
-        new(await host.ListAsync(workspaceId, cancellationToken).ConfigureAwait(false), EvidenceUnavailable: false);
+    public async Task<GitSourceCatalog> ListSourcesAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        // A registration between two pages can move a source to the next page, so a source is listed by its ID.
+        var sources = new Dictionary<Guid, GitSourceDetail>();
+        int? next = 0;
+        while (next is { } skip && sources.Count < MaximumSources)
+        {
+            RecordedGitSources page = await host.ListAsync(workspaceId, skip, cancellationToken).ConfigureAwait(false);
+            Array.ForEach(page.Sources, source => sources.TryAdd(source.Id, source));
+            next = page.NextSkip > skip ? page.NextSkip : null;
+        }
+
+        return new([.. sources.Values], EvidenceUnavailable: false, next is null ? null : true);
+    }
 
     /// <inheritdoc />
     public Task<GitSourceInspection> InspectSourceAsync(Guid workspaceId, Guid sourceId, string refName, CancellationToken cancellationToken) =>

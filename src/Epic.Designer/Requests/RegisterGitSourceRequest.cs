@@ -36,7 +36,8 @@ public sealed class RegisterGitSourceRequest() : DesignerEvidenceRequestType<Des
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(request);
         RegisterGitSourceInput input = request.Input;
-        if (ReadAddress(input.ServiceUrl, "serviceUrl", out Uri service) is { } refused)
+        string author = "";
+        if ((ReadAddress(input.ServiceUrl, "serviceUrl", out Uri service) ?? ReadAuthor(services, request, out author)) is { } refused)
         {
             return ValueTask.FromResult<RequestResult>(refused);
         }
@@ -45,7 +46,7 @@ public sealed class RegisterGitSourceRequest() : DesignerEvidenceRequestType<Des
         Guid workspaceId = request.Target.WorkspaceId;
         var source = new ResolvedGitSource(input.Provider, service, input.Organization, input.NativeRepositoryId, input.RepositoryLocator,
             input.RepositoryName);
-        return RecordAsync(services, request, workspaceId, token => sources.RegisterAsync(workspaceId, source, token),
+        return RecordAsync(services, request, workspaceId, token => sources.RegisterAsync(workspaceId, source, author, token),
             saved => new RequestMade([new RequestEffect(DesignerEffects.Registered, DesignerAddress.OfSource(workspaceId, saved.Id))],
                 $"Git source {saved.RepositoryLocator} is registered."),
             cancellationToken);

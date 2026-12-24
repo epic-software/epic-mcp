@@ -34,8 +34,9 @@ internal static class DesignerRequestCatalog
     private const string Draft = "Draft";
 
     private const string LinkDoes =
-        "Stores the work item as the sender read it at the provider, and links it. This host does not contact the provider. Linking the " +
-        "same item again keeps one link and takes the title sent. The effect names the reference ID that unlinks it.";
+        "Stores the work item as the sender states it, and links it. Reported by the sender; the host checks no provider. Linking the same item again keeps one link " +
+        "and takes the title sent. Every link of the item in the workspace shows that title, and the effect says when others changed. It names " +
+        "the reference ID that unlinks the item.";
 
     private const string UnlinkDoes =
         "Removes the link. The work item itself is not changed. Unlinking an item that is not linked changes nothing, and the receipt says so.";
@@ -313,27 +314,27 @@ internal static class DesignerRequestCatalog
         [(RegisterGitSourceRequest.TypeName, 1)] = new(
             Phrase: "register a Git source",
             Summary: "Registers a hosted repository as local Epic resolved it, or gives a registered one its current labels.",
-            Does: "Stores a hosted repository by the provider's stable repository ID, as the sender read it at the provider. This host does " +
-                "not contact the provider. Registering the same repository again keeps the source and its ID and takes the labels sent.",
+            Does: "Stores a hosted repository by the provider's stable repository ID, as the sender states it. Reported by the sender; the host checks no provider. " +
+                "Registering the same repository again keeps the source and its ID and takes the labels sent.",
             Target: "Address of the workspace.",
             Example: new(new("1d5e6f7a-8b9c-4d0e-8f1a-3b4c5d6e7f8a"), DesignerAddress.OfWorkspace(s_workspace),
-                new RegisterGitSourceInput("GitHub", "https://github.com/", "contoso", "123456789", "contoso/orders", "orders")))
+                new RegisterGitSourceInput("GitHub", "https://github.com/", "https://github.com/contoso", "123456789", "contoso/orders", "orders")))
         {
             Fields = new Dictionary<string, string>
             {
                 ["provider"] = "GitHub or AzureDevOps.",
-                ["serviceUrl"] = "Base URL of the provider, such as https://github.com/ or https://dev.azure.com/your-organization.",
-                ["organization"] = "Organization or owner of the repository at the provider.",
-                ["nativeRepositoryId"] = "The provider's stable ID of the repository, which identifies the source.",
-                ["repositoryLocator"] = "The repository as the provider names it, such as owner/repository.",
-                ["repositoryName"] = "Display name of the repository."
+                ["serviceUrl"] = "Base URL of the provider: https://github.com/ for GitHub, or https://dev.azure.com/your-organization for AzureDevOps.",
+                ["organization"] = "Address of the owner at the provider: https://github.com/owner for GitHub, the service URL for AzureDevOps.",
+                ["nativeRepositoryId"] = "The provider's stable ID of the repository, which identifies the source: a whole number at GitHub, a UUID at Azure DevOps.",
+                ["repositoryLocator"] = "The repository as the provider names it: owner/repository at GitHub, project/repository at Azure DevOps. At most 400 characters.",
+                ["repositoryName"] = "Name of the repository: the last part of the locator."
             }
         },
         [(RecordImplementationUpdateRequest.TypeName, 1)] = new(
             Phrase: "record implementation evidence",
             Summary: "Appends one complete assessment of a step requirement, as local Epic checked it at the provider.",
-            Does: "Stores how far a step implements a linked requirement, with the code locations that support it. The sender checked " +
-                "access and read the code at the provider; this host does not. The requestId is the ID of the assessment, and the " +
+            Does: "Stores how far a step implements a linked requirement, with the code locations that support it. Reported by the sender; the host checks no provider. " +
+                "The requestId is the ID of the assessment, and the " +
                 "signed-in person is its author. Refused when the wording or the latest assessment changed since you read it.",
             Target: "Address of the scenario whose flows hold the step.",
             Example: new(new("2e6f7a8b-9c0d-4e1f-9a2b-4c5d6e7f8a9b"), DesignerAddress.OfScenario(s_workspace, ExampleDomain, ExampleScenario),
@@ -348,14 +349,31 @@ internal static class DesignerRequestCatalog
                 .With("requirementId", "ID of a requirement linked to the step.")
                 .With("sourceId", "ID of the Git source on this host, from the receipt of designer.register_git_source.")
                 .With("scannedHeadCommit", "Full commit ID of the branch head that was read at the provider.")
-                .With("scannedAtUtc", "When the head was read, in UTC, such as 2026-01-31T09:30:00Z.")
+                .With("scannedAtUtc", "When the head was read, in UTC, such as 2026-01-31T09:30:00Z. At most 5 minutes later than the clock of the host.")
+                .With("summary", "What was found, in plain words, at most 2,000 characters. Required.")
                 .With("expectedLatestUpdateId", "ID of the latest assessment for this step, requirement, source and branch as read; omit when there is none.")
-                .With("gaps", "What is still missing. Required for Partial; omit otherwise.")
-                .With("locations[].explanation", "Why this code is evidence for the assessment. Required.")
+                .With("gaps", "What is still missing, at most 2,000 characters. Required for Partial; omit otherwise.")
+                .With("locations[].explanation", "Why this code is evidence for the assessment, at most 2,000 characters. Required.")
                 .With("locations[].lastChangedCommit", "Full ID of the last commit that changed the file at the inspected head.")
                 .With("locations[].excerpt", "The exact text of the lines. Omit it to keep the source text away from this host; readers then see " +
-                    "that it was left out. Empty text means that the lines are empty.")
+                    "that it was left out. Empty text means that the lines are empty. All excerpts together hold at most 1 MiB.")
                 .ToFields()
+        },
+        [(RedactImplementationUpdateRequest.TypeName, 1)] = new(
+            Phrase: "remove source text from implementation evidence",
+            Summary: "Removes the source text of one code location of an assessment, or of all of them.",
+            Does: "Removes the excerpt; readers then see that the text was left out. It cannot be undone, and a repeat of the recording does not " +
+                "bring the text back. The paths, line ranges, commits, explanations, summary and gaps stay and cannot be removed. The record of " +
+                "requests keeps who removed the text and when. Copies that were read before, and backups of the host, are not reached.",
+            Target: "Address of the assessment, from the receipt that recorded it.",
+            Example: new(new("7d1e2f3a-4b5c-4d6e-8f7a-9b0c1d2e3f4a"), DesignerAddress.OfUpdate(s_workspace, new("2e6f7a8b-9c0d-4e1f-9a2b-4c5d6e7f8a9b")),
+                new RedactImplementationUpdateInput(1, "The lines held an internal address.")))
+        {
+            Fields = new Dictionary<string, string>
+            {
+                ["location"] = "Place of the code location in the recorded order, from 1. Omit it to remove the text of every location.",
+                ["reason"] = "Why the text goes, in at most 2,000 characters, for the receipt. Omit for none. Do not repeat the text here."
+            }
         },
         [(LinkScenarioWorkItemRequest.TypeName, 1)] = new(
             Phrase: "link a work item to a scenario",
@@ -449,24 +467,24 @@ internal static class DesignerRequestCatalog
 
     private static RequestFieldTexts Evidence() => new(ImplementationEvidenceSchemaText.Descriptions);
 
-    private static WorkItemInput WorkItem() => new("AzureDevOps", "https://dev.azure.com/contoso", "42", "#42", "Confirm orders on the same day",
+    private static WorkItemInput WorkItem() => new("AzureDevOps", "https://dev.azure.com/contoso", "42", "42", "Confirm orders on the same day",
         "https://dev.azure.com/contoso/Orders/_workitems/edit/42", "contoso");
 
     private static Dictionary<string, string> WorkItemFields() => new()
     {
-        ["provider"] = "The provider, such as AzureDevOps.",
-        ["serviceUrl"] = "Base URL of the provider, such as https://dev.azure.com/your-organization.",
-        ["externalId"] = "The provider's ID of the work item, which identifies it.",
-        ["displayKey"] = "Short key a person recognizes the work item by.",
-        ["title"] = "Title of the work item at this moment. Readers see it with the time of the link.",
-        ["url"] = "Web address of the work item, below the service URL.",
-        ["organization"] = "Organization or owner at the provider."
+        ["provider"] = "AzureDevOps.",
+        ["serviceUrl"] = "Base URL of the provider: https://dev.azure.com/your-organization.",
+        ["externalId"] = "The provider's ID of the work item, which identifies it: a positive whole number.",
+        ["displayKey"] = "Short key a person recognizes the work item by: its ID, with or without a # before it.",
+        ["title"] = "Title of the work item at this moment, at most 400 characters. Readers see it with the time of the link.",
+        ["url"] = "Web address of the work item: https://dev.azure.com/your-organization/project/_workitems/edit/ID.",
+        ["organization"] = "Name of the organization at the provider, as in the service URL."
     };
 
     private static Dictionary<string, string> UnlinkFields() => new()
     {
         ["referenceId"] = "Reference ID of the link, from the receipt that linked it.",
-        ["reason"] = "Why the link goes, in one sentence, for the receipt. Omit for none."
+        ["reason"] = "Why the link goes, in at most 2,000 characters, for the receipt. Omit for none."
     };
 
     private static RequestFieldTexts Requirements() => new(RequirementsSchemaText.Descriptions);

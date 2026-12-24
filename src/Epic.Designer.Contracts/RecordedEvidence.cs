@@ -5,7 +5,7 @@ namespace Epic.Designer.Contracts;
 /// </summary>
 /// <param name="Provider">GitHub or AzureDevOps.</param>
 /// <param name="ServiceUrl">Base URL of the provider, from which a reader builds the address of the repository.</param>
-/// <param name="ProviderOrganization">Organization or owner of the repository at the provider.</param>
+/// <param name="ProviderOrganization">Address of the owner or organization at the provider, such as https://github.com/owner.</param>
 /// <param name="NativeRepositoryId">The provider's stable ID of the repository.</param>
 /// <param name="RepositoryLocator">The repository as the provider names it.</param>
 /// <param name="RepositoryName">Display name of the repository.</param>
@@ -23,6 +23,20 @@ public sealed record ResolvedGitSource(
 /// <param name="Source">The source with the provider labels of its last registration.</param>
 /// <param name="LatestRecordedScan">The head of the latest recorded assessment on the branch; null when none was recorded or no branch was asked for.</param>
 public sealed record RecordedGitSource(GitSourceDetail Source, GitBaselineDetail? LatestRecordedScan);
+
+/// <summary>
+/// Returns one page of the registered sources of a workspace.
+/// </summary>
+/// <param name="Sources">At most 200 sources, by provider and repository name.</param>
+/// <param name="NextSkip">Pass as skip to read the next page; null when there is none.</param>
+public sealed record RecordedGitSources(GitSourceDetail[] Sources, int? NextSkip);
+
+/// <summary>
+/// Names the reference that a link made or kept.
+/// </summary>
+/// <param name="ReferenceId">ID of the reference, which unlinks the item.</param>
+/// <param name="Note">What the link changed elsewhere, in one sentence; null when it changed nothing there.</param>
+public sealed record LinkedWorkItem(Guid ReferenceId, string? Note);
 
 /// <summary>
 /// Completes one selected range with what a PC read of it at the provider.

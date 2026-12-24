@@ -30,21 +30,18 @@ internal sealed class RemoteDesignerEvidenceRecords(DesignerHost host, DesignerH
         _ = await requests.SendAsync(RecordImplementationUpdateRequest.TypeName,
             DesignerAddress.OfScenario(request.WorkspaceId, update.DomainId, update.ScenarioId), input, cancellationToken, request.UpdateId)
             .ConfigureAwait(false);
-        try
-        {
-            return await ReadUpdateAsync(request.WorkspaceId, request.UpdateId, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception error) when (error is DesignerStorageException or DesignerNotFoundException)
-        {
-            throw new DesignerStorageException(
-                "The host recorded the assessment, but it could not be read back. Repeat the call with the same update ID to read it.",
-                outcomeUnknown: true, error);
-        }
+        return await DesignerReadBack.AfterAsync("The host recorded the assessment",
+            () => ReadUpdateAsync(request.WorkspaceId, request.UpdateId, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public Task<ImplementationUpdateDetail> ReadUpdateAsync(Guid workspaceId, Guid updateId, CancellationToken cancellationToken) =>
         host.ReadEvidenceAsync<ImplementationUpdateDetail>(DesignerHostPaths.Update(workspaceId, updateId), cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<int> RedactAsync(Guid workspaceId, Guid updateId, int? location, CancellationToken cancellationToken) =>
+        (await requests.SendAsync(RedactImplementationUpdateRequest.TypeName, DesignerAddress.OfUpdate(workspaceId, updateId),
+            new RedactImplementationUpdateInput(location), cancellationToken).ConfigureAwait(false)).Effects.Count == 0 ? 0 : 1;
 
     /// <inheritdoc />
     public Task<ImplementationHistory> ReadHistoryAsync(Guid workspaceId, Guid stepId, string requirementId, Guid sourceId, string refName,

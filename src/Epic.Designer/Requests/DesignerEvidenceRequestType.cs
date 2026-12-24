@@ -39,6 +39,24 @@ public abstract class DesignerEvidenceRequestType<TTarget, TInput> : DesignerReq
         service ?? throw new InvalidOperationException($"The installation offers evidence requests and registers no {typeof(T).Name}.");
 
     /// <summary>
+    /// Names the person that a record keeps: the one the host signed in.
+    /// </summary>
+    /// <param name="services">The operations of the storage.</param>
+    /// <param name="request">The request.</param>
+    /// <param name="author">The person when somebody is signed in.</param>
+    /// <returns>The refusal when nobody is; otherwise <see langword="null"/>.</returns>
+    private protected static RequestResult.Refused? ReadAuthor(DesignerRequestOperations services, RequestCall<TTarget, TInput> request, out string author)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(request);
+        string? person = services.Author is { } known ? known.PersonBehind(request.Entry.Origin) : request.Entry.Origin.Asker;
+        author = person ?? "";
+        return string.IsNullOrWhiteSpace(person)
+            ? new RequestResult.Refused(RequestCode.NotAllowed, "The record names who made it, and nobody is signed in.")
+            : null;
+    }
+
+    /// <summary>
     /// Reads an address that the input gives in text.
     /// </summary>
     /// <param name="text">The text.</param>
@@ -77,14 +95,22 @@ public abstract class DesignerEvidenceRequestType<TTarget, TInput> : DesignerReq
     }
 
     /// <summary>
+    /// Requires the reason of a removal to fit in a receipt, which a host keeps.
+    /// </summary>
+    /// <param name="reason">The reason, or <see langword="null"/>.</param>
+    /// <exception cref="DesignerValidationException">The reason is too long or has a character that is not admitted.</exception>
+    private protected static void ReasonOf(string? reason) => StoredText.OptionalProse(reason, "Reason");
+
+    /// <summary>
     /// Names the link that a request made.
     /// </summary>
     /// <param name="owner">The address of the scenario or requirement.</param>
-    /// <param name="referenceId">ID of the reference.</param>
+    /// <param name="linked">The reference, and what the link changed for other links.</param>
     /// <param name="input">The item.</param>
     /// <returns>The effect and the difference.</returns>
-    private protected static RequestMade Linked(string owner, Guid referenceId, WorkItemInput input) =>
-        new([new RequestEffect(DesignerEffects.Linked, owner) { Name = referenceId.ToString("D") }], $"Work item {input.DisplayKey.Trim()} linked.");
+    private protected static RequestMade Linked(string owner, LinkedWorkItem linked, WorkItemInput input) =>
+        new([new RequestEffect(DesignerEffects.Linked, owner) { Name = linked.ReferenceId.ToString("D"), Reason = linked.Note }],
+            $"Work item {input.DisplayKey.Trim()} linked.{(linked.Note is { } note ? " " + note : "")}");
 
     /// <summary>
     /// Names the link that a request removed, or says that there was none.

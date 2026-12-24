@@ -30,7 +30,9 @@ namespace Epic.Modules.Designer;
 /// <param name="local">The services over the database of this PC.</param>
 /// <param name="connected">The services over the host, or <see langword="null"/> when no host is configured.</param>
 /// <param name="named">Whether results name their storage, which they do on a connected PC.</param>
-internal sealed class DesignerEvidenceStorages(DesignerEvidenceServices local, DesignerEvidenceServices? connected, bool named)
+/// <param name="host">Holds the requests of one call to one sign-in, or <see langword="null"/> when no host is configured.</param>
+internal sealed class DesignerEvidenceStorages(DesignerEvidenceServices local, DesignerEvidenceServices? connected, bool named,
+    IDesignerHostOperation? host = null)
 {
     /// <summary>
     /// What a model reads for the storage argument.
@@ -38,7 +40,7 @@ internal sealed class DesignerEvidenceStorages(DesignerEvidenceServices local, D
     internal const string ArgumentDescription =
         "Where the record is kept: local for the database on this PC, connected for the host this installation is connected to. " +
         "Omit it to work on this PC. The IDs in the call must come from the same storage. The provider is read by this PC in both cases, " +
-        "and a read of the host shows what was recorded there.";
+        "and a read of the host shows what was recorded there, without a check of access at the provider.";
 
     private const string Argument = "storage";
 
@@ -57,7 +59,7 @@ internal sealed class DesignerEvidenceStorages(DesignerEvidenceServices local, D
         DesignerEvidenceServices? connected = services.GetKeyedService<IDesignerEvidenceRecords>(DesignerStorage.Connected) is null
             ? null
             : new(services, DesignerStorage.Connected);
-        return new(new(services, key: null), connected, kind == InstallationKind.Connected);
+        return new(new(services, key: null), connected, kind == InstallationKind.Connected, services.GetService<IDesignerHostOperation>());
     }
 
     /// <summary>
@@ -78,6 +80,7 @@ internal sealed class DesignerEvidenceStorages(DesignerEvidenceServices local, D
                 DesignerEvidenceServices services = chosen == DesignerStorage.Local
                     ? local
                     : connected ?? throw new DesignerValidationException(DesignerStorages.NotConnected);
+                using IDisposable? scope = chosen == DesignerStorage.Connected ? host?.Begin() : null;
                 T value = await operation(services).ConfigureAwait(false);
                 return named ? DesignerStorageNamedResult.Ok(value, chosen) : ToolResults.Ok(value);
             });

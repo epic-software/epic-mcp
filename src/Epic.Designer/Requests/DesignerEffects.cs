@@ -38,4 +38,10 @@ public static class DesignerEffects
     /// stays, at the wording version that the effect carries.
     /// </summary>
     public const string Unlinked = "unlinked";
+
+    /// <summary>
+    /// The request removed the source text of code locations of the assessment at the address. The rest of the assessment
+    /// stays as it was.
+    /// </summary>
+    public const string Redacted = "redacted";
 }

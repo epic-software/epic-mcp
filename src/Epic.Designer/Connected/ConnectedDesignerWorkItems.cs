@@ -27,7 +27,7 @@ public sealed class ConnectedDesignerWorkItems(IDesignerWorkItemRecords host, ID
         string locator, CancellationToken cancellationToken)
     {
         ResolvedWorkItem item = await ResolveAsync(workspaceId, providerConnectionId, locator, cancellationToken).ConfigureAwait(false);
-        return new(await host.LinkScenarioAsync(workspaceId, domainId, scenarioId, item, cancellationToken).ConfigureAwait(false), item.Item);
+        return Linked(await host.LinkScenarioAsync(workspaceId, domainId, scenarioId, item, author: null, cancellationToken).ConfigureAwait(false), item);
     }
 
     /// <inheritdoc />
@@ -35,7 +35,7 @@ public sealed class ConnectedDesignerWorkItems(IDesignerWorkItemRecords host, ID
         CancellationToken cancellationToken)
     {
         ResolvedWorkItem item = await ResolveAsync(workspaceId, providerConnectionId, locator, cancellationToken).ConfigureAwait(false);
-        return new(await host.LinkRequirementAsync(workspaceId, requirementId, item, cancellationToken).ConfigureAwait(false), item.Item);
+        return Linked(await host.LinkRequirementAsync(workspaceId, requirementId, item, author: null, cancellationToken).ConfigureAwait(false), item);
     }
 
     /// <inheritdoc />
@@ -46,12 +46,15 @@ public sealed class ConnectedDesignerWorkItems(IDesignerWorkItemRecords host, ID
     public Task UnlinkRequirementAsync(Guid workspaceId, string requirementId, Guid referenceId, CancellationToken cancellationToken) =>
         host.UnlinkRequirementAsync(workspaceId, requirementId, referenceId, cancellationToken);
 
+    private static WorkItemLinkDetail Linked(LinkedWorkItem linked, ResolvedWorkItem item) => new(linked.ReferenceId, item.Item, Note: linked.Note);
+
     private async Task<ResolvedWorkItem> ResolveAsync(Guid workspaceId, Guid providerConnectionId, string locator, CancellationToken cancellationToken)
     {
         WorkspaceProviderConnection connection = connections.Find(workspaceId, providerConnectionId, cancellationToken)
             ?? throw new DesignerNotFoundException("The provider connection is unavailable.");
         WorkItemSummary item = await metadata.ResolveAsync(connection, DesignerRules.Text(locator, "Work-item ID or URL"), cancellationToken)
             .ConfigureAwait(false);
-        return new(connection.Provider, connection.ServiceUrl, item);
+        // The title is somebody else's text, which this person cannot correct here. So it is made fit to store, not refused.
+        return new(connection.Provider, connection.ServiceUrl, item with { Title = StoredText.TitleOf(item.Title) });
     }
 }

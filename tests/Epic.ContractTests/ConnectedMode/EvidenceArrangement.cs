@@ -1,7 +1,9 @@
 using System.Text.Json.Nodes;
 using Epic.Designer.Contracts;
+using Epic.Infra.Hosted.SignIn;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
+using Microsoft.Extensions.Time.Testing;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests.ConnectedMode;
@@ -64,8 +66,11 @@ internal sealed class EvidenceArrangement : IAsyncDisposable
     /// </summary>
     /// <param name="cancellationToken">Cancels the arrangement.</param>
     /// <param name="evidence">False for a host whose storage keeps no evidence.</param>
+    /// <param name="sourceText">False for a PC whose person did not let it send source text.</param>
+    /// <param name="tokens">The token source of the sign-in. Without one, the token of the test person.</param>
     /// <returns>The arrangement.</returns>
-    internal static async Task<EvidenceArrangement> StartAsync(CancellationToken cancellationToken, bool evidence = true)
+    internal static async Task<EvidenceArrangement> StartAsync(CancellationToken cancellationToken, bool evidence = true, bool sourceText = true,
+        IHostAccessTokens? tokens = null)
     {
         ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken, evidence: evidence);
         ConnectedDesignerModel model = await ConnectedDesignerModel.ArrangeAsync(host, cancellationToken);
@@ -79,7 +84,8 @@ internal sealed class EvidenceArrangement : IAsyncDisposable
 
         var git = new DesignerTests.GitReader();
         var boards = new WorkItemBoard();
-        ConnectedDesignerPc pc = await ConnectedDesignerPc.StartAsync(host.Transport, cancellationToken, git: git, boards: boards);
+        ConnectedDesignerPc pc = await ConnectedDesignerPc.StartAsync(host.Transport, cancellationToken, tokens, git, boards,
+            new FakeTimeProvider(ConnectedDesignerHost.Now), sourceText);
         return new(host, pc, model, new(priced!.Id, requirement, null, []), priced, git, boards);
     }
 

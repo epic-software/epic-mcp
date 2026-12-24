@@ -35,7 +35,8 @@ public sealed class LinkScenarioWorkItemRequest() : DesignerEvidenceRequestType<
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(request);
-        if (ReadItem(request.Input, out ResolvedWorkItem item) is { } refused)
+        string author = "";
+        if ((ReadItem(request.Input, out ResolvedWorkItem item) ?? ReadAuthor(services, request, out author)) is { } refused)
         {
             return ValueTask.FromResult<RequestResult>(refused);
         }
@@ -43,7 +44,7 @@ public sealed class LinkScenarioWorkItemRequest() : DesignerEvidenceRequestType<
         IDesignerWorkItemRecords workItems = Registered(services.WorkItems);
         DesignerScenarioTarget target = request.Target;
         return RecordAsync(services, request, target.WorkspaceId,
-            token => workItems.LinkScenarioAsync(target.WorkspaceId, target.DomainId, target.ScenarioId, item, token),
-            referenceId => Linked(AddressOf(target), referenceId, request.Input), cancellationToken);
+            token => workItems.LinkScenarioAsync(target.WorkspaceId, target.DomainId, target.ScenarioId, item, author, token),
+            linked => Linked(AddressOf(target), linked, request.Input), cancellationToken);
     }
 }

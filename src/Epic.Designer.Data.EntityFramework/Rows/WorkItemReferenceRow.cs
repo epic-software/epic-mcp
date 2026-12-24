@@ -60,4 +60,9 @@ internal sealed class WorkItemReferenceRow
     /// When the work item was last linked.
     /// </summary>
     public DateTimeOffset? RecordedAtUtc { get; init; }
+
+    /// <summary>
+    /// Who linked the work item last, for a reference that was recorded without a provider connection. Null otherwise, and for a row that was stored before the name was kept.
+    /// </summary>
+    public string? RecordedBy { get; init; }
 }

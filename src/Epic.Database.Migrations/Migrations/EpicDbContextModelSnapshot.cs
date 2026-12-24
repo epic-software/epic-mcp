@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224144814_KeepRecordedEvidence";
+    public override string LastMigrationId => "20261224161035_KeepWhoRecorded";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -334,6 +334,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long?>("RecordedAtUtc")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("RecordedBy")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("RepositoryLocator")
                     .IsRequired()
@@ -715,6 +718,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long?>("RecordedAtUtc")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("RecordedBy")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ServiceUrl")
                     .HasColumnType("TEXT");

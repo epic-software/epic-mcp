@@ -18,12 +18,15 @@ internal sealed class RemoteDesignerWorkItemRecords(DesignerHost host, DesignerH
         host.ReadEvidenceAsync<WorkItemLinks>(DesignerHostPaths.ScenarioWorkItems(workspaceId, domainId, scenarioId), cancellationToken);
 
     /// <inheritdoc />
-    public Task<Guid> LinkScenarioAsync(Guid workspaceId, string domainId, string scenarioId, ResolvedWorkItem item,
+    /// <remarks>The author is not sent: the host records the person it signed in.</remarks>
+    public Task<LinkedWorkItem> LinkScenarioAsync(Guid workspaceId, string domainId, string scenarioId, ResolvedWorkItem item, string? author,
         CancellationToken cancellationToken) =>
         LinkAsync(LinkScenarioWorkItemRequest.TypeName, Scenario(workspaceId, domainId, scenarioId), item, cancellationToken);
 
     /// <inheritdoc />
-    public Task<Guid> LinkRequirementAsync(Guid workspaceId, string requirementId, ResolvedWorkItem item, CancellationToken cancellationToken) =>
+    /// <remarks>The author is not sent: the host records the person it signed in.</remarks>
+    public Task<LinkedWorkItem> LinkRequirementAsync(Guid workspaceId, string requirementId, ResolvedWorkItem item, string? author,
+        CancellationToken cancellationToken) =>
         LinkAsync(LinkRequirementWorkItemRequest.TypeName, Requirement(workspaceId, requirementId), item, cancellationToken);
 
     /// <inheritdoc />
@@ -35,15 +38,14 @@ internal sealed class RemoteDesignerWorkItemRecords(DesignerHost host, DesignerH
     public Task<bool> UnlinkRequirementAsync(Guid workspaceId, string requirementId, Guid referenceId, CancellationToken cancellationToken) =>
         UnlinkAsync(UnlinkRequirementWorkItemRequest.TypeName, Requirement(workspaceId, requirementId), referenceId, cancellationToken);
 
-    private async Task<Guid> LinkAsync(string type, string owner, ResolvedWorkItem item, CancellationToken cancellationToken)
+    private async Task<LinkedWorkItem> LinkAsync(string type, string owner, ResolvedWorkItem item, CancellationToken cancellationToken)
     {
         WorkItemSummary summary = item.Item;
         RequestMade made = await requests.SendAsync(type, owner, new WorkItemInput(item.Provider, item.ServiceUrl.AbsoluteUri, summary.ExternalId,
             summary.DisplayKey, summary.Title, summary.Url.AbsoluteUri, summary.Organization), cancellationToken).ConfigureAwait(false);
-        return made.Effects.Any(effect => Guid.TryParseExact(effect.Name, "D", out _))
-            ? Guid.ParseExact(made.Effects.First(effect => Guid.TryParseExact(effect.Name, "D", out _)).Name!, "D")
-            : throw new DesignerStorageException("The host linked the work item and did not name the link. List the work items of the host.",
-                outcomeUnknown: false);
+        return made.Effects.FirstOrDefault(effect => Guid.TryParseExact(effect.Name, "D", out _)) is { Name: { } name } linked
+            ? new(Guid.ParseExact(name, "D"), linked.Reason)
+            : throw DesignerReadBack.Unread("The host linked the work item");
     }
 
     private async Task<bool> UnlinkAsync(string type, string owner, Guid referenceId, CancellationToken cancellationToken) =>

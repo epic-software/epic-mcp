@@ -65,7 +65,8 @@ internal static class DesignerRows
         row.Provider, row.ProviderOrganization, row.NativeRepositoryId, row.RepositoryLocator, row.RepositoryName)
     {
         ServiceUrl = row.ServiceUrl,
-        RecordedAtUtc = row.RecordedAtUtc
+        RecordedAtUtc = row.RecordedAtUtc,
+        RecordedBy = row.RecordedBy
     };
 
     /// <summary>

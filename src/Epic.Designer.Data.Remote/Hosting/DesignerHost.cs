@@ -33,7 +33,9 @@ internal sealed class DesignerHost(HostConnection connection)
     /// <summary>
     /// What a caller is told when the host may have run a request and did not say so.
     /// </summary>
-    internal const string Unconfirmed = "The host did not confirm the request. Send it again with the same request ID to learn its outcome.";
+    internal const string Unconfirmed =
+        "The host did not confirm the request, so it may have been carried out. Make the same call again to settle it, with the same update ID for " +
+        "an assessment. Nothing is stored twice.";
 
     private const string Unavailable = "The connected Designer is unavailable. Check your connection and sign-in.";
     private const string Refused = "Access to the connected Designer was refused.";

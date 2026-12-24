@@ -15,9 +15,10 @@ namespace Epic.Designer;
 /// <param name="git">The hosted Git reader.</param>
 /// <param name="clock">The clock that dates a scan.</param>
 /// <param name="previews">The inspections that a recording can reuse.</param>
+/// <param name="sourceText">Whether the person lets this PC send source text to this host.</param>
 public sealed class ConnectedDesignerEvidence(IDesignerEvidenceRecords host, IDesignerSourceRecords hostSources,
     IWorkspaceProviderConnections connections, HostedSourceAccess access, IHostedGitSourceReader git, TimeProvider clock,
-    InspectionPreviews previews) : IDesignerConnectedEvidence
+    InspectionPreviews previews, HostSourceText sourceText) : IDesignerConnectedEvidence
 {
     private const int Stages = GitEvidenceCapture.Stages;
     private readonly GitEvidenceCapture _capture = new(git, clock, previews);
@@ -27,7 +28,14 @@ public sealed class ConnectedDesignerEvidence(IDesignerEvidenceRecords host, IDe
     public async Task<ImplementationUpdateDetail> RecordUpdateAsync(RecordImplementationUpdate request, string domainId, string scenarioId,
         bool includeSource, IProgress<DesignerProgress>? progress, CancellationToken cancellationToken)
     {
-        request = EvidenceAdmission.Admit(request, EvidenceAdmission.AssessmentOf(request.Assessment));
+        if (includeSource && !sourceText.Allowed)
+        {
+            throw new DesignerValidationException("This PC does not send source text to the host, so nothing was read or recorded. Leave includeSource " +
+                "out to record the paths, line ranges and explanations without the text. Only the person can allow it, outside this conversation. " +
+                sourceText.Instruction);
+        }
+
+        request = RecordedText.Admit(EvidenceAdmission.Admit(request, EvidenceAdmission.AssessmentOf(request.Assessment)));
         // A second capture has another scan time, which would make it another request under the same ID. So the host is
         // asked first whether the assessment is there.
         if (await FindAsync(request, includeSource, cancellationToken).ConfigureAwait(false) is { } earlier)
@@ -44,6 +52,11 @@ public sealed class ConnectedDesignerEvidence(IDesignerEvidenceRecords host, IDe
         {
             (GitSourceBaseline baseline, CodeLocation[] locations) = await _capture.ReadAsync(source, connection, repository, request, progress,
                 cancellationToken).ConfigureAwait(false);
+            if (includeSource)
+            {
+                Array.ForEach(locations, location => StoredText.RequireExcerpt(location.Excerpt));
+            }
+
             progress?.Report(new(Stages, Stages, "Recording the assessment on the host."));
             return await host.RecordAsync(new(domainId, scenarioId, request with { PreviewId = null }, baseline.ScannedAtUtc,
                 [.. locations.Select(location => new CapturedCode(location.LastChangedCommit, includeSource ? location.Excerpt : null))]),
@@ -116,6 +129,8 @@ public sealed class ConnectedDesignerEvidence(IDesignerEvidenceRecords host, IDe
             : throw new DesignerConflictException("The implementation update ID already has a different request.", DesignerConflictReason.KeyReused);
     }
 
+    // The wording versions are those of the wording that the host retained. Two things of a request are not compared, because
+    // the record does not show them: the latest update that the caller expected, and who sent it. The answer names its author.
     private static bool Same(ImplementationUpdateDetail found, RecordImplementationUpdate request, bool includeSource)
     {
         ImplementationUpdateSummary update = found.Update;
@@ -123,6 +138,8 @@ public sealed class ConnectedDesignerEvidence(IDesignerEvidenceRecords host, IDe
                 update.Summary, update.Gaps)
             == (request.StepId, request.RequirementId, request.GitRepositorySourceId, request.RefName, request.ScannedHeadCommit, request.Assessment,
                 request.Summary, request.Gaps)
+            && Requirement.MatchesVersion(found.ReviewedRequirementDescription, request.ExpectedRequirementVersion)
+            && Requirement.MatchesVersion(found.ReviewedStepDescription, request.ExpectedStepVersion)
             && found.Locations.Select(item => (new CodeLocationInput(item.RelativePath, item.StartLine, item.EndLine, item.Explanation,
                     item.ArchiveEntryPath), item.Excerpt is not null))
                 .SequenceEqual(request.Locations.Select(item => (item, includeSource)));

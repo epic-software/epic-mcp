@@ -55,4 +55,9 @@ internal sealed class GitSourceRow
     /// When the source got its labels, for a source that was registered without a provider connection. Null otherwise.
     /// </summary>
     public DateTimeOffset? RecordedAtUtc { get; init; }
+
+    /// <summary>
+    /// Who registered the source with its labels, for a source that was registered without a provider connection. Null otherwise, and for a row that was stored before the name was kept.
+    /// </summary>
+    public string? RecordedBy { get; init; }
 }

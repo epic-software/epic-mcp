@@ -35,6 +35,21 @@ internal sealed class HostSourceAccess(IWorkspaceProviderConnections connections
         };
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) = await access.ResolveAsync(local, cancellationToken)
             .ConfigureAwait(false);
+        RequireRecorded(source, repository);
         return (local, connection, repository);
+    }
+
+    // The host does not check what a sender registers. A source with the ID of one repository and the labels of another
+    // would read code that the person did not choose, with the access of this PC, so the two must agree.
+    private static void RequireRecorded(GitSourceDetail source, ResolvedHostedRepository repository)
+    {
+        if (!repository.Identity.Provider.Equals(source.Provider, StringComparison.Ordinal)
+            || !repository.Identity.Organization.TrimEnd('/').Equals(source.ProviderOrganization.TrimEnd('/'), StringComparison.OrdinalIgnoreCase)
+            || !repository.Locator.Equals(source.RepositoryLocator, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DesignerConflictException($"The host recorded this source as {source.RepositoryLocator}, and at the provider its ID belongs to " +
+                "another repository or to one that was renamed or moved. No code was read. Register the repository that you mean on the host again, " +
+                "then use the source that the registration returns.");
+        }
     }
 }

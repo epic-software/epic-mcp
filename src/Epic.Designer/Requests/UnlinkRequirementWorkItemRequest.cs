@@ -43,7 +43,11 @@ public sealed class UnlinkRequirementWorkItemRequest() : DesignerEvidenceRequest
         Guid referenceId = read!.Value;
         DesignerRequirementTarget target = request.Target;
         return RecordAsync(services, request, target.WorkspaceId,
-            token => workItems.UnlinkRequirementAsync(target.WorkspaceId, target.RequirementId, referenceId, token),
+            token =>
+            {
+                ReasonOf(request.Input.Reason);
+                return workItems.UnlinkRequirementAsync(target.WorkspaceId, target.RequirementId, referenceId, token);
+            },
             unlinked => Unlinked(AddressOf(target), referenceId, unlinked, request.Input.Reason), cancellationToken);
     }
 }

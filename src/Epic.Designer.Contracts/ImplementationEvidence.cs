@@ -43,6 +43,7 @@ public sealed record RegisterGitSource(Guid WorkspaceId, Guid ProviderConnection
 /// <param name="RepositoryName">Display name of the repository.</param>
 /// <param name="ServiceUrl">Base URL of the provider, for a source that is read as it was recorded; null for one that is checked at the provider.</param>
 /// <param name="RecordedAtUtc">When the source got these labels, in UTC, for a source that is read as it was recorded; null otherwise.</param>
+/// <param name="RecordedBy">Who recorded these labels, for a source that is read as it was recorded; null otherwise.</param>
 public sealed record GitSourceDetail(
     Guid Id,
     Guid WorkspaceId,
@@ -53,7 +54,8 @@ public sealed record GitSourceDetail(
     string RepositoryLocator,
     string RepositoryName,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Uri? ServiceUrl = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? RecordedAtUtc = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? RecordedAtUtc = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordedBy = null);
 
 /// <summary>
 /// Reports the captured head and when it was observed.
@@ -96,7 +98,7 @@ public sealed record CodeLocationInput(
 /// <param name="RelativePath">Path of the file in the repository.</param>
 /// <param name="StartLine">First line of the range.</param>
 /// <param name="EndLine">Last line of the range, inclusive.</param>
-/// <param name="Excerpt">The exact text of the lines at the inspected commit, with their own line endings. Null when the text was left out on recording, which an empty text does not mean.</param>
+/// <param name="Excerpt">The exact text of the lines at the inspected commit, with their own line endings. Null when the text was left out on recording or removed later, which an empty text does not mean.</param>
 /// <param name="LastChangedCommit">Full ID of the last commit that changed the file at the inspected commit.</param>
 /// <param name="Explanation">Why the reviewer chose this code; empty in a preview.</param>
 /// <param name="ArchiveEntryPath">Path of the entry inside a ZIP package; null for an ordinary file.</param>
@@ -128,7 +130,11 @@ public sealed record CodeRange(
 /// </summary>
 /// <param name="Sources">The registered sources the caller can read at the provider now.</param>
 /// <param name="EvidenceUnavailable">True when a provider could not be checked, so some sources may be missing.</param>
-public sealed record GitSourceCatalog(GitSourceDetail[] Sources, bool EvidenceUnavailable);
+/// <param name="MoreSources">True when the storage has more sources than the list shows; null when the list is complete.</param>
+public sealed record GitSourceCatalog(
+    GitSourceDetail[] Sources,
+    bool EvidenceUnavailable,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MoreSources = null);
 
 /// <summary>
 /// Previews selected locations at the head the reviewer expects to inspect.

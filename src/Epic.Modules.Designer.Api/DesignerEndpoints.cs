@@ -141,8 +141,8 @@ public static class DesignerEndpoints
     // What PCs recorded, as it was recorded. No route asks a provider.
     private static void MapEvidence(RouteGroupBuilder workspace, Action<HttpContext, Exception>? onStorageFailure)
     {
-        workspace.MapGet("/sources", (Guid workspaceId, HttpContext context, [FromServices] IDesignerSourceRecords sources, CancellationToken token) =>
-            Answer(context, () => sources.ListAsync(workspaceId, token)));
+        workspace.MapGet("/sources", (Guid workspaceId, [FromQuery] int? skip, HttpContext context, [FromServices] IDesignerSourceRecords sources,
+            CancellationToken token) => Answer(context, () => sources.ListAsync(workspaceId, skip ?? 0, token)));
         workspace.MapGet("/sources/{sourceId:guid}", (Guid workspaceId, Guid sourceId, [FromQuery(Name = "ref")] string? refName, HttpContext context,
             [FromServices] IDesignerSourceRecords sources, CancellationToken token) =>
             Answer(context, () => sources.ReadAsync(workspaceId, sourceId, refName, token)));

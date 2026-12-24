@@ -43,7 +43,11 @@ public sealed class UnlinkScenarioWorkItemRequest() : DesignerEvidenceRequestTyp
         Guid referenceId = read!.Value;
         DesignerScenarioTarget target = request.Target;
         return RecordAsync(services, request, target.WorkspaceId,
-            token => workItems.UnlinkScenarioAsync(target.WorkspaceId, target.DomainId, target.ScenarioId, referenceId, token),
+            token =>
+            {
+                ReasonOf(request.Input.Reason);
+                return workItems.UnlinkScenarioAsync(target.WorkspaceId, target.DomainId, target.ScenarioId, referenceId, token);
+            },
             unlinked => Unlinked(AddressOf(target), referenceId, unlinked, request.Input.Reason), cancellationToken);
     }
 }

@@ -38,7 +38,7 @@ public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWri
 
     /// <inheritdoc />
     public async Task<(string RequirementId, WorkItemReference Reference)[]> RequirementWorkItemsAsync(Guid workspaceId, string[] requirementIds,
-        CancellationToken cancellationToken)
+        int? most, CancellationToken cancellationToken)
     {
         if (requirementIds.Length == 0)
         {
@@ -52,9 +52,23 @@ public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWri
             where link.WorkspaceId == workspaceId && requirementIds.Contains(link.RequirementId)
             orderby link.RequirementId, reference.Id
             select new { link.RequirementId, Reference = reference };
-        var loaded = await rows.ToListAsync(cancellationToken).ConfigureAwait(false);
+        var loaded = await (most is { } count ? rows.Take(count) : rows).ToListAsync(cancellationToken).ConfigureAwait(false);
         return loaded.Select(row => (row.RequirementId, Map(row.Reference))).ToArray();
     }
+
+    /// <inheritdoc />
+    public async Task<WorkItemReference?> FindReferenceAsync(Guid workspaceId, Guid providerConnectionId, string externalId,
+        CancellationToken cancellationToken) =>
+        await db.Set<WorkItemReferenceRow>().SingleOrDefaultAsync(row => row.WorkspaceId == workspaceId
+            && row.ProviderConnectionId == providerConnectionId && row.ExternalId == externalId, cancellationToken).ConfigureAwait(false) is { } row
+            ? Map(row) : null;
+
+    /// <inheritdoc />
+    public async Task<int> CountLinksAsync(Guid workspaceId, Guid referenceId, CancellationToken cancellationToken) =>
+        await db.Set<ScenarioWorkItemRow>().CountAsync(row => row.WorkspaceId == workspaceId && row.WorkItemReferenceId == referenceId, cancellationToken)
+            .ConfigureAwait(false)
+        + await db.Set<RequirementWorkItemRow>().CountAsync(row => row.WorkspaceId == workspaceId && row.WorkItemReferenceId == referenceId,
+            cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc />
     public Task<Guid> SaveReferenceAsync(Guid workspaceId, Guid providerConnectionId, string externalId, string title,
@@ -81,7 +95,8 @@ public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWri
             DisplayKey = reference.Origin?.DisplayKey,
             Url = reference.Origin?.Url,
             Organization = reference.Origin?.Organization,
-            RecordedAtUtc = reference.Origin?.RecordedAtUtc
+            RecordedAtUtc = reference.Origin?.RecordedAtUtc,
+            RecordedBy = reference.Origin?.RecordedBy
         }, [reference.WorkspaceId, id], cancellationToken).ConfigureAwait(false);
         return id;
     }
@@ -139,7 +154,7 @@ public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWri
                 Provider: { } provider, ServiceUrl: { } serviceUrl, DisplayKey: { } displayKey, Url: { } url, Organization: { } organization,
                 RecordedAtUtc: { } recordedAtUtc
             }
-                ? new(provider, serviceUrl, displayKey, url, organization, recordedAtUtc)
+                ? new(provider, serviceUrl, displayKey, url, organization, recordedAtUtc, row.RecordedBy)
                 : null
         };
 }

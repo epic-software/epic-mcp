@@ -33,6 +33,7 @@ public static class DesignerRemoteRegistration
         services.AddKeyedSingleton<IDesignerProcesses, RemoteDesignerProcesses>(DesignerStorage.Connected);
         services.AddKeyedSingleton<IDesignerRequirements, RemoteDesignerRequirements>(DesignerStorage.Connected);
         services.AddSingleton<DesignerHostRequests>();
+        services.AddSingleton<IDesignerHostOperation, DesignerHostOperation>();
         services.AddKeyedSingleton<IDesignerSourceRecords, RemoteDesignerSourceRecords>(DesignerStorage.Connected);
         services.AddKeyedSingleton<IDesignerEvidenceRecords, RemoteDesignerEvidenceRecords>(DesignerStorage.Connected);
         services.AddKeyedSingleton<IDesignerWorkItemRecords, RemoteDesignerWorkItemRecords>(DesignerStorage.Connected);

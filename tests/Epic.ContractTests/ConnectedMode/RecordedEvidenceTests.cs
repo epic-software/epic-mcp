@@ -37,16 +37,16 @@ public sealed class RecordedEvidenceTests
 
     private static readonly string[] s_types =
     [
-        "designer.register_git_source", "designer.record_implementation_update", "designer.link_scenario_work_item",
+        "designer.register_git_source", "designer.record_implementation_update", "designer.redact_implementation_update", "designer.link_scenario_work_item",
         "designer.unlink_scenario_work_item", "designer.link_requirement_work_item", "designer.unlink_requirement_work_item"
     ];
 
     /// <summary>
-    /// A shared host offers the six types after the others only when its storage keeps evidence, and a PC never.
+    /// A shared host offers the seven types after the others only when its storage keeps evidence, and a PC never.
     /// </summary>
     [Test]
     [EpicRequirement(Requirement)]
-    public async Task Catalogue_WithEvidence_AddsSixTypesOnASharedHostOnly()
+    public async Task Catalogue_WithEvidence_AddsSevenTypesOnASharedHostOnly()
     {
         // Act
         string[] plain = [.. DesignerRequestCatalog.Create(InstallationKind.Shared).TypeNames];
@@ -63,7 +63,7 @@ public sealed class RecordedEvidenceTests
     /// </summary>
     [Test]
     [EpicRequirement(Requirement)]
-    public async Task Contracts_OfTheSixTypes_AcceptTheirExamplesAndNameNoOtherTool()
+    public async Task Contracts_OfTheSevenTypes_AcceptTheirExamplesAndNameNoOtherTool()
     {
         // Arrange
         RequestRegistry<DesignerRequestOperations> registry = DesignerRequestCatalog.Create(InstallationKind.Shared, evidence: true);
@@ -73,7 +73,7 @@ public sealed class RecordedEvidenceTests
             .Select(request => JsonSerializer.Deserialize<JsonElement>(RequestContracts.Contract(request)))];
 
         // Assert
-        await Assert.That(contracts.Length).IsEqualTo(6);
+        await Assert.That(contracts.Length).IsEqualTo(7);
         await Assert.That(contracts.SelectMany(contract => ToolArguments.Validate(contract.GetProperty("input"),
             contract.GetProperty("example").GetProperty("input").EnumerateObject().Select(member => KeyValuePair.Create(member.Name, member.Value)))))
             .IsEmpty();
@@ -146,7 +146,7 @@ public sealed class RecordedEvidenceTests
     {
         // Arrange
         await using ConnectedDesignerHost host = await ConnectedDesignerHost.StartAsync(cancellationToken, evidence: true);
-        var first = new RegisterGitSourceInput("GitHub", "https://github.com/", "energy", "42", "energy/pricing", "pricing");
+        var first = new RegisterGitSourceInput("GitHub", "https://github.com/", "https://github.com/energy", "42", "energy/pricing", "pricing");
 
         // Act
         JsonElement one = await SendAsync(host, RegisterGitSourceRequest.TypeName, Workspace(), first, Guid.NewGuid(), cancellationToken);
@@ -154,11 +154,11 @@ public sealed class RecordedEvidenceTests
             first with { ServiceUrl = "https://GitHub.com", RepositoryLocator = "energy/quotes", RepositoryName = "quotes" }, Guid.NewGuid(), cancellationToken);
 
         // Assert
-        GitSourceDetail source = (await host.Local<IDesignerSourceRecords>().ListAsync(s_workspace, cancellationToken)).Single();
+        GitSourceDetail source = (await host.Local<IDesignerSourceRecords>().ListAsync(s_workspace, 0, cancellationToken)).Sources.Single();
         string address = DesignerAddress.OfSource(s_workspace, source.Id);
-        await Assert.That((EffectOf(one), EffectOf(two), source.Provider, source.RepositoryName, source.ServiceUrl, source.RecordedAtUtc))
+        await Assert.That((EffectOf(one), EffectOf(two), source.Provider, source.RepositoryName, source.ServiceUrl, source.RecordedAtUtc, source.RecordedBy))
             .IsEqualTo((("registered", address), ("registered", address), "github", "quotes", new Uri("https://github.com/"),
-                new DateTimeOffset(2026, 12, 16, 8, 0, 0, TimeSpan.Zero)));
+                ConnectedDesignerHost.Now, ConnectedDesignerHost.Subject));
     }
 
     /// <summary>
@@ -256,7 +256,8 @@ public sealed class RecordedEvidenceTests
         // Assert
         await Assert.That((first.GetProperty("effects")[0].GetProperty("name").GetString(), linked.Item!.Title, linked.Recorded))
             .IsEqualTo((linked.ReferenceId.ToString("D"), "Second title",
-                new RecordedWorkItem("AzureDevOps", new Uri("https://dev.azure.com/northwind"), new DateTimeOffset(2026, 12, 16, 8, 0, 0, TimeSpan.Zero))));
+                new RecordedWorkItem("AzureDevOps", new Uri("https://dev.azure.com/northwind"), ConnectedDesignerHost.Now,
+                    ConnectedDesignerHost.Subject)));
         await Assert.That((EffectOf(removed).Kind, again.GetProperty("outcome").GetString(),
                 again.GetProperty("difference").GetString()!.StartsWith("Nothing changed", StringComparison.Ordinal)))
             .IsEqualTo(("unlinked", "applied", true));
@@ -315,9 +316,9 @@ public sealed class RecordedEvidenceTests
         ];
     }
 
-    private static string Workspace() => DesignerAddress.OfWorkspace(s_workspace);
+    internal static string Workspace() => DesignerAddress.OfWorkspace(s_workspace);
 
-    private static (string Kind, string Address) EffectOf(JsonElement receipt) =>
+    internal static (string Kind, string Address) EffectOf(JsonElement receipt) =>
         (receipt.GetProperty("effects")[0].GetProperty("kind").GetString()!, receipt.GetProperty("effects")[0].GetProperty("address").GetString()!);
 
     private static Dictionary<string, object?> With(RecordImplementationUpdateInput input, string name, string value)
@@ -327,23 +328,24 @@ public sealed class RecordedEvidenceTests
         return members;
     }
 
-    private static Task<JsonElement> SendAsync(ConnectedDesignerHost host, string type, string target, object input, Guid requestId,
+    internal static Task<JsonElement> SendAsync(ConnectedDesignerHost host, string type, string target, object input, Guid requestId,
         CancellationToken cancellationToken) =>
         host.Api.SendAsync(new(type, 1, requestId, target, null, JsonSerializer.SerializeToElement(input, input.GetType(), s_input)), cancellationToken);
 
-    private static async Task<Recording> ArrangeAsync(ConnectedDesignerHost host, CancellationToken cancellationToken)
+    internal static async Task<Recording> ArrangeAsync(ConnectedDesignerHost host, CancellationToken cancellationToken)
     {
         ConnectedDesignerModel model = await ConnectedDesignerModel.ArrangeAsync(host, cancellationToken);
         ScenarioTrace trace = await host.Local<IDesignerTraces>()
             .ReadScenarioTraceAsync(s_workspace, model.DomainId, model.Scenario.Scenario.Id, cancellationToken);
         StepRequirementDetail link = trace.Requirements.Single();
         GitSourceDetail source = await host.Local<IDesignerSourceRecords>().RegisterAsync(s_workspace,
-            new("GitHub", new Uri("https://github.com/"), "energy", "42", "energy/pricing", "pricing"), cancellationToken);
+            new("GitHub", new Uri("https://github.com/"), "https://github.com/energy", "42", "energy/pricing", "pricing"), ConnectedDesignerHost.Subject,
+            cancellationToken);
         return new(model.DomainId, trace.Scenario.Id, link.StepId, source.Id, link.Requirement.DescriptionVersion,
             trace.Steps.Single(step => step.Id == link.StepId).DescriptionVersion);
     }
 
-    private sealed record Recording(string DomainId, string ScenarioId, Guid StepId, Guid SourceId, string RequirementVersion, string StepVersion)
+    internal sealed record Recording(string DomainId, string ScenarioId, Guid StepId, Guid SourceId, string RequirementVersion, string StepVersion)
     {
         internal string Scenario => DesignerAddress.OfScenario(s_workspace, DomainId, ScenarioId);
 

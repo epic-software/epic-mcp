@@ -46,6 +46,7 @@ public static class DesignerRequestTypes
     [
         new RegisterGitSourceRequest(),
         new RecordImplementationUpdateRequest(),
+        new RedactImplementationUpdateRequest(),
         new LinkScenarioWorkItemRequest(),
         new UnlinkScenarioWorkItemRequest(),
         new LinkRequirementWorkItemRequest(),

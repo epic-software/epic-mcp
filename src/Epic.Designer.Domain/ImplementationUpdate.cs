@@ -17,6 +17,11 @@ public sealed record GitRepositorySource(Guid Id, Guid WorkspaceId, Guid Provide
     /// When the source got its labels, kept with <see cref="ServiceUrl"/>; null otherwise.
     /// </summary>
     public DateTimeOffset? RecordedAtUtc { get; init; }
+
+    /// <summary>
+    /// Who recorded the labels, kept with <see cref="ServiceUrl"/>; null otherwise.
+    /// </summary>
+    public string? RecordedBy { get; init; }
 }
 
 /// <summary>
@@ -32,7 +37,7 @@ public sealed record GitSourceBaseline(Guid GitRepositorySourceId, string RefNam
 /// <summary>
 /// Retains the exact selection and file provenance independently of later branch movement.
 /// </summary>
-/// <remarks>A null excerpt says that the text was left out on recording. An empty one is an empty selection.</remarks>
+/// <remarks>A null excerpt says that the text was left out on recording or removed later. An empty one is an empty selection.</remarks>
 public sealed record CodeLocation(Guid GitRepositorySourceId, string RelativePath, int StartLine, int EndLine,
     string? Excerpt, string LastChangedCommit, string Explanation, string? ArchiveEntryPath = null);
 

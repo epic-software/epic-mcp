@@ -13,27 +13,30 @@ namespace Epic.Designer;
 public sealed class DesignerSourceRecords(IDesignerStore<IDesignerSourceReader, IDesignerSourceWriter> store, IWorkspaceCatalogQueryService catalog,
     TimeProvider clock) : IDesignerSourceRecords
 {
+    private const int PageSize = 200;
+
     /// <inheritdoc />
-    public async Task<GitSourceDetail> RegisterAsync(Guid workspaceId, ResolvedGitSource source, CancellationToken cancellationToken)
+    public async Task<GitSourceDetail> RegisterAsync(Guid workspaceId, ResolvedGitSource source, string? author, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        ProviderService.Require(source.Provider, source.ServiceUrl);
+        source = ProviderService.Admit(source);
         string provider = ProviderService.OfRepository(source.Provider);
         Guid service = ProviderService.IdentityOf(source.Provider, source.ServiceUrl);
-        string nativeId = ProviderService.Label(source.NativeRepositoryId, "Repository ID");
-        var admitted = new GitRepositorySource(Guid.NewGuid(), workspaceId, service, provider,
-            ProviderService.Label(source.ProviderOrganization, "Organization"), nativeId,
-            ProviderService.Label(source.RepositoryLocator, "Repository locator"), ProviderService.Label(source.RepositoryName, "Repository name"))
+        string nativeId = source.NativeRepositoryId;
+        var admitted = new GitRepositorySource(Guid.NewGuid(), workspaceId, service, provider, source.ProviderOrganization, nativeId,
+            source.RepositoryLocator, source.RepositoryName)
         {
             ServiceUrl = source.ServiceUrl.AbsoluteUri,
-            RecordedAtUtc = clock.GetUtcNow()
+            RecordedAtUtc = clock.GetUtcNow(),
+            RecordedBy = DesignerRules.Text(author, "Author")
         };
         return await store.WriteAsync(workspaceId, async writer =>
         {
             GitRepositorySource? existing = await writer.FindSourceAsync(workspaceId, service, provider, nativeId, cancellationToken)
                 .ConfigureAwait(false);
-            if (existing is not null && existing == admitted with { Id = existing.Id, RecordedAtUtc = existing.RecordedAtUtc })
+            if (existing is not null && existing == admitted with
+            { Id = existing.Id, RecordedAtUtc = existing.RecordedAtUtc, RecordedBy = existing.RecordedBy })
             {
                 return DesignerViews.Map(existing);
             }
@@ -45,12 +48,17 @@ public sealed class DesignerSourceRecords(IDesignerStore<IDesignerSourceReader, 
     }
 
     /// <inheritdoc />
-    public async Task<GitSourceDetail[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken)
+    public async Task<RecordedGitSources> ListAsync(Guid workspaceId, int skip, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        GitRepositorySource[] sources = await store.ReadAsync(workspaceId, reader => reader.SourcesAsync(workspaceId, null, cancellationToken),
-            cancellationToken).ConfigureAwait(false);
-        return [.. sources.Select(DesignerViews.Map)];
+        if (skip < 0)
+        {
+            throw new DesignerValidationException("The number of sources to skip must be 0 or more.");
+        }
+
+        GitRepositorySource[] sources = await store.ReadAsync(workspaceId,
+            reader => reader.SourcePageAsync(workspaceId, skip, PageSize + 1, cancellationToken), cancellationToken).ConfigureAwait(false);
+        return new([.. sources.Take(PageSize).Select(DesignerViews.Map)], sources.Length > PageSize ? checked(skip + PageSize) : null);
     }
 
     /// <inheritdoc />

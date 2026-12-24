@@ -20,7 +20,9 @@ public sealed record WorkItemReference(Guid WorkspaceId, Guid Id, Guid ProviderC
 /// <param name="Url">The web address of the item.</param>
 /// <param name="Organization">The organization of the item at the provider.</param>
 /// <param name="RecordedAtUtc">When the item was last linked.</param>
-public sealed record WorkItemOrigin(string Provider, string ServiceUrl, string DisplayKey, string Url, string Organization, DateTimeOffset RecordedAtUtc);
+/// <param name="RecordedBy">Who linked it then, or null when that was not recorded.</param>
+public sealed record WorkItemOrigin(string Provider, string ServiceUrl, string DisplayKey, string Url, string Organization, DateTimeOffset RecordedAtUtc,
+    string? RecordedBy = null);
 
 /// <summary>
 /// Associates a reference with one scenario independently of its requirements.

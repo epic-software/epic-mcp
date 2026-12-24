@@ -19,16 +19,27 @@ public sealed class DesignerWorkItemRecords(IDesignerStore<IDesignerWorkItemRead
         WorkItemOwners.ReadScenarioAsync(store, catalog, details, workspaceId, domainId, scenarioId, cancellationToken);
 
     /// <inheritdoc />
-    public Task<Guid> LinkScenarioAsync(Guid workspaceId, string domainId, string scenarioId, ResolvedWorkItem item,
+    public Task<LinkedWorkItem> LinkScenarioAsync(Guid workspaceId, string domainId, string scenarioId, ResolvedWorkItem item, string? author,
         CancellationToken cancellationToken) =>
-        LinkAsync(workspaceId, item, writer => WorkItemOwners.RequireScenarioAsync(writer, workspaceId, domainId, scenarioId, cancellationToken),
+        LinkAsync(workspaceId, item, author, async writer =>
+            {
+                await WorkItemOwners.RequireScenarioAsync(writer, workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false);
+                return [.. (await writer.ScenarioWorkItemsAsync(workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false))
+                    .Select(reference => reference.Id)];
+            },
             (writer, id) => writer.LinkAsync(new ScenarioWorkItemLink(workspaceId, domainId, scenarioId, id), cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public Task<Guid> LinkRequirementAsync(Guid workspaceId, string requirementId, ResolvedWorkItem item, CancellationToken cancellationToken)
+    public Task<LinkedWorkItem> LinkRequirementAsync(Guid workspaceId, string requirementId, ResolvedWorkItem item, string? author,
+        CancellationToken cancellationToken)
     {
         string requirement = DesignerRules.Validate(() => Requirement.NormalizeId(requirementId));
-        return LinkAsync(workspaceId, item, writer => WorkItemOwners.RequireRequirementAsync(writer, workspaceId, requirement, cancellationToken),
+        return LinkAsync(workspaceId, item, author, async writer =>
+            {
+                await WorkItemOwners.RequireRequirementAsync(writer, workspaceId, requirement, cancellationToken).ConfigureAwait(false);
+                return [.. (await writer.RequirementWorkItemsAsync(workspaceId, [requirement], null, cancellationToken).ConfigureAwait(false))
+                    .Select(pair => pair.Reference.Id)];
+            },
             (writer, id) => writer.LinkAsync(new RequirementWorkItemLink(workspaceId, requirement, id), cancellationToken), cancellationToken);
     }
 
@@ -54,7 +65,7 @@ public sealed class DesignerWorkItemRecords(IDesignerStore<IDesignerWorkItemRead
         {
             await WorkItemOwners.RequireRequirementAsync(writer, workspaceId, requirement, cancellationToken).ConfigureAwait(false);
             (string RequirementId, WorkItemReference Reference)[] linked =
-                await writer.RequirementWorkItemsAsync(workspaceId, [requirement], cancellationToken).ConfigureAwait(false);
+                await writer.RequirementWorkItemsAsync(workspaceId, [requirement], null, cancellationToken).ConfigureAwait(false);
             await writer.UnlinkAsync(new RequirementWorkItemLink(workspaceId, requirement, referenceId), cancellationToken).ConfigureAwait(false);
             return linked.Any(pair => pair.Reference.Id == referenceId);
         }, cancellationToken);
@@ -66,36 +77,52 @@ public sealed class DesignerWorkItemRecords(IDesignerStore<IDesignerWorkItemRead
         DesignerRules.RequireId(referenceId, "Work-item reference ID");
     }
 
-    private async Task<Guid> LinkAsync(Guid workspaceId, ResolvedWorkItem item, Func<IDesignerWorkItemReader, Task> requireOwner,
-        Func<IDesignerWorkItemWriter, Guid, Task> link, CancellationToken cancellationToken)
+    // The first function requires the owner and names the references that it links already.
+    private async Task<LinkedWorkItem> LinkAsync(Guid workspaceId, ResolvedWorkItem item, string? author,
+        Func<IDesignerWorkItemReader, Task<Guid[]>> linkedByOwner, Func<IDesignerWorkItemWriter, Guid, Task> link, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(item);
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
-        WorkItemReference reference = Admit(workspaceId, item);
+        WorkItemReference reference = Admit(workspaceId, item, DesignerRules.Text(author, "Author"));
         return await store.WriteAsync(workspaceId, async writer =>
         {
-            await requireOwner(writer).ConfigureAwait(false);
+            Guid[] linked = await linkedByOwner(writer).ConfigureAwait(false);
+            WorkItemReference? earlier = await writer.FindReferenceAsync(workspaceId, reference.ProviderConnectionId, reference.ExternalId,
+                cancellationToken).ConfigureAwait(false);
+            bool linkedBefore = earlier is not null && linked.Contains(earlier.Id);
+            if (!linkedBefore && linked.Length >= DesignerTraceLimits.OfHost.WorkItems)
+            {
+                throw new DesignerValidationException($"A scenario or requirement holds at most {DesignerTraceLimits.OfHost.WorkItems} work-item links. " +
+                    "Unlink one before you link another.");
+            }
+
+            string? note = earlier is null || Shown(earlier) == Shown(reference)
+                ? null
+                : NoteOf(await writer.CountLinksAsync(workspaceId, earlier.Id, cancellationToken).ConfigureAwait(false) - (linkedBefore ? 1 : 0));
             Guid id = await writer.SaveReferenceAsync(reference, cancellationToken).ConfigureAwait(false);
             await link(writer, id).ConfigureAwait(false);
-            return id;
+            return new LinkedWorkItem(id, note);
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    // A reader opens the address of the item, so it lies below the service that the request names.
-    private WorkItemReference Admit(Guid workspaceId, ResolvedWorkItem item)
-    {
-        ProviderService.Require(item.Provider, item.ServiceUrl);
-        if (!HostedServiceAddress.Contains(item.ServiceUrl, item.Item.Url))
-        {
-            throw new DesignerValidationException("The address of the work item must be an HTTPS address below the service URL.");
-        }
+    private static (string Title, string? Url, string? Key) Shown(WorkItemReference reference) =>
+        (reference.Title, reference.Origin?.Url, reference.Origin?.DisplayKey);
 
-        return new(workspaceId, Guid.NewGuid(), ProviderService.IdentityOf(item.Provider, item.ServiceUrl),
-            ProviderService.Label(item.Item.ExternalId, "Work-item ID"), ProviderService.Text(item.Item.Title, "Work-item title"))
+    // Every link of an item in the workspace shows the one reference, so the person who links it learns of the others.
+    private static string? NoteOf(int others) => others switch
+    {
+        <= 0 => null,
+        1 => "The title or address of this work item also changed for 1 other link in the workspace.",
+        _ => $"The title or address of this work item also changed for {others} other links in the workspace."
+    };
+
+    private WorkItemReference Admit(Guid workspaceId, ResolvedWorkItem item, string author)
+    {
+        item = ProviderService.Admit(item);
+        return new(workspaceId, Guid.NewGuid(), ProviderService.IdentityOf(item.Provider, item.ServiceUrl), item.Item.ExternalId, item.Item.Title)
         {
-            Origin = new(item.Provider, item.ServiceUrl.AbsoluteUri, ProviderService.Label(item.Item.DisplayKey, "Work-item key"),
-                ProviderService.Text(item.Item.Url.AbsoluteUri, "Work-item address"), ProviderService.Label(item.Item.Organization, "Organization"),
-                clock.GetUtcNow())
+            Origin = new(item.Provider, item.ServiceUrl.AbsoluteUri, item.Item.DisplayKey, item.Item.Url.AbsoluteUri, item.Item.Organization,
+                clock.GetUtcNow(), author)
         };
     }
 }

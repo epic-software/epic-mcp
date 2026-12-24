@@ -30,6 +30,11 @@ namespace Epic.ContractTests.ConnectedMode;
 /// </summary>
 internal sealed class ConnectedDesignerPc : IAsyncDisposable
 {
+    /// <summary>
+    /// What this PC says that a person does to allow source text.
+    /// </summary>
+    internal const string SourceTextInstruction = "Set the test setting.";
+
     private readonly TemporaryDirectory _directory;
     private readonly InMemoryMcpSession _session;
 
@@ -57,9 +62,12 @@ internal sealed class ConnectedDesignerPc : IAsyncDisposable
     /// <param name="tokens">The token source of the sign-in. Without one, the token of the test person.</param>
     /// <param name="git">The Git provider as this PC reads it. Without one, no test may reach it.</param>
     /// <param name="boards">The work-item provider as this PC reads it, or <see langword="null"/> for none.</param>
+    /// <param name="clock">The clock of this PC. Without one, the clock of the system.</param>
+    /// <param name="sourceText">Whether the person let this PC send source text to the host.</param>
     /// <returns>The PC.</returns>
     internal static async Task<ConnectedDesignerPc> StartAsync(HostTransport? transport, CancellationToken cancellationToken,
-        IHostAccessTokens? tokens = null, IHostedGitSourceReader? git = null, IWorkspaceWorkItemProvider? boards = null)
+        IHostAccessTokens? tokens = null, IHostedGitSourceReader? git = null, IWorkspaceWorkItemProvider? boards = null,
+        TimeProvider? clock = null, bool sourceText = false)
     {
         var directory = new TemporaryDirectory();
         try
@@ -67,11 +75,20 @@ internal sealed class ConnectedDesignerPc : IAsyncDisposable
             string file = Path.Combine(directory.Path, "pc.db");
             await EpicDatabaseMigrator.ApplyAsync(file, cancellationToken);
             RegisterWorkspace(file, cancellationToken);
-            DesignerModule module = LocalDesignerModule.Create(file, transport is null ? null : ConnectedIndex.Settings);
+            DesignerModule module = LocalDesignerModule.Create(file, transport is null ? null : ConnectedIndex.Settings with
+            {
+                SourceTextAllowed = sourceText,
+                SourceTextInstruction = SourceTextInstruction
+            });
             InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module, services =>
             {
                 services.AddWorkspacePersistence(file, WorkspaceAccess.Only(ConnectedDesignerHost.Workspace));
                 services.AddSingleton(git ?? new UnreachedGitSource());
+                if (clock is not null)
+                {
+                    services.AddSingleton(clock);
+                }
+
                 services.AddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
                 services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
                 if (boards is not null)

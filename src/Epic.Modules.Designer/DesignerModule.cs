@@ -220,6 +220,7 @@ public sealed class DesignerModule : IMcpModule
                 $"{missing.GetGenericArguments()[0].Name}.");
         }
 
+        services.AddSingleton(DesignerTraceLimits.OfHost);
         services.AddSingleton<ISourceVisibility, RecordedSources>();
         services.AddSingleton<IWorkItemDetails, RecordedWorkItems>();
         services.AddSingleton<IDesignerSourceRecords, DesignerSourceRecords>();
@@ -246,7 +247,8 @@ public sealed class DesignerModule : IMcpModule
             provider.GetRequiredService<HostedSourceAccess>(),
             provider.GetRequiredService<IHostedGitSourceReader>(),
             provider.GetRequiredService<TimeProvider>(),
-            provider.GetRequiredService<InspectionPreviews>()));
+            provider.GetRequiredService<InspectionPreviews>(),
+            provider.GetService<HostSourceText>() ?? HostSourceText.Off));
         services.AddKeyedSingleton<IDesignerWorkItems>(DesignerStorage.Connected, (provider, key) => new ConnectedDesignerWorkItems(
             provider.GetRequiredKeyedService<IDesignerWorkItemRecords>(key),
             provider.GetRequiredService<IDesignerWorkItems>(),
@@ -316,6 +318,28 @@ public sealed class DesignerModule : IMcpModule
     }
 
     /// <inheritdoc />
-    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        _storage.InitializeAsync(services, cancellationToken);
+    /// <exception cref="InvalidOperationException">
+    /// A host that keeps evidence registers a second service that decides what a trace shows. The last registration would
+    /// win without a word, so the start stops.
+    /// </exception>
+    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (KeepsEvidence)
+        {
+            RequireOne<ISourceVisibility>(services);
+            RequireOne<IWorkItemDetails>(services);
+        }
+
+        return _storage.InitializeAsync(services, cancellationToken);
+    }
+
+    private static void RequireOne<T>(IServiceProvider services) where T : notnull
+    {
+        if (services.GetServices<T>().Count() != 1)
+        {
+            throw new InvalidOperationException($"The Designer module registers {typeof(T).Name} on a host that keeps evidence, and the host registers " +
+                "it again. Remove the registration of the host.");
+        }
+    }
 }

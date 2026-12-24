@@ -18,10 +18,12 @@ public sealed record WorkItemSummary(string ExternalId, string DisplayKey, strin
 /// <param name="ReferenceId">Reference ID.</param>
 /// <param name="Item">The work item as the provider reports it now, or as it was recorded when <paramref name="Recorded"/> is present; null when the caller cannot read it.</param>
 /// <param name="Recorded">Where and when the item was recorded, for a link that is read without the provider; null for one that was read at the provider.</param>
+/// <param name="Note">Only in the answer to a link: what it changed for other links of the same item; null when nothing.</param>
 public sealed record WorkItemLinkDetail(
     Guid ReferenceId,
     WorkItemSummary? Item,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordedWorkItem? Recorded = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordedWorkItem? Recorded = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Note = null);
 
 /// <summary>
 /// States that a work item is shown as it was at its last link, and which provider service it belongs to.
@@ -29,7 +31,12 @@ public sealed record WorkItemLinkDetail(
 /// <param name="Provider">The provider, such as AzureDevOps.</param>
 /// <param name="ServiceUrl">Base URL of the provider.</param>
 /// <param name="RecordedAtUtc">When the item was last linked, in UTC. Its title is the title of that moment.</param>
-public sealed record RecordedWorkItem(string Provider, Uri ServiceUrl, DateTimeOffset RecordedAtUtc);
+/// <param name="RecordedBy">Who linked it then.</param>
+public sealed record RecordedWorkItem(
+    string Provider,
+    Uri ServiceUrl,
+    DateTimeOffset RecordedAtUtc,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RecordedBy = null);
 
 /// <summary>
 /// Groups links returned for one scenario or requirement.

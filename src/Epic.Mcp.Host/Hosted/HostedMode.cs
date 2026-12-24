@@ -17,6 +17,12 @@ internal static class HostedMode
     internal const string ClientIdVariable = "EPIC_HOSTED_CLIENT_ID";
 
     /// <summary>
+    /// The setting that lets this PC send the text of source files to one host. Its value is the address of that host, so
+    /// that it does not carry over to another host when <see cref="AddressVariable"/> changes.
+    /// </summary>
+    internal const string SourceTextVariable = "EPIC_HOSTED_SOURCE_TEXT";
+
+    /// <summary>
     /// Reads the settings of connected mode for the server that an MCP client starts.
     /// </summary>
     /// <param name="readEnvironmentVariable">Reads a setting by name.</param>
@@ -83,6 +89,12 @@ internal static class HostedMode
         // start of a word.
         return clientId.Length <= 200 && clientId.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_' or '~' or ':' or '/' or '@')
             ? new(address, clientId, HostedCommand.SignInLine(program, address, clientId), program.Shell)
+            {
+                SourceTextAllowed = HostAddress.TryCreate(readEnvironmentVariable(SourceTextVariable)?.Trim() ?? "", out HostAddress? allowed, out _)
+                    && allowed.Origin == address.Origin,
+                SourceTextInstruction = $"To allow it, the person sets {SourceTextVariable} to {address} in the environment of this Epic server in the "
+                    + "configuration of the MCP client, next to " + AddressVariable + ", and starts the client again."
+            }
             : throw new ModuleException("MOD003",
                 $"{ClientIdVariable} can hold letters, digits and the characters - . _ ~ : / @, and at most 200 of them.");
     }

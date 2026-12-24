@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Epic.Designer.Contracts;
+using Epic.Infra.Hosted.SignIn;
 using Epic.Requests;
 
 namespace Epic.Designer.Data.Remote.Hosting;
@@ -12,6 +13,11 @@ namespace Epic.Designer.Data.Remote.Hosting;
 /// <para>
 /// The request gets its ID on this PC, before the first send. When the host does not confirm it, the identical request
 /// is sent once more: the host answers a repeat from its record, so that settles the outcome and applies nothing twice.
+/// Both sends go out as the same sign-in, or the second is not sent.
+/// </para>
+/// <para>
+/// Only two answers to the repeat settle the outcome: that the request was applied, and that no send of it was. Every
+/// other answer says something about the repeat alone, so the outcome of the first send stays unknown.
 /// </para>
 /// <para>
 /// A refusal becomes the failure that the services of this PC throw for the same fault, so a tool reports both alike.
@@ -46,6 +52,7 @@ internal sealed class DesignerHostRequests(DesignerHost host)
     {
         var envelope = new RequestEnvelope(type, 1, requestId ?? Guid.NewGuid(), target,
             preconditions is null ? null : JsonSerializer.SerializeToElement(preconditions), JsonSerializer.SerializeToElement(input, s_input));
+        using var scope = SignInScope.BeginIfNeeded();
         try
         {
             return Read(await host.SendAsync(envelope, cancellationToken).ConfigureAwait(false));
@@ -56,17 +63,22 @@ internal sealed class DesignerHostRequests(DesignerHost host)
         }
     }
 
-    // The first send may have been applied. A repeat that does not reach the host leaves that open.
+    // The first send may have been applied. A repeat that the host refuses, or never gets, leaves that open.
     private async Task<RequestMade> RepeatAsync(RequestEnvelope envelope, CancellationToken cancellationToken)
     {
+        JsonElement receipt;
         try
         {
-            return Read(await host.SendAsync(envelope, cancellationToken).ConfigureAwait(false));
+            receipt = await host.SendAsync(envelope, cancellationToken).ConfigureAwait(false);
         }
-        catch (DesignerStorageException error) when (!error.OutcomeUnknown)
+        catch (Exception error) when (error is DesignerValidationException or DesignerStorageException { OutcomeUnknown: false })
         {
             throw new DesignerStorageException(DesignerHost.Unconfirmed, outcomeUnknown: true, error);
         }
+
+        return Text(receipt, "outcome") is "applied" or "already_applied" or "not_committed"
+            ? Read(receipt)
+            : throw new DesignerStorageException(DesignerHost.Unconfirmed, outcomeUnknown: true, Refusal(receipt));
     }
 
     private static RequestMade Read(JsonElement receipt) => Text(receipt, "outcome") switch

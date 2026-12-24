@@ -63,7 +63,7 @@ internal sealed partial class DesignerWorkItemTools(IDesignerWorkItems service, 
     /// <returns>The linked work items, or an error result.</returns>
     [McpServerTool(Name = ScenarioReadName, Title = "List a scenario's work items", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(WorkItemLinksResult))]
-    [Description("Lists a scenario's direct work-item references with currently authorized metadata. " + ThirdPartyText.ToolDescription)]
+    [Description("Lists a scenario's direct work-item references with currently authorized metadata. With storage connected it shows each item as it was recorded on the host, without a check at the provider. " + ThirdPartyText.ToolDescription)]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> ListScenarioAsync(Guid workspaceId, string domainId, string scenarioId,
         [Description(DesignerEvidenceStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>

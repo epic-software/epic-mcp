@@ -26,6 +26,14 @@ public sealed class DesignerSourcesSession(DbContext db) : IDesignerSourceWriter
     }
 
     /// <inheritdoc />
+    public async Task<GitRepositorySource[]> SourcePageAsync(Guid workspaceId, int skip, int count, CancellationToken cancellationToken)
+    {
+        GitSourceRow[] page = await db.Set<GitSourceRow>().Where(row => row.WorkspaceId == workspaceId).OrderBy(row => row.Provider)
+            .ThenBy(row => row.RepositoryName).ThenBy(row => row.Id).Skip(skip).Take(count).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        return page.Select(DesignerRows.ToSource).ToArray();
+    }
+
+    /// <inheritdoc />
     public async Task<GitRepositorySource?> FindSourceAsync(Guid workspaceId, Guid connectionId, string provider, string nativeRepositoryId,
         CancellationToken cancellationToken) =>
         await db.Set<GitSourceRow>().SingleOrDefaultAsync(row => row.WorkspaceId == workspaceId && row.ProviderConnectionId == connectionId
@@ -49,7 +57,8 @@ public sealed class DesignerSourcesSession(DbContext db) : IDesignerSourceWriter
         RepositoryLocator = value.RepositoryLocator,
         RepositoryName = value.RepositoryName,
         ServiceUrl = value.ServiceUrl,
-        RecordedAtUtc = value.RecordedAtUtc
+        RecordedAtUtc = value.RecordedAtUtc,
+        RecordedBy = value.RecordedBy
     }, [value.Id], cancellationToken);
 
     /// <inheritdoc />
@@ -57,7 +66,7 @@ public sealed class DesignerSourcesSession(DbContext db) : IDesignerSourceWriter
         (from update in db.Set<UpdateRow>()
          join baseline in db.Set<BaselineRow>() on update.Id equals baseline.ImplementationUpdateId
          where update.WorkspaceId == workspaceId && update.GitRepositorySourceId == sourceId && update.RefName == refName
-         orderby baseline.ScannedAtUtc descending, update.RequestId descending
+         orderby update.RecordedAtUtc descending, update.Sequence descending, update.RequestId descending
          select new GitSourceBaseline(baseline.GitRepositorySourceId, update.RefName, baseline.ScannedHeadCommit, baseline.ScannedAtUtc))
         .FirstOrDefaultAsync(cancellationToken);
 }

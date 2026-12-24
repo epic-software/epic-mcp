@@ -5,6 +5,11 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Epic.Database.Migrations.Migrations;
 
 /// <inheritdoc />
+/// <remarks>
+/// <see cref="Down"/> cannot keep the difference between a text that was left out and an empty one, because the column
+/// took no null before. It writes a sentence that says so into every text that was left out, so that no such text claims
+/// that the lines are empty. A later <see cref="Up"/> does not turn that sentence back into a text that was left out.
+/// </remarks>
 public partial class _20261224144814_KeepRecordedEvidence : Migration
 {
     /// <inheritdoc />
@@ -101,6 +106,10 @@ public partial class _20261224144814_KeepRecordedEvidence : Migration
         migrationBuilder.DropColumn(
             name: "ServiceUrl",
             table: "DesignerGitRepositorySources");
+
+        // Before the column refuses null again: the default below would turn a text that was left out into an empty one.
+        migrationBuilder.Sql(
+            "UPDATE DesignerCodeLocations SET Excerpt = '[Epic: the source text of these lines was left out.]' WHERE Excerpt IS NULL;");
 
         migrationBuilder.AlterColumn<string>(
             name: "Excerpt",

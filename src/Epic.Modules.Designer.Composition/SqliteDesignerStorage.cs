@@ -1,3 +1,4 @@
+using Epic.Designer.Contracts;
 using Epic.Designer.Data.Remote;
 using Epic.Designer.Data.Sql;
 using Epic.Infra.Hosted.Addressing;
@@ -41,6 +42,7 @@ internal sealed class SqliteDesignerStorage(string databasePath, HostSettings? h
         {
             services.AddHostConnection(hosted);
             services.AddRemoteDesignerServices();
+            services.AddSingleton(new HostSourceText(hosted.SourceTextAllowed, hosted.SourceTextInstruction ?? HostSourceText.Off.Instruction));
         }
     }
 

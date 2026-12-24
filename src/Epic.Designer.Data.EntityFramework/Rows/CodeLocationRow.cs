@@ -36,7 +36,7 @@ internal sealed class CodeLocationRow
     public required int EndLine { get; init; }
 
     /// <summary>
-    /// The text of the selected lines as they were inspected, or null when it was left out on recording.
+    /// The text of the selected lines as they were inspected, or null when it was left out on recording or removed later.
     /// </summary>
     public required string? Excerpt { get; init; }
 

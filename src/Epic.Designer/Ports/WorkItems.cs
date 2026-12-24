@@ -8,9 +8,10 @@ namespace Epic.Designer;
 public interface IDesignerRequirementWorkItemReader
 {
     /// <summary>
-    /// Loads references for the selected requirements together, including shared references.
+    /// Loads references for the selected requirements together, including shared references: all of them, or at most
+    /// <paramref name="most"/>.
     /// </summary>
-    Task<(string RequirementId, WorkItemReference Reference)[]> RequirementWorkItemsAsync(Guid workspaceId, string[] requirementIds,
+    Task<(string RequirementId, WorkItemReference Reference)[]> RequirementWorkItemsAsync(Guid workspaceId, string[] requirementIds, int? most,
         CancellationToken cancellationToken);
 }
 
@@ -33,6 +34,16 @@ public interface IDesignerWorkItemReader : IDesignerRequirementWorkItemReader
     /// Loads direct links, independently of any requirement's references.
     /// </summary>
     Task<WorkItemReference[]> ScenarioWorkItemsAsync(Guid workspaceId, string domainId, string scenarioId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Finds the retained reference of an item by its provider identity.
+    /// </summary>
+    Task<WorkItemReference?> FindReferenceAsync(Guid workspaceId, Guid providerConnectionId, string externalId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Counts the scenarios and requirements of the workspace that link a reference.
+    /// </summary>
+    Task<int> CountLinksAsync(Guid workspaceId, Guid referenceId, CancellationToken cancellationToken);
 }
 
 /// <summary>

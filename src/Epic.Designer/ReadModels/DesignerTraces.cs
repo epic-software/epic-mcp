@@ -12,8 +12,9 @@ namespace Epic.Designer;
 /// <param name="catalog">The workspaces that the installation serves.</param>
 /// <param name="sourceAccess">Decides which sources are shown: those the provider allows now, or all as recorded.</param>
 /// <param name="workItemMetadata">Completes the work items: from the provider, or as recorded.</param>
+/// <param name="limits">The bounds of a trace, or null to show everything, as on a PC.</param>
 public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> store, IWorkspaceCatalogQueryService catalog,
-    ISourceVisibility sourceAccess, IWorkItemDetails workItemMetadata) : IDesignerTraces
+    ISourceVisibility sourceAccess, IWorkItemDetails workItemMetadata, DesignerTraceLimits? limits = null) : IDesignerTraces
 {
     /// <inheritdoc />
     public async Task<ScenarioTrace> ReadScenarioTraceAsync(Guid workspaceId, string domainId, string scenarioId,
@@ -39,7 +40,7 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
                     DesignerViews.Summarize(update, sources[update.Baseline.GitRepositorySourceId], requirement, steps[link.StepId])).ToArray());
         }).ToArray();
         return new(DesignerViews.Map(snapshot.Scenario), snapshot.Flows.Select(DesignerViews.Map).ToArray(), snapshot.Steps.Select(DesignerViews.Map).ToArray(), links,
-            access.EvidenceUnavailable, workItemsByRequirement);
+            access.EvidenceUnavailable, workItemsByRequirement, snapshot.MoreUpdates, snapshot.MoreWorkItems);
     }
 
     /// <inheritdoc />
@@ -47,16 +48,17 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         string id = DesignerRules.Validate(() => Requirement.NormalizeId(requirementId));
-        (Requirement requirement, ProcessStep[] steps, AssessmentRecord[] updates, GitRepositorySource[] sources,
-            (string RequirementId, WorkItemReference Reference)[] workItems) = await store.ReadAsync(workspaceId, async reader =>
+        (Requirement requirement, ProcessStep[] steps, AssessmentRecord[] updates, bool? moreUpdates, GitRepositorySource[] sources,
+            (string RequirementId, WorkItemReference Reference)[] workItems, bool? moreWorkItems) = await store.ReadAsync(workspaceId, async reader =>
         {
             Requirement item = await DesignerRules.GetRequirementAsync(reader, workspaceId, id, cancellationToken).ConfigureAwait(false);
             ProcessStep[] uses = await reader.StepsForRequirementAsync(workspaceId, id, cancellationToken).ConfigureAwait(false);
-            AssessmentRecord[] assessments = await reader.LatestUpdatesAsync(workspaceId, uses.Select(step => step.Id).ToArray(), id,
-                cancellationToken).ConfigureAwait(false);
+            (AssessmentRecord[] assessments, bool? more) = Bound(await reader.LatestUpdatesAsync(workspaceId, uses.Select(step => step.Id).ToArray(), id,
+                limits?.Assessments + 1, cancellationToken).ConfigureAwait(false), limits?.Assessments);
             GitRepositorySource[] reviewed = await SourcesForUpdatesAsync(reader, workspaceId, assessments, cancellationToken).ConfigureAwait(false);
-            return (item, uses, assessments, reviewed,
-                await reader.RequirementWorkItemsAsync(workspaceId, [id], cancellationToken).ConfigureAwait(false));
+            ((string RequirementId, WorkItemReference Reference)[] linked, bool? moreLinked) = Bound(await reader.RequirementWorkItemsAsync(workspaceId,
+                [id], limits?.WorkItems + 1, cancellationToken).ConfigureAwait(false), limits?.WorkItems);
+            return (item, uses, assessments, more, reviewed, linked, moreLinked);
         }, cancellationToken).ConfigureAwait(false);
 
         VisibleSources access = await sourceAccess.VisibleAsync(sources, cancellationToken).ConfigureAwait(false);
@@ -67,8 +69,13 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
             .ToLookup(update => update.StepId);
         return new(DesignerViews.Map(requirement), steps.Select(step => new RequirementApplicability(step.DomainId, DesignerViews.Map(step), byStep[step.Id]
             .Select(update => DesignerViews.Summarize(update, visible[update.Baseline.GitRepositorySourceId], requirement, step)).ToArray())).ToArray(), access.EvidenceUnavailable,
-            workItems.Select(pair => visibleWorkItems[pair.Reference.Id]).ToArray());
+            workItems.Select(pair => visibleWorkItems[pair.Reference.Id]).ToArray(), moreUpdates, moreWorkItems);
     }
+
+    // The read asks for one row more than the trace shows, which tells that there is more.
+    private static (T[] Shown, bool? More) Bound<T>(T[] rows, int? most) => most is { } limit && rows.Length > limit
+        ? (rows[..limit], true)
+        : (rows, null);
 
     private static Task<GitRepositorySource[]> SourcesForUpdatesAsync(IDesignerTraceReader reader, Guid workspaceId, AssessmentRecord[] updates,
         CancellationToken cancellationToken)
@@ -77,13 +84,13 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
         return reader.SourcesAsync(workspaceId, sourceIds, cancellationToken);
     }
 
-    private static async Task<TraceSnapshot> ReadTraceAsync(IDesignerTraceReader reader, Guid workspaceId, string domainId, string scenarioId,
+    private async Task<TraceSnapshot> ReadTraceAsync(IDesignerTraceReader reader, Guid workspaceId, string domainId, string scenarioId,
         CancellationToken cancellationToken)
     {
         Scenario scenario = await DesignerRules.GetScenarioAsync(reader, workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false);
         if (scenario.ProcessFlowId is not { } root)
         {
-            return new(scenario, [], [], [], [], [], [], []);
+            return new(scenario, [], [], [], [], [], null, [], [], null);
         }
 
         ProcessFlow[] next = [await reader.FindFlowAsync(workspaceId, domainId, root, cancellationToken).ConfigureAwait(false)
@@ -107,15 +114,18 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
         Guid[] ids = steps.Select(step => step.Id).ToArray();
         StepRequirement[] links = (await reader.LinksAsync(workspaceId, ids, cancellationToken).ConfigureAwait(false))
             .Where(link => link.UnlinkedAtUtc is null).ToArray();
-        AssessmentRecord[] updates = await reader.LatestUpdatesAsync(workspaceId, ids, null, cancellationToken).ConfigureAwait(false);
+        (AssessmentRecord[] updates, bool? moreUpdates) = Bound(await reader.LatestUpdatesAsync(workspaceId, ids, null, limits?.Assessments + 1,
+            cancellationToken).ConfigureAwait(false), limits?.Assessments);
         string[] requirementIds = links.Select(link => link.RequirementId).Distinct().ToArray();
         Requirement[] requirements = await reader.RequirementsAsync(workspaceId, requirementIds, cancellationToken).ConfigureAwait(false);
         GitRepositorySource[] sources = await SourcesForUpdatesAsync(reader, workspaceId, updates, cancellationToken).ConfigureAwait(false);
-        return new(scenario, flows.Values.ToArray(), steps, links, requirements.ToDictionary(item => item.Id), updates, sources,
-            await reader.RequirementWorkItemsAsync(workspaceId, requirementIds, cancellationToken).ConfigureAwait(false));
+        ((string RequirementId, WorkItemReference Reference)[] workItems, bool? moreWorkItems) = Bound(await reader.RequirementWorkItemsAsync(workspaceId,
+            requirementIds, limits?.WorkItems + 1, cancellationToken).ConfigureAwait(false), limits?.WorkItems);
+        return new(scenario, flows.Values.ToArray(), steps, links, requirements.ToDictionary(item => item.Id), updates, moreUpdates, sources, workItems,
+            moreWorkItems);
     }
 
     private sealed record TraceSnapshot(Scenario Scenario, ProcessFlow[] Flows, ProcessStep[] Steps, StepRequirement[] Links,
-        Dictionary<string, Requirement> Requirements, AssessmentRecord[] Updates, GitRepositorySource[] Sources,
-        (string RequirementId, WorkItemReference Reference)[] WorkItems);
+        Dictionary<string, Requirement> Requirements, AssessmentRecord[] Updates, bool? MoreUpdates, GitRepositorySource[] Sources,
+        (string RequirementId, WorkItemReference Reference)[] WorkItems, bool? MoreWorkItems);
 }

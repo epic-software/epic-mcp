@@ -19,6 +19,9 @@ public sealed class DesignerEvidenceRecords(IDesignerStore<IDesignerEvidenceRead
     // The limit that a capture at the provider keeps to as well.
     private const int MaximumExcerptBytes = 1024 * 1024;
 
+    // How far the clock of a PC may run ahead of the clock of this storage.
+    private static readonly TimeSpan s_clockSkew = TimeSpan.FromMinutes(5);
+
     /// <inheritdoc />
     public async Task<ImplementationUpdateDetail> RecordAsync(CompleteImplementationUpdate update, string? author, CancellationToken cancellationToken)
     {
@@ -31,7 +34,13 @@ public sealed class DesignerEvidenceRecords(IDesignerStore<IDesignerEvidenceRead
         }
 
         Assessment assessment = EvidenceAdmission.AssessmentOf(update.Update.Assessment);
-        RecordImplementationUpdate request = EvidenceAdmission.Admit(update.Update, assessment);
+        RecordImplementationUpdate request = RecordedText.Admit(EvidenceAdmission.Admit(update.Update, assessment));
+        if (update.ScannedAtUtc > clock.GetUtcNow() + s_clockSkew)
+        {
+            throw new DesignerValidationException("The time of the scan is more than 5 minutes later than the clock of this host. Check the clock of " +
+                "the PC that read the code, then read it again.");
+        }
+
         string recordedBy = DesignerRules.Text(author, "Review author");
         CodeLocation[] locations = Complete(request, update.Code);
         string fingerprint = ImplementationUpdateFingerprint.Of(request, recordedBy);
@@ -75,6 +84,22 @@ public sealed class DesignerEvidenceRecords(IDesignerStore<IDesignerEvidenceRead
         return history.Page(history.Source);
     }
 
+    /// <inheritdoc />
+    public Task<int> RedactAsync(Guid workspaceId, Guid updateId, int? location, CancellationToken cancellationToken)
+    {
+        DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
+        return store.WriteAsync(workspaceId, async writer =>
+        {
+            ImplementationUpdate update = await writer.UpdateAsync(workspaceId, updateId, cancellationToken).ConfigureAwait(false)
+                ?? throw EvidenceAdmission.UpdateUnavailable();
+            return location is < 1 || location > update.Locations.Length
+                ? throw new DesignerValidationException(update.Locations.IsEmpty
+                    ? "This assessment has no code locations."
+                    : $"This assessment has the code locations 1 to {update.Locations.Length}.")
+                : await writer.LeaveOutExcerptsAsync(workspaceId, updateId, location - 1, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+    }
+
     private static CodeLocation[] Complete(RecordImplementationUpdate request, CapturedCode[]? code)
     {
         if (code is null || code.Length != request.Locations.Length)
@@ -87,6 +112,7 @@ public sealed class DesignerEvidenceRecords(IDesignerStore<IDesignerEvidenceRead
             throw new DesignerValidationException("All excerpts together may hold at most 1 MiB of text.");
         }
 
+        Array.ForEach(code, item => StoredText.RequireExcerpt(item.Excerpt));
         return [.. request.Locations.Zip(code, (location, item) => new CodeLocation(request.GitRepositorySourceId, location.RelativePath,
             location.StartLine, location.EndLine, item.Excerpt, GitSourceInput.Commit(item.LastChangedCommit), location.Explanation,
             location.ArchiveEntryPath))];

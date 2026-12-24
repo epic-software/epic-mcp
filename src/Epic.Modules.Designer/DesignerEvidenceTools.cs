@@ -55,7 +55,7 @@ internal sealed partial class DesignerEvidenceTools(DesignerEvidenceStorages sto
     /// <param name="storage">The storage that keeps the record. Omit it to work on this PC.</param>
     /// <param name="domainId">Only with storage connected, and required there: ID of the context that owns the scenario of the step.</param>
     /// <param name="scenarioId">Only with storage connected, and required there: ID of the scenario whose flows hold the step.</param>
-    /// <param name="includeSource">Only with storage connected: true sends the exact text of the selected lines to the host, where everyone who can read the workspace sees it. Without it, the host gets the paths, line ranges, commits and explanations, and readers see that the text was left out. Pass true only when the person agreed to share the source text.</param>
+    /// <param name="includeSource">Only with storage connected: true sends the exact text of the selected lines to the host, where everyone who can read the workspace sees it, whether or not they may read the repository at the provider. It is refused unless the person allowed it for this host in the configuration of this PC, which no tool call changes. Without it, the host gets the paths, line ranges, commits and explanations, and readers see that the text was left out. The text can be removed from the host later with designer.redact_implementation_update; paths, explanations and the summary cannot, and neither can copies that somebody already read or that a backup holds. Pass true only when the person agreed to share the source text.</param>
     /// <param name="cancellationToken">Cancels the provider reads before the assessment commits.</param>
     /// <returns>The recorded assessment with its excerpts, or an error result.</returns>
     [McpServerTool(Name = ImplementationUpdateRecordName, Title = "Record implementation evidence", ReadOnly = false, Destructive = false,
@@ -72,7 +72,10 @@ internal sealed partial class DesignerEvidenceTools(DesignerEvidenceStorages sto
     private Task<ImplementationUpdateDetail> RecordAsync(IDesignerEvidence evidence, RecordImplementationUpdate request, string? domainId,
         string? scenarioId, bool includeSource, DesignerToolProgress progress, CancellationToken cancellationToken) =>
         evidence is not IDesignerConnectedEvidence host
-            ? evidence.RecordUpdateAsync(request, actor.Name, progress, cancellationToken)
+            ? domainId is not null || scenarioId is not null || includeSource
+                ? throw new DesignerValidationException("domainId, scenarioId and includeSource apply only with storage connected, and this call records on " +
+                    "this PC. Nothing was recorded. Pass storage connected to record on the host, or leave the three out.")
+                : evidence.RecordUpdateAsync(request, actor.Name, progress, cancellationToken)
             : domainId is null || scenarioId is null
                 ? throw new DesignerValidationException("Pass domainId and scenarioId of the step's scenario to record on the host.")
                 : host.RecordUpdateAsync(request, domainId, scenarioId, includeSource, progress, cancellationToken);
@@ -87,7 +90,7 @@ internal sealed partial class DesignerEvidenceTools(DesignerEvidenceStorages sto
     /// <returns>The assessment with its excerpts, or an error result.</returns>
     [McpServerTool(Name = ImplementationUpdateReadName, Title = "Read implementation evidence", ReadOnly = true, Destructive = false,
         Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(ImplementationUpdateResult))]
-    [Description("Reads one recorded assessment with the wording it was made against and its exact code excerpts. Requires current read access to the repository at its provider. " + ThirdPartyText.ToolDescription)]
+    [Description("Reads one recorded assessment with the wording it was made against and its exact code excerpts. On this PC it requires current read access to the repository at its provider. With storage connected no access is checked at the provider: everyone with Designer read on the host sees the paths, explanations and any excerpts, as the person named in recordedBy reported them. " + ThirdPartyText.ToolDescription)]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> ReadUpdateAsync(Guid workspaceId, Guid updateId,
         [Description(DesignerEvidenceStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>
