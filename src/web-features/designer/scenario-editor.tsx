@@ -8,6 +8,7 @@ import { errorMessage } from "../errors.ts"
 import { useWrites } from "../host.tsx"
 import { createWriteAttempt } from "../write.ts"
 import type { DesignerGateway, SaveScenarioRequest } from "./gateway.ts"
+import { entriesProblem, first, scenarioProblem } from "./limits.ts"
 import { SaveNotes } from "./save-notes.tsx"
 import type { Scenario, ScenarioPlacement, ScenarioScope } from "./scenario-model.ts"
 
@@ -116,6 +117,11 @@ export function ScenarioEditor({ gateway, scope, draft, onClose, onSaved }: {
     event.preventDefault()
     if (saving || !allowed) return
     const edit = uncertain ?? edited(event.currentTarget)
+    const texts = (entries: NarrativeEntry[]) => entries.map(entry => entry.text)
+    const problem = first([scenarioProblem(edit.title, edit.narrative),
+      entriesProblem("Preconditions", "Precondition", texts(preconditions)), entriesProblem("Assumptions", "Assumption", texts(assumptions)),
+      entriesProblem("Information used", "Information item", texts(information)), entriesProblem("Successful outcome", "Outcome", texts(outcomes))])
+    if (problem) return setError(problem)
     setSaving(true)
     setError("")
     try {

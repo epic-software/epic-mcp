@@ -3,6 +3,7 @@ import { useDraft, type Draft, type DraftOptions, type Scope } from "@epic/web-u
 import { errorMessage } from "../errors.ts"
 import { createWriteAttempt, type WriteAttempt } from "../write.ts"
 import type { DesignerGateway } from "./gateway.ts"
+import { stepsProblem } from "./limits.ts"
 import type { FlowResult, ProcessStep } from "./payloads.ts"
 import type { ScenarioScope } from "./scenario-model.ts"
 
@@ -47,6 +48,8 @@ export const stepDraft: DraftOptions<StepDraft | null> = {
 export async function saveStepDraft(gateway: DesignerGateway, scope: ScenarioScope, held: Draft<StepDraft | null>) {
   const draft = held.get()
   if (!held.dirty() || !draft || draft.saving) return
+  const problem = stepsProblem(draft.steps)
+  if (problem) return void held.set({ ...draft, error: problem })
   const attempt = draft.attempt ?? createWriteAttempt()
   const sent: StepDraft = { flow: draft.flow, childPositions: draft.childPositions, steps: draft.steps, attempt, saving: true }
   held.set(sent)

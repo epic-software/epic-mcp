@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { GatewayError } from "@epic/web-features/errors"
 import type { DesignerGateway } from "@epic/web-features/designer/gateway"
 import { createDesignerMemory } from "@epic/web-features/designer/memory"
+import { entriesProblem, scenarioProblem } from "../../web-features/designer/limits.ts"
 import { saveStepDraft, stepDraft, stepDraftKey } from "@epic/web-features/designer/step-draft"
 import { createScope } from "@epic/web-ui/scope"
 import { mcpDesignerGateway } from "../src/features/designer/gateway.ts"
@@ -90,6 +91,36 @@ test("a server that keeps the operation ID confirms the repeat of a saved step e
   assert.ok(draft.get()?.saved)
 })
 
+test("steps over the limit are not sent, and the editor names the field and keeps the text", async () => {
+  const { gateway, scope, draft, sent } = await openSteps()
+  const long = "x".repeat(100_001)
+  draft.set(current => current && { ...current, steps: current.steps.map(step => ({ ...step, description: long })) })
+  await saveStepDraft(gateway, scope, draft)
+  assert.equal(draft.get()?.error, "Step 1 description has 100,001 characters, and at most 100,000 can be saved. Shorten it and save again.")
+  assert.equal(draft.get()?.steps[0].description, long)
+  assert.deepEqual(sent(), [])
+  draft.set(current => current && { ...current, steps: current.steps.map(step => ({ ...step, description: ` ${"x".repeat(100_000)} ` })) })
+  await saveStepDraft(gateway, scope, draft)
+  assert.ok(draft.get()?.saved)
+})
+
+test("each text and each list of a scenario has the limit of the server, and the message names it", () => {
+  const narrative = { businessPurpose: "p", startingFacts: { preconditions: [], assumptions: [] }, successfulOutcome: [], alternativeOutcomes: [],
+    openQuestions: [], sourceSections: "", interaction: { participant: "p", trigger: "t", informationUsed: [], actions: [] } }
+  const long = "x".repeat(100_001)
+  assert.equal(scenarioProblem("x".repeat(500), narrative), undefined)
+  assert.match(scenarioProblem("x".repeat(501), narrative) ?? "", /^Title has 501 characters, and at most 500 /)
+  assert.match(scenarioProblem("t", { ...narrative, businessPurpose: long }) ?? "", /^Business purpose has 100,001 /)
+  assert.match(scenarioProblem("t", { ...narrative, interaction: { ...narrative.interaction, participant: long } }) ?? "", /^Participant /)
+  assert.match(scenarioProblem("t", { ...narrative, interaction: { ...narrative.interaction, trigger: long } }) ?? "", /^Trigger /)
+  assert.match(scenarioProblem("t", { ...narrative, processDiagram: long }) ?? "", /^Process diagram /)
+  const entries = Array.from({ length: 200 }, () => "fact")
+  assert.equal(entriesProblem("Preconditions", "Precondition", [...entries, " "]), undefined)
+  assert.equal(entriesProblem("Preconditions", "Precondition", [...entries, "one more"]),
+    "Preconditions has 201 entries, and at most 200 can be saved. Remove some and save again.")
+  assert.match(entriesProblem("Preconditions", "Precondition", ["", long]) ?? "", /^Precondition 2 has /)
+})
+
 test("the MCP adapter sends each Designer write as before: without an operation ID, and a new scenario without a version", async () => {
   const requests: { name: string; arguments?: Record<string, unknown> }[] = []
   const bridge: ToolBridge = { async callServerTool({ name, arguments: args }) {
@@ -108,7 +139,7 @@ test("the MCP adapter sends each Designer write as before: without an operation 
     gateway => gateway.saveScenario({ ...scope, id: "accept", title, narrative, expectedVersion: 0, operationId }),
     gateway => gateway.reorderScenarios({ ...order, operationId }),
     gateway => gateway.saveFlow({ ...flow, operationId }),
-    gateway => gateway.workItems!.link({ ...address, providerConnectionId: "board", locator: "42", operationId }),
+    gateway => gateway.workItems!.link!({ ...address, providerConnectionId: "board", locator: "42", operationId }),
     gateway => gateway.workItems!.unlink({ ...address, referenceId: "reference", operationId }),
   ]
   for (const send of sends) await assert.rejects(send(gateway), /offline/)
