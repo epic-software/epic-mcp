@@ -1,6 +1,6 @@
 import { GatewayError } from "../errors.ts"
 import { createMemory, type GatewayMemory } from "../memory.ts"
-import { designerFixtures, designerRecordedFixtures } from "./fixtures.ts"
+import { designerFixtures, designerRecordedFixtures, designerWithheldImplementation } from "./fixtures.ts"
 import type { DesignerGateway, SaveFlowRequest, SaveScenarioRequest } from "./gateway.ts"
 import { designerParsers, type DesignerOperation, type FlowResult } from "./payloads.ts"
 import type { Scenario, ScenarioScope } from "./scenario-model.ts"
@@ -16,6 +16,8 @@ export interface DesignerMemoryOptions extends Pick<DesignerGateway, "idempotent
   providers?: boolean
   /** With it the evidence and the links are those that a host recorded. */
   recorded?: boolean
+  /** With it the reader does not get the source texts of the recorded evidence. */
+  withheld?: boolean
 }
 
 /**
@@ -24,8 +26,8 @@ export interface DesignerMemoryOptions extends Pick<DesignerGateway, "idempotent
  * With `idempotentWrites` it keeps the operation ID of a write and answers a repeat with the first receipt.
  */
 export function createDesignerMemory({ idempotentWrites = false, implementation = true, workItems = true, providers: reachesProviders = true,
-  recorded = false }: DesignerMemoryOptions = {}): DesignerMemory {
-  const seed = structuredClone(recorded ? { ...designerFixtures, ...designerRecordedFixtures } : designerFixtures)
+  recorded = false, withheld = false }: DesignerMemoryOptions = {}): DesignerMemory {
+  const seed = structuredClone({ ...designerFixtures, ...recorded && designerRecordedFixtures, ...withheld && { implementation: designerWithheldImplementation } })
   const workspaces = designerParsers.workspaces(seed.workspaces, "")
   const domains = designerParsers.domains(seed.domains, "")
   const { scenarios } = designerParsers.scenarios(seed.scenarios, "")

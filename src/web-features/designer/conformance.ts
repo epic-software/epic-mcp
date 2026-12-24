@@ -2,7 +2,7 @@ import { equal, operationCases, refusal, settle, type ConformanceAnswer, type Co
   type OperationCheck } from "../conformance.ts"
 import type { CallOptions } from "../gateway.ts"
 import { createWriteAttempt, refused } from "../write.ts"
-import { designerFixtures, designerRecordedFixtures } from "./fixtures.ts"
+import { designerFixtures, designerRecordedFixtures, designerWithheldImplementation } from "./fixtures.ts"
 import type { DesignerGateway, DesignerWorkItems, LinkWorkItemRequest, ReorderScenariosRequest, SaveFlowRequest, SaveScenarioRequest,
   UnlinkWorkItemRequest } from "./gateway.ts"
 import { designerParsers, traceParser, type DesignerOperation } from "./payloads.ts"
@@ -197,6 +197,12 @@ export function designerConformance({ connect, workspaces = true, implementation
     if (outcome.status === "rejected") throw new Error("The adapter refused a recorded answer.", { cause: outcome.reason })
     const parser = operation === "trace" ? traceParser({ implementation, workItems }) : designerParsers[operation]
     equal(outcome.value, parser(clone(recordedEnvelopes[operation]), ""), "the value")
+  })
+
+  if (implementation) check("implementation tells that source texts are withheld from the reader", async () => {
+    const outcome = await settle(implementationChecks.implementation.request(connected(async () => ({ envelope: clone(designerWithheldImplementation) }))))
+    if (outcome.status === "rejected") throw new Error("The adapter refused a recorded answer.", { cause: outcome.reason })
+    equal(outcome.value, { ...designerParsers.implementation(clone(designerWithheldImplementation), ""), excerptsWithheld: true }, "the value")
   })
 
   if (workItems) for (const [operation, request, envelope] of [

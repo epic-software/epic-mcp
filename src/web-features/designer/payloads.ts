@@ -95,9 +95,14 @@ export type ImplementationDetail = {
     endLine: number
     lastChangedCommit: string
     explanation: string
-    /** The exact text of the lines, which can be empty. Null when the server does not keep it: it was left out, or removed later. */
+    /**
+     * The exact text of the lines, which can be empty. Null when the server does not keep it: it was left out, or removed later.
+     * With `excerptsWithheld` it is null because this reader does not get it.
+     */
     excerpt: string | null
   }[]
+  /** True when the server keeps source texts and does not give them to this reader. */
+  excerptsWithheld?: boolean
 }
 
 export type ScenarioList = { scenarios: Scenario[] }
@@ -191,6 +196,7 @@ const implementationDetail = shape<ImplementationDetail>({
     explanation: text,
     excerpt: nullable(text),
   })),
+  excerptsWithheld: optional(flag),
 })
 
 /**

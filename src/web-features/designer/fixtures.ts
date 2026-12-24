@@ -30,3 +30,7 @@ export const designerFixtures: Readonly<Record<DesignerOperation, unknown>> = { 
  */
 export const designerRecordedFixtures: Readonly<Record<"trace" | "implementation" | "workItems", unknown>> = {
   trace: traceRecorded, implementation: implementationRecorded, workItems: workItemsRecorded }
+
+/** The recorded evidence for a reader who does not get source texts. No server of this repository withholds them, so it is made from the one above. */
+export const designerWithheldImplementation: unknown = { ...implementationRecorded, excerptsWithheld: true,
+  locations: implementationRecorded.locations.map(location => ({ ...location, excerpt: null })) }

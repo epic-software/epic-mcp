@@ -14,7 +14,7 @@ const params = new URLSearchParams(location.search)
 const without = params.getAll("without")
 const gateway = createDesignerMemory({ idempotentWrites: params.has("idempotent"),
   implementation: !without.includes("implementation"), workItems: !without.includes("workItems"),
-  providers: !without.includes("providers"), recorded: params.has("recorded") })
+  providers: !without.includes("providers"), recorded: params.has("recorded"), withheld: params.has("withheld") })
 if (params.has("more")) {
   const { trace } = gateway
   gateway.trace = async (...args) => ({ ...await trace(...args), moreEvidence: true, moreWorkItems: true })

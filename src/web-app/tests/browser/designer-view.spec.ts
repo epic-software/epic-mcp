@@ -230,6 +230,16 @@ test("Designer shows what a host recorded, by whom and when, with the statement 
   await expect(left.getByRole("button")).toHaveCount(0)
 })
 
+test("Designer tells a source text that is withheld from the reader from one that is not kept", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?recorded&withheld&scenario=accept")
+  await page.getByRole("tab", { name: "Requirements" }).click()
+  const panel = page.getByRole("tabpanel", { name: "Requirements" })
+  await panel.getByRole("button", { name: "Show Git evidence" }).click()
+  await expect(panel.getByText(/^The source text of these lines is withheld from you\./)).toHaveCount(2)
+  await expect(panel.getByText("The source text of these lines is not kept here.")).toHaveCount(0)
+  await expect(panel.getByText("src/Quote.cs")).toBeVisible()
+})
+
 test("Designer states no origin of its records for a shell that gives none", shared, async ({ page }) => {
   await page.goto("/designer-view.html?recorded&scenario=accept")
   await page.getByRole("tab", { name: "Requirements" }).click()

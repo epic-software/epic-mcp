@@ -190,7 +190,9 @@ function CodeLocations({ read, workspaceId, updateId }: { read: ReadImplementati
           <p className="wrap-anywhere whitespace-pre-wrap text-xs text-muted-foreground">{location.explanation}</p>
         </div>
         {location.excerpt === null
-          ? <p className="px-3 py-2.5 text-xs text-muted-foreground">The source text of these lines is not kept here.</p>
+          ? <p className="px-3 py-2.5 text-xs text-muted-foreground">{result.data.excerptsWithheld
+            ? "The source text of these lines is withheld from you. You can read where they are and what they show."
+            : "The source text of these lines is not kept here."}</p>
           : <HighlightedExcerpt path={location.archiveEntryPath ?? location.relativePath} excerpt={location.excerpt} />}
       </li>)}
   </ul>
