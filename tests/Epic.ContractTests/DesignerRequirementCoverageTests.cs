@@ -10,7 +10,7 @@ public sealed class DesignerRequirementCoverageTests
 {
     private static IEnumerable<MethodInfo> Sut =>
         DesignerRequirementCoverage.TestCases(typeof(DesignerTests), typeof(DesignerProviderTests), typeof(DesignerScenarioCreationTests),
-                typeof(Requests.DesignerRequestStoreTests), typeof(DesignerReading.DesignerReadingTests),
+                typeof(DesignerEnvelopeTests), typeof(Requests.DesignerRequestStoreTests), typeof(DesignerReading.DesignerReadingTests),
                 typeof(DesignerRequests.DesignerRequestConformanceTests), typeof(DesignerRequests.DesignerChangeTests),
                 typeof(ConnectedMode.ConnectedDesignerTests), typeof(ConnectedMode.ConnectedDesignerStorageTests))
             .Append(DesignerRequirementCoverage.TestCases(typeof(WorkspaceAccessTests))

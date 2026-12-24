@@ -31,10 +31,17 @@ internal static partial class WebPayload
     /// Compares the tool payload with the canonical envelope that a shared frontend package publishes for every adapter.
     /// </summary>
     internal static async Task MatchPackageAsync(string feature, string operation, CallToolResult result,
+        IReadOnlyDictionary<string, string> replacements, CancellationToken cancellationToken) =>
+        await MatchPackageAsync(feature, operation, await ReadAsync(result), replacements, cancellationToken);
+
+    /// <summary>
+    /// Compares a payload that the test already read from its tool result.
+    /// </summary>
+    internal static Task MatchPackageAsync(string feature, string operation, JsonElement answer,
         IReadOnlyDictionary<string, string> replacements, CancellationToken cancellationToken)
     {
         string file = Path.Combine(RepositoryPaths.Root, "src", "web-features", feature, "fixtures", operation + ".json");
-        await MatchFileAsync(file, feature + "/" + operation, Normalize(await ReadAsync(result), replacements), cancellationToken);
+        return MatchFileAsync(file, feature + "/" + operation, Normalize(answer, replacements), cancellationToken);
     }
 
     private static async Task MatchFileAsync(string file, string name, JsonElement actual, CancellationToken cancellationToken)

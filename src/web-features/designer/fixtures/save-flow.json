@@ -1,0 +1,32 @@
+{
+  "flow": {
+    "id": "10000000-0000-0000-0000-000000000031",
+    "name": "Accept",
+    "parentFlowId": null,
+    "position": null,
+    "structureVersion": 3
+  },
+  "steps": [
+    {
+      "id": "10000000-0000-0000-0000-000000000032",
+      "processFlowId": "10000000-0000-0000-0000-000000000031",
+      "label": "Quote",
+      "description": "Confirm the quoted price.",
+      "position": 0,
+      "retiredAtUtc": null,
+      "descriptionVersion": "0f6222f01804b50e1aaa2f33a79639cf55f9ea7a96760d0f5d1896f1a5c5152c"
+    },
+    {
+      "id": "10000000-0000-0000-0000-000000000033",
+      "processFlowId": "10000000-0000-0000-0000-000000000031",
+      "label": "Price",
+      "description": "Agree a price.",
+      "position": 1,
+      "retiredAtUtc": "2026-01-01T00:00:00+00:00",
+      "descriptionVersion": "f7c9b055561f52b5a72495ef2c87a78ba173106344231f9043f0aab7a0e46989"
+    }
+  ],
+  "directChildPositions": [
+    2
+  ]
+}
