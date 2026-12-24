@@ -9,8 +9,12 @@ import { fileURLToPath } from "node:url"
 const root = fileURLToPath(new URL("../../", import.meta.url))
 const npm = process.env.npm_execpath
 
+// A registry or a build that hangs fails the check instead of holding the job.
+const minutes = 5
+
 function run(cwd, ...args) {
-  const result = spawnSync(process.execPath, args, { cwd, encoding: "utf8" })
+  const result = spawnSync(process.execPath, args, { cwd, encoding: "utf8", timeout: minutes * 60_000, killSignal: "SIGKILL" })
+  assert.notEqual(result.error?.code, "ETIMEDOUT", `No result after ${minutes} minutes: node ${args.join(" ").slice(0, 300)}\n${result.stdout}${result.stderr}`)
   assert.ifError(result.error)
   assert.equal(result.status, 0, result.stdout + result.stderr)
   return result.stdout
@@ -44,6 +48,23 @@ const styles = `@import "tailwindcss" source(none);
 @source "./node_modules/@epic/web-ui/dist";
 @source "./node_modules/@epic/web-features/dist";
 `
+/** Every public specifier of a packed package, with the file that each condition names. A wildcard stands for the files it matches. */
+function publicEntries(name, { exports }, files) {
+  return Object.entries(exports).flatMap(([subpath, target]) => {
+    // The source condition works in a checkout only. A packed package has no sources.
+    const targets = typeof target === "string" ? { default: target }
+      : Object.fromEntries(Object.entries(target).filter(([condition]) => condition !== "epic-source"))
+    const [before, after] = targets.default.slice(2).split("*")
+    const matches = after === undefined ? [""]
+      : files.filter(file => file.startsWith(before) && file.endsWith(after)).map(file => file.slice(before.length, file.length - after.length))
+    assert.ok(matches.length, `${name} ${subpath} matches no packed file`)
+    return matches.map(match => ({
+      specifier: name + subpath.slice(1).replace("*", match),
+      targets: Object.values(targets).map(path => path.slice(2).replace("*", match)),
+    }))
+  })
+}
+
 const compilerOptions = {
   target: "ES2022", lib: ["ES2022", "DOM", "DOM.Iterable"], module: "ESNext", moduleResolution: "Bundler", jsx: "react-jsx",
   strict: true, skipLibCheck: true, noEmit: true, types: ["vite/client"],
@@ -74,13 +95,17 @@ test("the packed web packages type check and build in an application without the
     "backlog/typography.css", "package.json"].sort())
 
   const { packages } = JSON.parse(await readFile(join(root, "package-lock.json"), "utf8"))
-  const { overrides } = JSON.parse(await readFile(join(root, "package.json"), "utf8"))
-  const manifests = await Promise.all(["web-ui", "web-features"].map(async name => JSON.parse(await readFile(join(root, "src", name, "package.json"), "utf8"))))
-  const peers = [...new Set(manifests.flatMap(manifest => Object.keys(manifest.peerDependencies)))]
+  const manifests = await Promise.all(["web-tokens", "web-ui", "web-features"].map(async name => JSON.parse(await readFile(join(root, "src", name, "package.json"), "utf8"))))
+  const peers = [...new Set(manifests.flatMap(manifest => Object.keys(manifest.peerDependencies ?? {})))]
+  const entries = [tokens, ui, features].flatMap((item, index) => publicEntries(item.name, manifests[index], contents(item))
+    .map(entry => ({ ...entry, missing: entry.targets.filter(target => !contents(item).includes(target)) })))
+  // The compiler falls back to the declaration beside the module when a types target is gone, so the files are checked by name too.
+  assert.deepEqual(entries.filter(entry => entry.missing.length).map(entry => entry.specifier + " names " + entry.missing), [])
+  const specifiers = entries.map(entry => entry.specifier)
   const locked = names => Object.fromEntries(names.map(name => [name, packages["node_modules/" + name].version]))
   const write = (path, text) => writeFile(join(fixture, path), text.replace(/\r?\n/g, "\r\n"))
   await write("package.json", JSON.stringify({
-    private: true, type: "module", overrides,
+    private: true, type: "module",
     dependencies: { "@epic/web-tokens": "file:" + tokens.filename, "@epic/web-ui": "file:" + ui.filename,
       "@epic/web-features": "file:" + features.filename, ...locked(peers) },
     devDependencies: locked(["@tailwindcss/vite", "@types/react", "@types/react-dom", "@vitejs/plugin-react", "tailwindcss", "typescript", "vite"]),
@@ -88,20 +113,28 @@ test("the packed web packages type check and build in an application without the
   await write("tsconfig.json", JSON.stringify({ compilerOptions, include: ["page.tsx"] }))
   await write("vite.config.js", 'import react from "@vitejs/plugin-react"\nimport tailwindcss from "@tailwindcss/vite"\nexport default { plugins: [react(), tailwindcss()] }\n')
   await write("index.html", '<!doctype html><div id="root"></div><script type="module" src="/page.tsx"></script>\n')
-  await write("page.tsx", page)
+  const typed = specifiers.filter(specifier => !specifier.endsWith(".css"))
+  await write("page.tsx", page + typed.map((specifier, index) => `import type * as entry${index} from "${specifier}"\n`).join("")
+    + `export type Entries = [${typed.map((_, index) => "typeof entry" + index).join(", ")}]\n`)
   await write("page.css", styles)
   // The page of this test needs no font file, only the address that fonts.css names.
   await mkdir(join(fixture, "public/assets/fonts"), { recursive: true })
   for (const font of ["inter-latin-variable", "silkscreen-latin-400"]) await writeFile(join(fixture, `public/assets/fonts/${font}.woff2`), "")
 
   run(fixture, npm, "install", "--ignore-scripts", "--no-audit", "--no-fund", "--prefer-offline")
+  // A consumer needs no overrides of its own to get one highlighter.
+  const { packages: installed } = JSON.parse(await readFile(join(fixture, "package-lock.json"), "utf8"))
+  assert.deepEqual(Object.keys(installed).filter(path => path.endsWith("/highlight.js")), ["node_modules/highlight.js"])
   run(fixture, "node_modules/typescript/bin/tsc", "--project", ".")
   run(fixture, "node_modules/vite/bin/vite.js", "build")
 
-  // The compiled modules also resolve without a bundler. The bundled fonts are the exception: Vite inlines their bytes.
-  const modules = [...sources.filter(module => module !== "dist/brand-font").map(module => `./node_modules/@epic/web-ui/${module}.js`),
-    ...featureSources.filter(module => module !== "dist/backlog/typography").map(module => `./node_modules/@epic/web-features/${module}.js`)]
-  run(fixture, "--input-type=module", "--eval", `for (const module of ${JSON.stringify(modules)}) await import(module)`)
+  // Every public module also loads without a bundler, by its public name. The bundled fonts are the exception: Vite inlines their bytes.
+  const bundled = ["@epic/web-ui/brand-font", "@epic/web-features/backlog/typography"]
+  assert.deepEqual(bundled.filter(specifier => !specifiers.includes(specifier)), [])
+  const modules = typed.filter(specifier => !specifier.endsWith(".json") && !bundled.includes(specifier))
+  run(fixture, "--input-type=module", "--eval", `import { statSync } from "node:fs"
+    for (const specifier of ${JSON.stringify(modules)}) await import(specifier)
+    for (const specifier of ${JSON.stringify(specifiers)}) statSync(new URL(import.meta.resolve(specifier)))`)
 
   // Another repository checks its server against the bytes of the fixtures.
   run(fixture, "--input-type=module", "--eval", `import { readFileSync } from "node:fs"
