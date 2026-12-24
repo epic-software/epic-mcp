@@ -51,6 +51,10 @@ test("a dossier edit in memory makes a revision, refuses a stale one and answers
 
   const newest = await memory.dossier(address)
   assert.deepEqual([newest.dossier, newest.mainPage.statements, newest.sources], [saved, seeded.mainPage.statements, seeded.sources])
+  // The text of a statement stands in the page that is read, and at a place of the page that is edited.
+  assert.equal(newest.mainPage.markdown, seeded.mainPage.markdown)
+  assert.deepEqual([draft.mainPage.markdown, draft.mainPage.embeds],
+    ["# Overview\n\n\n", [{ statementRevisionId: seeded.mainPage.statements[0].revisionId, offset: 12 }]])
   assert.equal((await memory.dossier({ ...address, revisionId: seeded.dossier.revisionId })).dossier.title, "Pump test")
   assert.deepEqual((await memory.dossierActivity(address)).revisions.map(({ sequence }) => sequence), [4, 3])
 

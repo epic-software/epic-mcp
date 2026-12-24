@@ -1,6 +1,7 @@
 import { GatewayError } from "../errors.ts"
 import { createMemory, type GatewayMemory } from "../memory.ts"
-import type { DossierDraft, DossierEntry, DossierPage, DossierRead, DossierRevision, DossierScope, DossierSource, PageDraft } from "./dossier-model.ts"
+import type { DossierDraft, DossierEntry, DossierPage, DossierRead, DossierRevision, DossierScope, DossierSource, DossierStatement,
+  PageDraft } from "./dossier-model.ts"
 import { emptyIndexFixtures, indexFixtures, indexTextFixtures, lastActivityFixture } from "./fixtures.ts"
 import type { IndexGateway, UploadSourceRequest } from "./gateway.ts"
 import type { IndexDocument, IndexScope, IndexSources } from "./navigation.ts"
@@ -64,8 +65,6 @@ export function createIndexMemory({ idempotentWrites = false, maximumUploadBytes
   const requested = new Map<string, IndexDocument>()
   const { memory, run, once } = createMemory<IndexOperation>()
 
-  const editable = ({ id, title, markdown, statements }: DossierPage): PageDraft => ({ id, title, markdown,
-    embeds: statements.map(({ revisionId }) => ({ statementRevisionId: revisionId, offset: markdown.length })) })
   const [link] = read.subpages
   dossiers.get(key(index))!.set(read.dossier.id, [{ read: { ...read, mainPage: whole(read.mainPage) }, pages: [whole(read.mainPage), whole(page)], draft: {
     dossierId: read.dossier.id, revisionId: read.dossier.revisionId, expectedRevisionId: read.dossier.revisionId, title: read.dossier.title,
@@ -116,10 +115,7 @@ export function createIndexMemory({ idempotentWrites = false, maximumUploadBytes
   /** Stores a revision in front of the older ones and answers with its entry. */
   function addRevision(scope: IndexScope, draft: DossierDraft, attached: DossierSource[], changes: DossierRevision["changes"]): DossierEntry {
     const entry = { id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description }
-    const pages = [draft.mainPage, ...draft.subpages.map(({ page }) => page)].map(({ id, title, markdown, embeds }): DossierPage => ({
-      id, revisionId: crypto.randomUUID(), title, markdown,
-      statements: draft.statements.filter(({ revisionId }) => embeds.some(embed => embed.statementRevisionId === revisionId)),
-    }))
+    const pages = [draft.mainPage, ...draft.subpages.map(({ page }) => page)].map(page => rendered(page, draft.statements))
     const subpages = draft.subpages.map(({ parentPageId }, position) => {
       const { id, revisionId, title, markdown } = pages[position + 1]
       return { pageId: id, revisionId, title, parentPageId: parentPageId ?? null, hasContent: markdown.trim() !== "" }
@@ -226,6 +222,26 @@ export function createIndexMemory({ idempotentWrites = false, maximumUploadBytes
       }),
     } : undefined,
   }
+}
+
+/** A page as it is read, with the text of its statements in place. */
+function rendered({ id, title, markdown, embeds }: PageDraft, statements: readonly DossierStatement[]): DossierPage {
+  const placed = embeds.map(({ statementRevisionId, offset }) => ({ offset, statement: found(statements.find(({ revisionId }) =>
+    revisionId === statementRevisionId), "The dossier lacks a statement that a page embeds.") }))
+  const parts = placed.map(({ offset, statement }, index) => markdown.slice(placed[index - 1]?.offset ?? 0, offset) + statement.markdown)
+  return { id, revisionId: crypto.randomUUID(), title, markdown: parts.join("") + markdown.slice(placed.at(-1)?.offset ?? 0),
+    statements: [...new Set(placed.map(({ statement }) => statement))] }
+}
+
+/** The page that a person edits: the statements stand at their places and not in the text. */
+function editable({ id, title, markdown, statements }: DossierPage): PageDraft {
+  let authored = markdown
+  const embeds = statements.map(statement => {
+    const offset = authored.indexOf(statement.markdown)
+    authored = authored.slice(0, offset) + authored.slice(offset + statement.markdown.length)
+    return { statementRevisionId: statement.revisionId, offset }
+  })
+  return { id, title, markdown: authored, embeds }
 }
 
 /** A page as a gateway answers it. */
