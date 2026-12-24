@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+@import "@epic/web-tokens/widget.css";
 @import "@epic/web-ui/theme.css";
 @import "./features/backlog/typography.css";
 @import "./features/index/index-styles.css";

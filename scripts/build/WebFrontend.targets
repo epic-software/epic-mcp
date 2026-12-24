@@ -3,7 +3,7 @@
     <EpicWebRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '../..'))</EpicWebRoot>
   </PropertyGroup>
   <ItemGroup>
-    <EpicWebBuildInputs Include="$(EpicWebRoot)node_modules/.package-lock.json;$(EpicWebRoot)package-lock.json;$(EpicWebRoot)scripts/build/Build-Mermaid.mjs;$(EpicWebRoot)src/web-ui/**/*"
+    <EpicWebBuildInputs Include="$(EpicWebRoot)node_modules/.package-lock.json;$(EpicWebRoot)package-lock.json;$(EpicWebRoot)scripts/build/Build-Mermaid.mjs;$(EpicWebRoot)src/web-tokens/**/*;$(EpicWebRoot)src/web-ui/**/*"
                        Exclude="$(EpicWebRoot)src/web-ui/node_modules/**/*" />
   </ItemGroup>
   <Target Name="RestoreEpicWebDependencies">

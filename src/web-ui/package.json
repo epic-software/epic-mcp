@@ -33,6 +33,7 @@
     "vite": "^8.4.4"
   },
   "dependencies": {
+    "@epic/web-tokens": "0.1.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "mermaid": "12.3.0",

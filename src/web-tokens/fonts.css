@@ -1,0 +1,18 @@
+/*
+ * The brand fonts. A shell that loads this file serves the font files at these addresses,
+ * with the license texts of this package beside them. The widget registers its fonts from bundled bytes instead.
+ */
+@font-face {
+  font-family: "Silkscreen";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/silkscreen-latin-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/assets/fonts/inter-latin-variable.woff2") format("woff2");
+}

@@ -4,6 +4,7 @@
     "ignoreUnknown": true,
     "includes": [
       "src/web-app/**",
+      "src/web-tokens/**",
       "src/web-ui/**",
       "!!**/dist",
       "!!**/dist-mcp",
