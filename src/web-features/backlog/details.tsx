@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@epic/web-ui/components/button"
+import { useReadOnly } from "../host.tsx"
 import type { Progress, View } from "./payloads.ts"
 import { combined, countStatus, scopeChanges, statuses, type Panel } from "./rows.ts"
 import { Status, stripes } from "./status.tsx"
@@ -33,6 +34,7 @@ function Comparison({ data, id }: { data: View; id: string }) {
 }
 
 export function Details({ data, panel, open }: { data: View; panel: Panel; open: (p: Panel) => void }) {
+  const readOnly = useReadOnly()
   const { plan } = data
   const { id, kind } = panel
   const milestone = kind === "milestone" && plan.milestones.find(m => m.id === id)
@@ -68,8 +70,9 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
       {observation && <span className="backlog-copy col-span-full group-hover:text-primary">{label}</span>}
     </button>
   }
+  /** Opens an editor. Every control of the sheet that leads to a write is one of these. */
   function action(label: string, destination: Panel) {
-    return <Button type="button" size="sm" variant="outline" className="h-auto max-w-full rounded-2xl py-2 text-left text-[0.8125rem] leading-normal font-semibold whitespace-normal"
+    return !readOnly && <Button type="button" size="sm" variant="outline" className="h-auto max-w-full rounded-2xl py-2 text-left text-[0.8125rem] leading-normal font-semibold whitespace-normal"
       data-backlog-link={JSON.stringify(destination)} onClick={() => open({ ...destination, edit: true })}>{label}</Button>
   }
   function progress(p: Progress) {
@@ -106,7 +109,7 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
       <h2 className="mt-3.5 whitespace-pre-wrap">{title}</h2>
       {criterion && <p className="backlog-copy mt-[0.5625rem]">{criterion}</p>}
     </div>
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2 empty:hidden">
       {!evidence && action("Edit", panel)}
       {milestone && action("New gate", { kind: "gate", milestoneId })}
       {milestone && action("Capture baseline", { kind: "baseline", milestoneId })}

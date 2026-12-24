@@ -5,6 +5,7 @@ import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { errorMessage, GatewayError } from "../errors.ts"
+import { useReadOnly } from "../host.tsx"
 import { refused, type Mutation, type View } from "./payloads.ts"
 
 type Props = {
@@ -18,14 +19,17 @@ type Props = {
 
 export function BacklogHeader(props: Props) {
   const { data, pending, destination } = props
+  const readOnly = useReadOnly()
   const [mode, setMode] = useState<"create" | "rename">()
   const current = data.backlogs.find(b => b.id === data.backlogId)!
   return <div className="min-w-0 max-w-full">
     <div className="flex flex-wrap items-center gap-2">
       <h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">Backlog</h1>
-      <Button size="icon-sm" variant="ghost" aria-label="Rename backlog" title={"Rename " + current.name} disabled={pending}
-        onClick={() => setMode("rename")}><Pencil aria-hidden /></Button>
-      <Button size="sm" variant="ghost" disabled={pending} onClick={() => setMode("create")}><Plus aria-hidden />New backlog</Button>
+      {!readOnly && <>
+        <Button size="icon-sm" variant="ghost" aria-label="Rename backlog" title={"Rename " + current.name} disabled={pending}
+          onClick={() => setMode("rename")}><Pencil aria-hidden /></Button>
+        <Button size="sm" variant="ghost" disabled={pending} onClick={() => setMode("create")}><Plus aria-hidden />New backlog</Button>
+      </>}
     </div>
     <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">{destination} · Revision {data.plan.revision}</p>
     {mode && <NameDialog {...props} create={mode === "create"} close={() => setMode(undefined)} />}
@@ -34,6 +38,7 @@ export function BacklogHeader(props: Props) {
 
 function NameDialog(props: Props & { create: boolean; close: () => void }) {
   const { create, close, pending } = props
+  const readOnly = useReadOnly()
   const [snapshot] = useState(props.data)
   const current = snapshot.backlogs.find(b => b.id === snapshot.backlogId)!
   const initial = create ? "" : current.name
@@ -47,7 +52,7 @@ function NameDialog(props: Props & { create: boolean; close: () => void }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || pending || !trimmed || duplicate || trimmed === initial) return
+    if (busy || pending || readOnly || !trimmed || duplicate || trimmed === initial) return
     const edit = uncertain ?? { backlogId: current.id, expectedVersion: snapshot.version, operationId: crypto.randomUUID(),
       ...(create ? { createBacklog: trimmed } : { renameBacklog: trimmed }) }
     setBusy(true)
@@ -84,7 +89,7 @@ function NameDialog(props: Props & { create: boolean; close: () => void }) {
         {uncertain && <p className="text-sm">The change may have been saved. Retry with the same details or close and refresh to check.</p>}
         <DialogFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={close}>{uncertain ? "Close" : "Cancel"}</Button>
-          <Button variant="contrast" type="submit" disabled={busy || pending || !trimmed || duplicate || trimmed === initial}>
+          <Button variant="contrast" type="submit" disabled={busy || pending || readOnly || !trimmed || duplicate || trimmed === initial}>
             {busy ? "Saving…" : uncertain ? "Retry save" : create ? "Create backlog" : "Save name"}
           </Button>
         </DialogFooter>

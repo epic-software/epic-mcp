@@ -3,7 +3,7 @@ import { ArrowLeft, X } from "lucide-react"
 import { useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@epic/web-ui/components/sheet"
-import { useOpenItems } from "../host.tsx"
+import { useOpenItems, useReadOnly } from "../host.tsx"
 import { errorMessage, GatewayError } from "../errors.ts"
 import { afterSave, Editor, prepare } from "./editor.tsx"
 import { refused, type Mutation, type View } from "./payloads.ts"
@@ -23,6 +23,7 @@ type Position = { panel: Panel; offset: number; expanded: boolean[]; link?: stri
 export function PlanningSheet({ panel: first, destination, close, ...props }: Props) {
   // A refresh may finish after the sheet opens. Keep the reviewed values and version together.
   const [data] = useState(props.data)
+  const readOnly = useReadOnly()
   const [panel, setPanel] = useState(first)
   const [trail, setTrail] = useState<Position[]>([])
   const restore = useRef<Position | undefined>(undefined)
@@ -89,7 +90,7 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || props.pending) return
+    if (busy || props.pending || readOnly) return
     setError("")
     let request: Mutation | undefined
     try {
@@ -138,6 +139,7 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
           </fieldset>
         </section>
         <div className="max-h-[45dvh] shrink-0 space-y-3 overflow-y-auto border-t px-5 py-4 sm:px-7">
+          {readOnly && <p role="status" className="text-sm">You can no longer save here. Copy what you need before you close.</p>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {uncertain && <p className="text-sm">{checkingWording
             ? "We’ll check the current wording before retrying this edit."
@@ -148,7 +150,7 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
             <Button type="button" variant="destructive" onClick={() => leave(discard)}>Discard draft</Button>
           </div> : <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => requestClose(trail.length ? "back" : "close")} disabled={busy}>Cancel</Button>
-            <Button variant="contrast" type="submit" disabled={busy || props.pending}>{busy ? "Saving…" : checkingWording ? "Check and retry" : uncertain ? "Retry same request" : "Save " + title}</Button>
+            <Button variant="contrast" type="submit" disabled={busy || props.pending || readOnly}>{busy ? "Saving…" : checkingWording ? "Check and retry" : uncertain ? "Retry same request" : "Save " + title}</Button>
           </div>}
         </div>
       </form> : <section ref={body} aria-label="Record details"

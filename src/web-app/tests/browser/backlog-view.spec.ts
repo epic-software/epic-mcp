@@ -107,3 +107,65 @@ test("a shell that loads the shared views honours reduced motion in them and kee
   })
   expect(own).toBe("1s")
 })
+
+const listWrites = ["Rename backlog", "New backlog", "New milestone", "New proposal"]
+const tabWrites = { "Milestone gates": "New gate", Requirements: "New requirement", "Acceptance tests": "New test", Implementation: "Record evidence", "Follow-up": "New item" }
+const sheetWrites = {
+  "Milestone gates": ["Edit", "New test", "Link requirement", "Record evidence", "Record decision", "Create follow-up"],
+  Requirements: ["Edit", "Link gate", "Create follow-up"],
+  "Acceptance tests": ["Edit", "Record evidence", "Create follow-up"],
+  "Follow-up": ["Edit"],
+  Milestones: ["Edit", "New gate", "Capture baseline", "Record decision", "Create follow-up"],
+}
+
+for (const readOnly of [false, true])
+  test(`the view ${readOnly ? "offers no control that writes to a shell that is read-only" : "offers every edit by default"}`, async ({ page }) => {
+    await page.goto("/backlog-view.html" + (readOnly ? "?readOnly" : ""))
+    await expect(page.getByText(/Revision 12/)).toBeVisible()
+    const count = readOnly ? 0 : 1
+    for (const name of listWrites) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(count)
+    for (const [tab, name] of Object.entries(tabWrites)) {
+      await page.getByRole("tab", { name: tab }).click()
+      await expect(page.getByRole("tabpanel").getByRole("button", { name, exact: true })).toHaveCount(count)
+      await expect(page.getByRole("button", { name: "Export filtered CSV" })).toBeVisible()
+    }
+    for (const [tab, names] of Object.entries(sheetWrites)) {
+      await page.getByRole("tab", { name: tab, exact: false }).first().click()
+      await page.getByRole("tabpanel").locator("tbody button").first().click()
+      const sheet = page.getByRole("dialog")
+      await expect(sheet.getByRole("heading", { level: 2 }).first()).toBeVisible()
+      if (readOnly) {
+        // Only the close button and the links to related records are left.
+        const left = await sheet.getByRole("button").evaluateAll(buttons =>
+          buttons.filter(button => button.getAttribute("aria-label") !== "Close details" && !button.dataset.backlogLink).map(button => button.textContent))
+        expect(left).toEqual([])
+        expect(await sheet.locator('[data-backlog-link*="\\"edit\\""]').count()).toBe(0)
+      }
+      for (const name of names) await expect(sheet.getByRole("button", { name, exact: true })).toHaveCount(count)
+      await sheet.getByRole("button", { name: "Close details" }).click()
+      await expect(sheet).toHaveCount(0)
+    }
+    expect(await calls(page, "change", "decide", "saveRequirement")).toEqual([])
+  })
+
+test("an empty backlog invites a person to write only where writing is possible", async ({ page }) => {
+  await page.goto("/backlog-view.html?empty")
+  await expect(page.getByText("What should we work on next?")).toBeVisible()
+  await page.goto("/backlog-view.html?empty&readOnly")
+  await expect(page.getByText("Nothing is planned yet")).toBeVisible()
+  await page.getByRole("tab", { name: "Milestone gates" }).click()
+  await expect(page.getByText("No milestone gates in this scope yet.")).toBeVisible()
+})
+
+test("a shell that becomes read-only keeps an open draft on the screen and does not save it", async ({ page }) => {
+  await page.goto("/backlog-view.html")
+  await page.getByRole("button", { name: "New proposal" }).click()
+  const sheet = page.getByRole("dialog")
+  await sheet.getByLabel("Title").fill("Export customer history")
+  await page.evaluate(() => window.dispatchEvent(new Event("become-read-only")))
+  await expect(sheet.getByRole("status")).toContainText("You can no longer save here.")
+  await expect(sheet.getByLabel("Title")).toHaveValue("Export customer history")
+  await expect(sheet.getByRole("button", { name: "Save work item" })).toBeDisabled()
+  await sheet.getByLabel("Title").press("Enter")
+  expect(await calls(page, "change")).toEqual([])
+})

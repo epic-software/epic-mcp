@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Backlog, useBacklogCatalog, type BacklogLocation } from "@epic/web-features/backlog"
 import { createBacklogMemory } from "@epic/web-features/backlog/memory"
@@ -11,7 +11,7 @@ import "../../src/index.css"
 const params = new URLSearchParams(location.search)
 const gateway = createBacklogMemory()
 const opened: { slot: string; part: unknown }[] = []
-const host: HostCapabilities = params.has("host") ? {
+const host: HostCapabilities = params.has("readOnly") ? { readOnly: true } : params.has("host") ? {
   reportOpen: (slot, part) => {
     opened.push({ slot, part })
     return () => { opened.push({ slot, part: null }) }
@@ -22,6 +22,13 @@ const intents: string[] = []
 declare global { interface Window { backlogView: { gateway: typeof gateway; GatewayError: typeof GatewayError; opened: typeof opened; intents: typeof intents } } }
 window.backlogView = { gateway, GatewayError, opened, intents }
 
+if (params.has("empty")) {
+  const read = gateway.read.bind(gateway)
+  gateway.read = async (request, options) => {
+    const view = await read(request, options)
+    return { ...view, requirements: [], progress: [], readiness: [], plan: { ...view.plan, milestones: [], gates: [], items: [], tests: [], evidence: [], scenarios: [], decisions: [], baselines: [] } }
+  }
+}
 if (params.has("unavailable")) gateway.failNext("read", new GatewayError("rejected", "The backlog is unavailable."))
 
 function View() {
@@ -35,4 +42,15 @@ function View() {
   }} />
 }
 
-createRoot(document.getElementById("root")!).render(<ThemeProvider><HostCapabilitiesProvider value={host}><View /></HostCapabilitiesProvider></ThemeProvider>)
+/** A right can end while a person works, so the shell may change its mind. */
+function Shell() {
+  const [capabilities, setCapabilities] = useState(host)
+  useEffect(() => {
+    const end = () => setCapabilities({ readOnly: true })
+    window.addEventListener("become-read-only", end)
+    return () => window.removeEventListener("become-read-only", end)
+  }, [])
+  return <HostCapabilitiesProvider value={capabilities}><View /></HostCapabilitiesProvider>
+}
+
+createRoot(document.getElementById("root")!).render(<ThemeProvider><Shell /></ThemeProvider>)
