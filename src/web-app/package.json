@@ -24,7 +24,7 @@
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "highlight.js": "11.13.0",
+    "highlight.js": "11.11.2",
     "lowlight": "3.3.0",
     "lucide-react": "^1.93.0",
     "marked": "16.4.2",
