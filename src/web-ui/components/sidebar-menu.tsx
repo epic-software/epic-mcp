@@ -1,6 +1,6 @@
 import type * as React from "react"
 import { Slot } from "radix-ui"
-import { cn } from "@epic/web-ui/utils"
+import { cn } from "../utils.ts"
 
 function SidebarMenu({ className, ...props }: React.ComponentProps<"ul">) {
   return (

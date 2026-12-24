@@ -33,6 +33,11 @@
       "types": "./dist/diagram-renderer.d.ts",
       "default": "./dist/diagram-renderer.js"
     },
+    "./deferred-page": {
+      "epic-source": "./deferred-page.ts",
+      "types": "./dist/deferred-page.d.ts",
+      "default": "./dist/deferred-page.js"
+    },
     "./code-highlighting": {
       "epic-source": "./code-highlighting.ts",
       "types": "./dist/code-highlighting.d.ts",

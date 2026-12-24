@@ -1,7 +1,7 @@
 import { Children, Fragment, useId, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react"
 import { ChevronRight, Plus } from "lucide-react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@epic/web-ui/components/collapsible"
-import { SidebarMenu, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "./scenario-menu"
+import { SidebarMenu, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@epic/web-ui/components/sidebar-menu"
 import { scenarioBlocks, scenarioMoveOrder, type Scenario, type ScenarioSection } from "./scenario-model"
 
 const menuRow = "h-auto min-h-8 w-full translate-x-0 cursor-pointer py-1.5 text-start whitespace-normal"

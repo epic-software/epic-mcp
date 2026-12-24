@@ -15,7 +15,7 @@ import { ScenarioDetail } from "./scenario-detail"
 import { ScenarioDiagramProvider } from "./scenario-diagram"
 import { scenarioSections, type Scenario, type ScenarioPlacement, type ScenarioScope, type ScenarioSection } from "./scenario-model"
 import { DesignerScope } from "./step-draft"
-import { useDeferredPage } from "../../lib/deferred-page"
+import { useDeferredPage } from "@epic/web-ui/deferred-page"
 import { designerContext, designerScenario } from "./routes"
 
 type DesignerViewProps = {
