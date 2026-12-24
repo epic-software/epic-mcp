@@ -1,0 +1,215 @@
+/* The findings of a workspace and the sheet of one finding. Every selector starts at a class of these views and holds inside data-epic-ui alone. */
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) {
+  container-type: inline-size;
+  min-height: calc(100dvh - 100px);
+  width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .review-wrap { width: min(92%, 1280px); margin-inline: auto; padding: 0 0 36px; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) h1 { font-size: clamp(26px, 3cqw, 40px); font-weight: 600; letter-spacing: -.045em; line-height: 1.1; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) small, .reviews-live:where([data-epic-ui], [data-epic-ui] *) .meta, .reviews-live:where([data-epic-ui], [data-epic-ui] *) time { font-size: 12px; color: var(--muted-foreground); }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .between { justify-content: space-between; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .queue-list {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  overflow: hidden;
+  min-width: 0;
+}
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .review-nav { padding-block: 12px; border-bottom: 1px solid var(--border); margin-bottom: 21px; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .actions { gap: 10px; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .tabs [data-slot="button"] { border-radius: 8px; color: var(--muted-foreground); }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .tabs [aria-pressed="true"] { background: var(--muted); color: var(--foreground); }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .tabs [aria-pressed="true"] svg { color: var(--signal); }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) :is(button, summary, select), .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) :is(button, summary, select) { cursor: pointer; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) :is(button, summary, select):focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) button:disabled, .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) button:disabled { cursor: not-allowed; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .confirmed { color: var(--positive); }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .pill {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 7px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 11px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .entry:hover { background: var(--muted); }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .observation small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .drow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(150px, .72fr) minmax(0, 1fr) 16px;
+  gap: 20px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 16px 22px;
+}
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .entry { border-top: 1px solid var(--border); }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .entry strong { font-weight: 600; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .checkline, .reviews-live:where([data-epic-ui], [data-epic-ui] *) .chev, .reviews-live:where([data-epic-ui], [data-epic-ui] *) .empty-queue { color: var(--muted-foreground); font-size: 13px; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .empty-queue { padding: 22px; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .review-help { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 24px; color: var(--muted-foreground); font-size: 12px; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .review-help button:hover { color: var(--signal); }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .entry:first-child { border-top: 0; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) .queue-list > .empty-queue:only-child { text-align: center; padding: 48px 18px; }
+/* The sheet is portalled outside the page, so it has its own rules without inheriting the board layout. */
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *)[data-slot="sheet-content"] {
+  width: min(590px, 100%);
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  gap: 18px;
+  border: 1px solid var(--border);
+  padding: 34px;
+  background: var(--card);
+  color: var(--foreground);
+  font: 14px/1.65 var(--font-family-sans);
+  animation-duration: .2s;
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) > * { flex-shrink: 0; min-width: 0; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) [data-slot="sheet-title"] {
+  margin-right: 20px;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.13;
+  letter-spacing: -.045em;
+  color: inherit;
+  outline: none;
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) [data-slot="sheet-description"] { font-size: 14px; line-height: 20px; color: var(--muted-foreground); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .notice {
+  font-size: 12px;
+  color: var(--signal);
+  background: var(--muted);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) h3 { font-weight: 600; margin-bottom: 5px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) p + p { margin-top: 10px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) section p, .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) dt { color: var(--muted-foreground); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) dl { font-size: 13px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) dl > div {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: min(105px, 34%) minmax(0, 1fr);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 0;
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) dd, .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) section p { white-space: pre-wrap; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .branch-value { display: flex; align-items: baseline; gap: 7px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .branch-value svg { flex: none; align-self: flex-start; margin-top: 3px; color: var(--signal); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .commit-sha {
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 5px;
+  padding: 2px 6px;
+  color: var(--foreground);
+  background: var(--muted);
+  border: 1px solid var(--border);
+  font: 12px/1.5 var(--font-family-mono);
+  vertical-align: middle;
+  user-select: all;
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .finding-summary { display: grid; gap: 9px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .finding-eyeline, .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .finding-eyeline > span,
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .verification h3,
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .source-location, .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .local-code figcaption {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .finding-eyeline { flex-wrap: wrap; gap: 8px 12px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .finding-eyeline, .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .verification small,
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .code-note {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .finding-eyeline .outcome {
+  color: var(--positive);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  padding: 4px 10px;
+  font-weight: 600;
+  flex: none;
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .finding-eyeline .outcome svg { width: 15px; height: 15px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .finding-eyeline :is([data-status="Flag"], [data-status="Inconclusive"]) { color: var(--amber); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .finding-eyeline [data-status="Ruled out"] { color: var(--muted-foreground); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .finding-summary h3 { font-size: 20px; letter-spacing: -.025em; line-height: 1.3; font-weight: 600; margin: 0; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .short-text p { white-space: pre-wrap; line-height: 1.5; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .short-text button { color: var(--signal); font-size: 12px; font-weight: 600; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .short-text button:hover { text-decoration: underline; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .verification h3 { color: var(--positive); font-weight: 600; margin-bottom: 4px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .verification[data-verdict="inconclusive"] h3 { color: var(--amber); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .verification[data-verdict="refuted"] h3 { color: var(--muted-foreground); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .verification small { display: block; margin-top: 5px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .verification p { font-size: 13px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .source-location { font-size: 12px; min-width: 0; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .source-location svg { flex: none; color: var(--signal); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .source-location code { overflow-wrap: anywhere; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .local-code { border: 1px solid var(--border); background: var(--background); border-radius: 10px; overflow: hidden; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .local-code figcaption { justify-content: space-between; padding: 9px 12px; background: var(--muted); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .local-code figcaption > span { font-size: 11px; color: var(--muted-foreground); flex: none; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .local-code pre { overflow: auto; max-height: 180px; padding: 8px 0; white-space: pre; tab-size: 2; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .local-code pre:focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .local-code pre code { display: block; width: max-content; min-width: 100%; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .source-line { display: block; padding-right: 12px; line-height: 1.7; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .source-line > span { display: inline-block; min-width: 42px; padding: 0 12px; text-align: right; color: var(--muted-foreground); user-select: none; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .source-line[data-selected="true"] { background: color-mix(in srgb, var(--signal) 13%, transparent); box-shadow: inset 3px 0 var(--signal); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .source-line[data-selected="true"] > span { color: var(--signal); }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) summary { color: var(--signal); font-size: 13px; font-weight: 600; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) summary:hover { text-decoration: underline; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) pre { white-space: pre-wrap; font-size: 12px; padding-top: 10px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) :is(button, summary, select, input, textarea):focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+@media (max-width: 580px) {
+  .reviews-drawer:where([data-epic-ui], [data-epic-ui] *)[data-slot="sheet-content"] { padding: 32px 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reviews-drawer:where([data-epic-ui], [data-epic-ui] *)[data-slot="sheet-content"] { animation: none; transition: none; }
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .review-state {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 12px;
+  color: var(--signal); background: var(--muted); font-size: 13px; font-weight: 600; overflow-wrap: anywhere;
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .review-state span { display: inline-flex; align-items: center; gap: 7px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .review-state small { margin-left: auto; font-size: 12px; font-weight: 400; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .review-trail { margin: 14px 0 0 6px; border-left: 1px solid var(--border); padding-left: 19px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .review-trail li { position: relative; font-size: 13px; padding-bottom: 16px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .review-trail li::before {
+  content: ""; position: absolute; width: 9px; height: 9px; background: var(--signal); border-radius: 50%;
+  left: -24px; top: 6px; box-shadow: 0 0 0 4px var(--card);
+}
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .review-trail small { display: block; margin: 3px 0; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .review-trail code, .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) .review-state code { font-size: 12px; }
+@container (width < 940px) {
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .review-wrap { width: 94%; }
+}
+@container (width < 700px) {
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .review-wrap { width: auto; margin: 0 14px; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .review-nav { margin-bottom: 15px; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .tabs { gap: 2px; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .tabs [data-slot="button"] { padding-inline: 9px; font-size: 12px; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .actions { gap: 6px; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .actions [data-slot="button"] { font-size: 12px; padding-inline: 11px; height: 36px; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .entry { grid-template-columns: auto minmax(0, 1fr) 16px; padding: 14px; gap: 10px; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .entry .observation { grid-column: 1 / 3; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .entry .chev { grid-column: 3; grid-row: 1 / 3; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .entry .checkline { font-size: 12px; }
+}
+@container (width < 450px) {
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .tabs { width: 100%; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .tabs [data-slot="button"] { flex-grow: 1; }
+  .reviews-live:where([data-epic-ui], [data-epic-ui] *) .pill { font-size: 11px; padding-inline: 7px; }
+}

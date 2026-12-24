@@ -1,7 +1,9 @@
 import { useState } from "react"
 import { ArrowRight, BadgeCheck, CircleCheck, CircleDashed, CloudUpload, FileCode2, Flag, GitBranch, History, Search, ShieldCheck, Square } from "lucide-react"
+import { Projection } from "@epic/web-features/reviews/finding-parts"
+import type { ReviewGateway } from "@epic/web-features/reviews/gateway"
 import { Button } from "@epic/web-ui/components/button"
-import { Evidence, Projection } from "./live-drawer"
+import { Evidence } from "./live-drawer"
 import type { LiveState, liveTools, Scan, Track } from "./live-tools"
 
 type Api = ReturnType<typeof liveTools>
@@ -69,8 +71,8 @@ function Audit({ track }: { track: Track }) {
   </details>
 }
 
-export function FlagWorkflow({ scan, track, api, workspace, busy, act, update, shared, model }: {
-  scan: Scan; track: Track; api: Api; workspace: string; busy: boolean; model: string
+export function FlagWorkflow({ scan, track, api, gateway, workspace, workspaceId, busy, act, update, shared, model }: {
+  scan: Scan; track: Track; api: Api; gateway: ReviewGateway; workspace: string; workspaceId: string; busy: boolean; model: string
   act: (work: () => Promise<void>) => Promise<void>; update: (result: LiveState) => void; shared: () => void
 }) {
   const [mode, show] = useState<"main" | "dismiss" | "verify" | "resolve" | "share" | "stop">("main")
@@ -95,7 +97,7 @@ export function FlagWorkflow({ scan, track, api, workspace, busy, act, update, s
   const preview = track.preview
   if (mode === "share" && preview && approval === track.approvalDigest) return <>
     <h3>{track.publishedAt ? "Share this update?" : "Promote this finding?"}</h3>
-    <Projection api={api} owner={scan.account.owner} finding={preview.finding} workspace={workspace} preview={preview} />
+    <Projection own={preview.finding.owner === scan.account.owner} finding={preview.finding} workspace={workspace} preview={preview} />
     <Button variant="contrast" disabled={!permitted} onClick={() => cmd("share")}><CloudUpload />
       {track.publishedAt ? "Approve update" : "Approve and promote"}
     </Button>
@@ -155,7 +157,7 @@ export function FlagWorkflow({ scan, track, api, workspace, busy, act, update, s
           {track.publishedAt && <Button variant="ghost" onClick={shared}>Workspace findings</Button>}
         </>}
     </div>
-    <Evidence api={api} scan={scan} index={track.index} proceed={shared} />
+    <Evidence gateway={gateway} workspaceId={workspaceId} scan={scan} index={track.index} proceed={shared} />
     <Audit track={track} />
   </>
 }

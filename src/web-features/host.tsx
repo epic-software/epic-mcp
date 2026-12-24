@@ -21,6 +21,8 @@ export interface FeatureWrites {
 export interface FeatureParts {
   designer: "implementation" | "workItems"
   index: "localCopies" | "summaries"
+  /** `findings` is the list with its records, and `excerpt` the code of the reviewed commit. */
+  reviews: "findings" | "excerpt"
 }
 
 /** One short statement for the reader per part, in the words of the shell. */

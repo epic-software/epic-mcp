@@ -6,11 +6,14 @@ import { inProgress } from "./live-timeline"
 import { page, type EpicFeature, type PageContext } from "../../contracts/epic-module.ts"
 import { Page } from "@epic/web-ui/chrome/page"
 import { Button } from "@epic/web-ui/components/button"
-import { Evidence, Intent, Projection, ReviewDrawer, RunDetails, Source } from "./live-drawer"
+import { WorkspaceFindings } from "@epic/web-features/reviews"
+import { LocalExcerpt, Projection, ReviewDrawer } from "@epic/web-features/reviews/finding-parts"
+import { mcpReviewGateway } from "./findings-gateway"
+import { Evidence, Intent, RunDetails, Source } from "./live-drawer"
 import { PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { href, navigateHash, route } from "@epic/web-ui/router"
 import { errorMessage } from "@epic/web-features/errors"
-import { liveTools, type LiveState, type Pin, type Preview, type Receipt, type Scan } from "./live-tools"
+import { liveTools, type LiveState, type Pin, type Preview, type Scan } from "./live-tools"
 import "./live-review.css"
 
 const liveRoute = route("workspace", "review/live")
@@ -40,7 +43,7 @@ export const liveReviewsFeature: EpicFeature = {
     page(mineRoute, { needsWorkspace: true, workspaceDestination: mineHref },
       (_, context) => <Page title="My findings"><LiveReview key={"mine/" + context.workspace?.id} context={context} mine /></Page>),
     page(sharedRoute, { needsWorkspace: true, workspaceDestination: sharedHref },
-      (_, context) => <Page title="Workspace findings"><LiveReview key={"shared/" + context.workspace?.id} context={context} sharedView /></Page>)],
+      (_, context) => <Page title="Workspace findings"><SharedFindings context={context} /></Page>)],
 }
 
 type Draft = {
@@ -54,12 +57,11 @@ function draft(repositoryId: string, scan?: Scan): Draft {
 const count = (value: number, label: string) => `${value} ${label}${value === 1 ? "" : "s"}`
 const date = (value: string) => new Date(value).toLocaleString()
 const same = (a: Pin, b: Pin) => a.source === b.source && a.key === b.key
-const findingKey = (item: { scanId: string; findingId: string }) => `${item.scanId}/${item.findingId}`
 const id = (pin: Pin) => `${pin.source}/${pin.key}`
 
 type ScanView = "run" | "intent" | "stop" | "promotion" | number
 type Panel = { view: ScanView; scan: Scan } | { view: "draft"; edit: Draft } |
-  { view: "receipt"; finding: NonNullable<Scan["finding"]>; publishedAt: string; history?: Receipt[] | null; before?: number | null } | { view: "about" }
+  { view: "receipt"; finding: NonNullable<Scan["finding"]>; publishedAt: string } | { view: "about" }
 
 const titles = {
   run: "Run details", intent: "Frozen review intent", stop: "Stop active work?", promotion: "Promote this Finding?",
@@ -157,13 +159,50 @@ function ReviewBoard({ scan, scans, repository, workspace, paused, pause, busy, 
   </>
 }
 
-function LiveReview({ context, sharedView = false, mine = false }: { context: PageContext; sharedView?: boolean; mine?: boolean }) {
+/** The ways between the pages of connected Reviews. The Scan page follows its scans again when a person chooses it once more. */
+function ReviewTabs({ current, busy = false, resume }: { current: "scan" | "mine" | "shared"; busy?: boolean; resume?: () => void }) {
+  const navigate = useContext(PageNavigation) ?? navigateHash
+  return <>
+    <Button aria-pressed={current === "scan"} variant="ghost" onClick={() => current === "scan" && resume ? resume() : navigate(home)}><Activity />Scan</Button>
+    <Button aria-pressed={current === "mine"} variant="ghost" onClick={() => navigate(mineHref)}><LockKeyhole />My findings</Button>
+    <Button aria-pressed={current === "shared"} disabled={busy} variant="ghost" onClick={() => navigate(sharedHref)}><Users />Workspace findings</Button>
+  </>
+}
+
+function ReviewHelp({ open }: { open: () => void }) {
+  return <footer className="row between review-help">
+    <span className="row"><LockKeyhole size={14} />Only approved Findings are shared</span>
+    <button type="button" className="row" onClick={open}>How this works <ChevronRight size={14} /></button>
+  </footer>
+}
+
+function About() {
+  return <>
+    <p>Queue a scan to lock its question, selected sources and commit. A rerun starts with a separate editable copy.</p>
+    <p>Open Run details to see the timeline in UTC. Pause following to read the chart while checks continue. Replay uses recorded events.</p>
+    <p>Open any private flag to request a separate check. Corroborated means an independent code review agrees. Reproduced also requires both executable cases to match. Preview each update before sharing it.</p>
+  </>
+}
+
+/** The shared view of the approved findings, with the other pages of this app beside it. */
+function SharedFindings({ context: { services: { bridge }, workspace } }: { context: PageContext }) {
+  const gateway = useMemo(() => mcpReviewGateway(bridge), [bridge])
+  const [help, setHelp] = useState(false)
+  const name = workspace?.name ?? "Workspace"
+  return <>
+    <WorkspaceFindings gateway={gateway} workspace={{ id: workspace?.id ?? "", name }}
+      navigation={<ReviewTabs current="shared" />} footer={<ReviewHelp open={() => setHelp(true)} />} />
+    <ReviewDrawer title={help ? titles.about : undefined} description={name + " · Findings"} busy={false} dismiss={() => setHelp(false)}><About /></ReviewDrawer>
+  </>
+}
+
+function LiveReview({ context, mine = false }: { context: PageContext; mine?: boolean }) {
   const navigate = useContext(PageNavigation) ?? navigateHash
   const workspace = context.workspace
   const api = useMemo(() => liveTools(context.services.bridge, workspace?.id ?? ""), [context.services.bridge, workspace?.id])
+  const gateway = useMemo(() => mcpReviewGateway(context.services.bridge), [context.services.bridge])
   const [state, setState] = useState<LiveState>()
   const [selected, select] = useState<string>()
-  const shared = state?.shared ?? []
   const [panel, setPanel] = useState<Panel>()
   const edit = panel?.view === "draft" ? panel.edit : undefined
   const setEdit = (edit: Draft) => setPanel({ view: "draft", edit })
@@ -175,7 +214,7 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
   const scans = state?.scans ?? []
   const scan = scans.find(s => s.manifest.scanId === selected) ?? scans[0]
   const approve = panel?.view === "promotion" ? panel.scan : undefined
-  const following = sharedView ? !state && !busy : !busy && !paused && !edit && !approve && panel?.view !== "receipt"
+  const following = !busy && !paused && !edit && !approve && panel?.view !== "receipt"
   const workspaceName = workspace?.name ?? "Workspace"
   // Another worker can queue a scan while this panel is open. Keep following the record the user chose.
   const target = panel && "scan" in panel ? scans.find(s => s.manifest.scanId === panel.scan.manifest.scanId) ?? panel.scan : undefined
@@ -203,7 +242,7 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
       clearTimeout(timer)
       reading = true
       try {
-        const next = await api(sharedView ? "shared" : "read", {}, controller.signal)
+        const next = await api("read", {}, controller.signal)
         if (!controller.signal.aborted) {
           setState(next)
           setError("")
@@ -212,7 +251,7 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
         if (!controller.signal.aborted) setError(errorMessage(reason, "Scan is unavailable."))
       } finally {
         reading = false
-        if (!sharedView && !controller.signal.aborted) timer = setTimeout(() => { void update() }, working ? 1500 : 12000)
+        if (!controller.signal.aborted) timer = setTimeout(() => { void update() }, working ? 1500 : 12000)
       }
     }
     const resume = () => { if (!document.hidden) void update() }
@@ -223,7 +262,7 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
       clearTimeout(timer)
       document.removeEventListener("visibilitychange", resume)
     }
-  }, [api, following, working, sharedView])
+  }, [api, following, working])
 
   async function act(work: () => Promise<void>) {
     setBusy(true)
@@ -262,46 +301,7 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
     })
   }
   const alert = error && <div role="alert" ref={element => { if (panel) element?.scrollIntoView({ block: "nearest" }) }} className="rounded-lg border border-destructive p-3 text-sm">{error}</div>
-  function showShared() {
-    if (!sharedView) navigate(sharedHref)
-    else close()
-  }
-  function checkWorkspace(result: LiveState) {
-    if (result.account.owner !== state?.account.owner || result.account.workspaceId !== state.account.workspaceId) {
-      setState(undefined)
-      close()
-      throw new Error("The connected account changed. Refresh workspace findings.")
-    }
-  }
-  function moreFindings() {
-    if (!state?.next) return
-    void act(async () => {
-      const result = await api("shared", { cursor: state.next })
-      checkWorkspace(result)
-      // A later page can repeat a finding that is already shown. The list keeps the row it shows and adds the others.
-      const shown = new Set(shared.map(findingKey))
-      const added = (result.shared ?? []).filter(item => {
-        const key = findingKey(item)
-        if (shown.has(key)) return false
-        shown.add(key)
-        return true
-      })
-      setState({ ...result, shared: [...shared, ...added] })
-    })
-  }
-  function loadDetail(scanId: string, findingId: string, before?: number) {
-    void act(async () => {
-      const result = await api("detail", { scanId, findingId, before })
-      checkWorkspace(result)
-      if (!result.detail) throw new Error("This finding is no longer available.")
-      const detail = result.detail
-      setPanel(current => {
-        if (!before) return { view: "receipt", ...detail }
-        if (current?.view !== "receipt" || current.finding.findingId !== findingId) return current
-        return { ...current, before: detail.before, history: [...detail.history, ...current.history ?? []] }
-      })
-    })
-  }
+  const showShared = () => navigate(sharedHref)
   function showFinding(item: Scan) {
     if (!item.finding) return
     setPanel(item.publishedAt ? { view: "receipt", finding: item.finding, publishedAt: item.publishedAt } :
@@ -310,38 +310,19 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
   return <div className="reviews-live"><div className="review-wrap">
     <div className="review-nav row between">
       <div className="row tabs">
-        <Button aria-pressed={!sharedView && !mine} variant="ghost" onClick={() => sharedView || mine ? navigate(home) : setPaused(false)}><Activity />Scan</Button>
-        <Button aria-pressed={mine} variant="ghost" onClick={() => navigate(mineHref)}><LockKeyhole />My findings</Button>
-        <Button aria-pressed={sharedView} disabled={busy} variant="ghost" onClick={showShared}><Users />Workspace findings</Button>
+        <ReviewTabs current={mine ? "mine" : "scan"} busy={busy} resume={() => setPaused(false)} />
       </div>
       <div className="row actions">
         <Button disabled={busy} aria-label="Refresh" title="Refresh" variant="outline" size="icon" onClick={() => void act(async () => {
-          setState(await api(sharedView ? "shared" : "read"))
+          setState(await api("read"))
           setPaused(false)
         })}><RefreshCw /></Button>
-        {!sharedView && !mine && <Button variant="outline" disabled={busy || !state?.repositories.length} onClick={() => start()}><Plus />New scan</Button>}
+        {!mine && <Button variant="outline" disabled={busy || !state?.repositories.length} onClick={() => start()}><Plus />New scan</Button>}
       </div>
     </div>
     {!panel && alert}
     {mine ? <MyFindings scans={scans} repository={repoName} open={(target, index) => setPanel({ view: index, scan: target })} />
-      : sharedView ? <section className="space-y-4"><h1>Workspace findings</h1>
-      <p className="meta">Only approved findings are visible here. Most recent activity first.</p>
-      <div className="queue-list">
-        {!state && !error && <p role="status" className="empty-queue">Loading workspace findings…</p>}
-        {state && !shared.length && <div className="empty-queue"><LockKeyhole className="mx-auto mb-4" />No Findings have been promoted to this workspace.</div>}
-        {shared.map(item =>
-          <button type="button" disabled={busy} key={findingKey(item)} className="drow entry"
-            onClick={() => loadDetail(item.scanId, item.findingId)}>
-            <span className="observation"><strong>{item.title}</strong><small>{item.location}</small></span>
-            <span className="pill confirmed"><CloudUpload size={14} />{item.state.replace(/([a-z])([A-Z])/g, "$1 $2")}</span>
-            <span className="checkline">{item.author || "Workspace member"} · {date(item.updatedAt)}</span><ChevronRight className="chev" size={16} />
-          </button>)}
-      </div>
-      {state && shared.length > 0 && <div className="flex items-center justify-between gap-3">
-        <small role="status">{shared.length} {shared.length === 1 ? "finding" : "findings"} shown</small>
-        {state.next && <Button variant="outline" disabled={busy} onClick={moreFindings}>Load more findings</Button>}
-      </div>}
-    </section> : !scan ? <section className="panel space-y-4">
+      : !scan ? <section className="panel space-y-4">
       <p className="eyebrow">{workspace?.name} / Connected reviews</p>
       <h1>Which behavior should hold?</h1>
       <p>Start with a rule, choose a clean checkout and give one or two agents a specific path to trace.</p>
@@ -352,25 +333,18 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
       repository={repoName(scan.repositoryId)} paused={paused} pause={setPaused} busy={busy}
       onSelect={id => { select(id === scans[0]?.manifest.scanId ? undefined : id); setPaused(false) }} rerun={() => start(scan)}
       open={view => view === "promotion" ? showFinding(scan) : setPanel({ view, scan })} />}
-      <footer className="row between review-help">
-        <span className="row"><LockKeyhole size={14} />Only approved Findings are shared</span>
-        <button type="button" className="row" onClick={() => setPanel({ view: "about" })}>How this works <ChevronRight size={14} /></button>
-      </footer>
+      <ReviewHelp open={() => setPanel({ view: "about" })} />
     </div>
     <ReviewDrawer title={title} description={description} busy={busy} dismiss={close}>
       {alert}
-      {panel?.view === "about" && <>
-        <p>Queue a scan to lock its question, selected sources and commit. A rerun starts with a separate editable copy.</p>
-        <p>Open Run details to see the timeline in UTC. Pause following to read the chart while checks continue. Replay uses recorded events.</p>
-        <p>Open any private flag to request a separate check. Corroborated means an independent code review agrees. Reproduced also requires both executable cases to match. Preview each update before sharing it.</p>
-      </>}
+      {panel?.view === "about" && <About />}
       {target && panel?.view === "run" && <RunDetails scan={target} inspect={() => setPanel({ view: "intent", scan: target })} />}
       {target && panel?.view === "intent" && <Intent scan={target} parent={target.manifest.parentId ? label(target.manifest.parentId) : "Original"}
         rerun={() => start(target)} />}
-      {target && track && <FlagWorkflow key={track.flagId} api={api} track={track} scan={target} model={state!.model}
+      {target && track && <FlagWorkflow key={track.flagId} api={api} gateway={gateway} workspaceId={workspace?.id ?? ""} track={track} scan={target} model={state!.model}
         workspace={workspaceName} act={act} update={result => { setState(result); setPaused(false) }}
         busy={busy} shared={showShared} />}
-      {target && !track && typeof panel?.view === "number" && <Evidence api={api} scan={target} index={panel.view} proceed={() => showFinding(target)} />}
+      {target && !track && typeof panel?.view === "number" && <Evidence gateway={gateway} workspaceId={workspace?.id ?? ""} scan={target} index={panel.view} proceed={() => showFinding(target)} />}
       {target && panel?.view === "stop" && <>
         <p>{inProgress(target) ? "Stop the current work and keep partial evidence locally? A stopped verification cannot create a Finding." :
           "The work has already finished."}</p>
@@ -381,13 +355,12 @@ function LiveReview({ context, sharedView = false, mine = false }: { context: Pa
         })}>Stop work</Button>
       </>}
       {panel?.view === "receipt" && <>
-        <Projection api={api} owner={state?.account.owner} finding={panel.finding} history={panel.history} workspace={workspaceName} publishedAt={panel.publishedAt} />
-        {panel.before && <Button disabled={busy} variant="outline"
-          onClick={() => loadDetail(panel.finding.scanId, panel.finding.findingId, panel.before ?? undefined)}>Load older history</Button>}
+        <Projection own={panel.finding.owner === state?.account.owner} finding={panel.finding} workspace={workspaceName} publishedAt={panel.publishedAt}
+          excerpt={<LocalExcerpt showLocation={false} key={panel.finding.findingId} gateway={gateway} workspaceId={workspace?.id ?? ""} finding={panel.finding} />} />
         <Button variant="outline" disabled={busy} onClick={showShared}>Workspace findings <ArrowRight /></Button>
       </>}
       {approve?.finding && <>
-        <Projection api={api} owner={state?.account.owner} finding={approve.finding} workspace={workspaceName} />
+        <Projection own={approve.finding.owner === state?.account.owner} finding={approve.finding} workspace={workspaceName} />
         <Button variant="contrast" disabled={busy} onClick={() => void act(async () => {
           const result = await api("publish", { scanId: approve.manifest.scanId, digest: approve.step.projectionHash })
           setState(result)

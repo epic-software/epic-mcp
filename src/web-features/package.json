@@ -166,12 +166,34 @@
       "epic-source": "./knowledge-index/fixtures/*.json",
       "default": "./dist/knowledge-index/fixtures/*.json"
     },
-    "./knowledge-index/index-styles.css": "./knowledge-index/index-styles.css"
+    "./knowledge-index/index-styles.css": "./knowledge-index/index-styles.css",
+    "./reviews": {
+      "epic-source": "./reviews/workspace-findings.tsx",
+      "types": "./dist/reviews/workspace-findings.d.ts",
+      "default": "./dist/reviews/workspace-findings.js"
+    },
+    "./reviews/gateway": {
+      "epic-source": "./reviews/gateway.ts",
+      "types": "./dist/reviews/gateway.d.ts",
+      "default": "./dist/reviews/gateway.js"
+    },
+    "./reviews/payloads": {
+      "epic-source": "./reviews/payloads.ts",
+      "types": "./dist/reviews/payloads.d.ts",
+      "default": "./dist/reviews/payloads.js"
+    },
+    "./reviews/finding-parts": {
+      "epic-source": "./reviews/finding-parts.tsx",
+      "types": "./dist/reviews/finding-parts.d.ts",
+      "default": "./dist/reviews/finding-parts.js"
+    },
+    "./reviews/reviews-styles.css": "./reviews/reviews-styles.css"
   },
   "files": [
     "dist",
     "backlog/typography.css",
-    "knowledge-index/index-styles.css"
+    "knowledge-index/index-styles.css",
+    "reviews/reviews-styles.css"
   ],
   "devDependencies": {
     "@types/react": "^19.3.4",

@@ -30,6 +30,7 @@
     "*.tsx",
     "backlog",
     "designer",
-    "knowledge-index"
+    "knowledge-index",
+    "reviews"
   ]
 }

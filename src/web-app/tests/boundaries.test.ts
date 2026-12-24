@@ -164,7 +164,7 @@ test("no text of a shared package names a tool, because another shell has none",
 
 test("each shared feature is under the rules of the shared packages", () => {
   const covered = new Set(files(shared[1].root).filter(file => /\.tsx?$/.test(file)).map(file => relative(shared[1].root, file).split(sep)[0]))
-  for (const feature of ["backlog", "designer", "knowledge-index"]) assert.ok(covered.has(feature), feature)
+  for (const feature of ["backlog", "designer", "knowledge-index", "reviews"]) assert.ok(covered.has(feature), feature)
 })
 
 test("feature CSS scopes selectors to its own DOM and never reaches into body", () => {
