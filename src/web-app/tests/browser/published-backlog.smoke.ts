@@ -104,6 +104,8 @@ test("the published Backlog keeps a proposal, a gated milestone and evidence acr
       .toEqual(["Silkscreen 400"])
     const supporting = dialog.getByRole("button", { name: /R1.*Keep all rows/ })
     const body = dialog.getByRole("region", { name: "Record details" })
+    // Playwright scrolls a link that is partly outside the window before it clicks, and that would move the place this test compares.
+    await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
     await body.evaluate(el => { el.scrollTop = el.scrollHeight })
     await supporting.focus()
     const offset = await body.evaluate(el => el.scrollTop)

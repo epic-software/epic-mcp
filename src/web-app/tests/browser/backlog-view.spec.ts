@@ -434,6 +434,32 @@ test("an open record is a location: it has an address, and back and forward foll
   await expect(sheet.getByRole("button", { name: "Back", exact: true })).toHaveCount(0)
 })
 
+test("Back returns to the place in a record that was left while its sheet still slid in", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 })
+  await page.goto("/backlog-view.html")
+  await page.addStyleTag({ content: "[data-slot=sheet-content] { animation-duration: 20s !important }" })
+  await page.getByRole("table").getByRole("button", { name: /Review/ }).first().click()
+  const body = page.getByRole("dialog").getByRole("region", { name: "Record details" })
+  const link = body.getByRole("button", { name: /R1/ }).first()
+  // The events of the page itself, because a click of Playwright scrolls the link that is still outside the window.
+  const offset = await link.evaluate((element: HTMLElement) => {
+    const area = element.closest("[aria-label='Record details']")!
+    area.scrollTop += element.getBoundingClientRect().top - area.getBoundingClientRect().top - 40
+    const { scrollTop } = area
+    element.focus({ preventScroll: true })
+    element.click()
+    return scrollTop
+  })
+  expect(offset).toBeGreaterThan(0)
+  const back = page.getByRole("button", { name: "Back", exact: true })
+  await expect(back).toBeAttached()
+  await expect(body).toHaveJSProperty("scrollTop", 0)
+  await back.evaluate((element: HTMLElement) => element.click())
+  await expect(link).toBeFocused()
+  await expect(body).toHaveJSProperty("scrollTop", offset)
+  expect(await page.getByRole("dialog").evaluate(element => element.getAnimations()[0]?.playState)).toBe("running")
+})
+
 test("a link to a record that the plan does not have says so and can be closed", async ({ page }) => {
   await page.goto("/backlog-view.html?kind=gate&id=elsewhere")
   const sheet = page.getByRole("dialog")
