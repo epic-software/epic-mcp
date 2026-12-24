@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Backlog, useBacklogCatalog, type BacklogLocation } from "@epic/web-features/backlog"
+import { isRecordKind } from "@epic/web-features/backlog/rows"
 import { createBacklogMemory } from "@epic/web-features/backlog/memory"
 import { GatewayError } from "@epic/web-features/errors"
 import { HostCapabilitiesProvider, type HostCapabilities } from "@epic/web-features/host"
@@ -31,14 +32,36 @@ if (params.has("empty")) {
 }
 if (params.has("unavailable")) gateway.failNext("read", new GatewayError("rejected", "The backlog is unavailable."))
 
+/** The location that the address names, as a shell with a router reads it. */
+function address(): BacklogLocation {
+  const query = new URLSearchParams(window.location.search)
+  const [kind, id] = [query.get("kind"), query.get("id")]
+  return { workspaceId: query.get("workspace") ?? undefined, backlogId: query.get("plan") ?? undefined,
+    record: isRecordKind(kind) && id ? { kind, id } : undefined }
+}
+
 function View() {
   const catalog = useBacklogCatalog(gateway)
-  const [place, setPlace] = useState<BacklogLocation>()
+  const [place, setPlace] = useState<BacklogLocation | undefined>(address)
+  useEffect(() => {
+    const follow = () => setPlace(address())
+    window.addEventListener("popstate", follow)
+    return () => window.removeEventListener("popstate", follow)
+  }, [])
+  function go(to: BacklogLocation) {
+    const url = new URL(window.location.href)
+    for (const [name, value] of Object.entries({ workspace: to.workspaceId, plan: to.backlogId, kind: to.record?.kind, id: to.record?.id }))
+      if (value) url.searchParams.set(name, value)
+      else url.searchParams.delete(name)
+    window.history.pushState(null, "", url)
+    setPlace(to)
+  }
   const first = catalog.data?.workspaces[0]?.id
-  const at = place ?? { workspaceId: params.get("workspace") ?? first }
+  const at = { ...place, workspaceId: place?.workspaceId ?? first }
   return <Backlog gateway={gateway} catalog={catalog} location={at} navigation={{
-    openBacklog: to => { intents.push("open " + to.backlogId); if (!params.has("stay")) setPlace(to) },
-    openCreatedBacklog: to => { intents.push("created " + to.backlogId); setPlace(to) },
+    openBacklog: to => { intents.push("open " + to.backlogId); if (!params.has("stay")) go(to) },
+    openCreatedBacklog: to => { intents.push("created " + to.backlogId); go(to) },
+    openRecord: to => { intents.push("record " + (to.record ? to.record.kind + " " + to.record.id : "none")); go(to) },
   }} />
 }
 

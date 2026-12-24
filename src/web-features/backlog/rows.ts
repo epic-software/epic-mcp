@@ -5,6 +5,17 @@ export const tabs = {
   evidence: "Implementation", item: "Follow-up", milestone: "Milestones",
 } as const
 export type Tab = keyof typeof tabs
+
+/** One record of a plan, by the list that holds it and its ID there. */
+export interface BacklogRecord {
+  kind: Tab
+  id: string
+}
+
+/** Reads the kind of a record from outside, such as from an address. */
+export function isRecordKind(value: unknown): value is Tab {
+  return typeof value === "string" && Object.hasOwn(tabs, value)
+}
 export const statuses = ["Verified", "Partial", "Open"] as const
 export type Row = {
   id: string

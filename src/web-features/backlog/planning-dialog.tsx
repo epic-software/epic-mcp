@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent } from "react"
+import { useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowLeft, X } from "lucide-react"
 import { useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
@@ -8,22 +8,25 @@ import { errorMessage, GatewayError } from "../errors.ts"
 import { afterSave, Editor, prepare } from "./editor.tsx"
 import { refused, type Mutation, type View } from "./payloads.ts"
 import { Details } from "./details.tsx"
-import { tabs, type Panel, type Tab } from "./rows.ts"
+import { tabs, type BacklogRecord, type Panel, type Tab } from "./rows.ts"
 
 const titles = { gate: "gate", requirement: "requirement", item: "work item", evidence: "evidence", test: "acceptance test", milestone: "milestone",
   mapping: "gate mapping", scenario: "business scenario", baseline: "baseline", decision: "decision" }
 
 type Props = {
-  panel: Panel; data: View; destination: string; pending: boolean; close: () => void
+  /** The open record of the location, or else the editor of a new one. */
+  record?: BacklogRecord; draft?: Panel; openRecord: (record: BacklogRecord) => void
+  data: View; destination: string; pending: boolean; close: () => void
   save: (edit: Mutation, retry: boolean) => Promise<void>; saved: (kind: Tab) => void
 }
 
 type Position = { panel: Panel; offset: number; expanded: boolean[]; link?: string }
 
-export function PlanningSheet({ panel: first, destination, close, ...props }: Props) {
+export function PlanningSheet({ record, draft, openRecord, destination, close, ...props }: Props) {
   // A refresh may finish after the sheet opens. Keep the reviewed values and version together.
   const [data] = useState(props.data)
   const readOnly = useReadOnly()
+  const [first] = useState<Panel>(() => record ?? draft!)
   const [panel, setPanel] = useState(first)
   const [trail, setTrail] = useState<Position[]>([])
   const restore = useRef<Position | undefined>(undefined)
@@ -40,18 +43,38 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
   useOpenItems("detail", panel.id ? { items: [{ kind: panel.kind, ids: { id: panel.id } }] } : undefined)
   const title = titles[panel.kind]
   const prefix = panel.edit ? panel.id ? "Edit " : panel.kind === "decision" || panel.kind === "evidence" ? "Record " : "New " : ""
-  function open(next: Panel) {
-    const existing = trail.findIndex(entry => entry.panel.kind === next.kind && entry.panel.id === next.id && !next.edit)
-    if (existing >= 0) {
-      restore.current = trail[existing]
-      setTrail(trail.slice(0, existing))
-    } else {
-      const active = document.activeElement
-      const expanded = Array.from(body.current?.querySelectorAll("details") ?? [], detail => detail.open)
-      setTrail([...trail, { panel, expanded, offset: body.current?.scrollTop ?? 0, link: active instanceof HTMLElement ? active.dataset.backlogLink : undefined }])
-    }
-    setPanel(next)
+  function position(): Position {
+    const active = document.activeElement
+    const expanded = Array.from(body.current?.querySelectorAll("details") ?? [], detail => detail.open)
+    return { panel, expanded, offset: body.current?.scrollTop ?? 0, link: active instanceof HTMLElement ? active.dataset.backlogLink : undefined }
   }
+  function open(next: Panel) {
+    if (next.edit) {
+      setTrail([...trail, position()])
+      setPanel(next)
+    } else if (next.id) openRecord({ kind: next.kind as Tab, id: next.id })
+  }
+  function endDraft() {
+    setDirty(false)
+    setDiscard(undefined)
+    setError("")
+    setUncertain(undefined)
+  }
+
+  // The location decides which record is open. It also moves without a click here, as when a person goes back or forward.
+  const follow = useEffectEvent((next: BacklogRecord) => {
+    const shown = panel.edit ? trail.at(-1)?.panel : panel
+    if (shown?.kind === next.kind && shown.id === next.id) return
+    // The sheet still shows the record that is left, so its place can be kept. An editor is not a place to return to.
+    const passed = panel.edit ? trail : [...trail, position()]
+    const existing = passed.findIndex(entry => entry.panel.kind === next.kind && entry.panel.id === next.id)
+    restore.current = passed[existing]
+    setTrail(existing >= 0 ? passed.slice(0, existing) : passed)
+    setPanel(next)
+    endDraft()
+  })
+  const { kind: recordKind, id: recordId } = record ?? {}
+  useLayoutEffect(() => { if (recordKind && recordId) follow({ kind: recordKind, id: recordId }) }, [recordKind, recordId])
 
   // Related records share a sheet. Back must take the reader to the same link in a long list.
   useLayoutEffect(() => {
@@ -74,13 +97,11 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
   function leave(direction: "back" | "close") {
     const previous = direction === "back" && trail.at(-1)
     if (!previous) return close()
+    if (!panel.edit) return open(previous.panel)
     setTrail(trail.slice(0, -1))
     restore.current = previous
     setPanel(previous.panel)
-    setDirty(false)
-    setDiscard(undefined)
-    setError("")
-    setUncertain(undefined)
+    endDraft()
   }
 
   function requestClose(direction: "back" | "close") {

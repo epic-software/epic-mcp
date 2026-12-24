@@ -34,7 +34,7 @@ const gateway = createBacklogMemory()
 function Plan() {
   const catalog = useBacklogCatalog(gateway)
   return <Backlog gateway={gateway} catalog={catalog} location={{ workspaceId: catalog.data?.workspaces[0].id }}
-    navigation={{ openBacklog() {}, openCreatedBacklog() {} }} />
+    navigation={{ openBacklog() {}, openCreatedBacklog() {}, openRecord() {} }} />
 }
 createRoot(document.getElementById("root")!).render(<><Button variant="destructive">Packed</Button><Plan /></>)
 `

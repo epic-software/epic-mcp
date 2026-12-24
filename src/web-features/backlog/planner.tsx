@@ -8,7 +8,7 @@ import { useReadOnly } from "../host.tsx"
 import type { Mutation, View } from "./payloads.ts"
 import { BacklogHeader } from "./backlog-header.tsx"
 import { PlanningSheet } from "./planning-dialog.tsx"
-import { bucket, planningRows, statuses, tabs, type Panel, type Row, type Tab } from "./rows.ts"
+import { bucket, planningRows, statuses, tabs, type BacklogRecord, type Panel, type Row, type Tab } from "./rows.ts"
 import { Status } from "./status.tsx"
 import { Summary, Coverage } from "./summary.tsx"
 
@@ -23,16 +23,18 @@ const columns = {
 const action = { milestone: "New milestone", gate: "New gate", requirement: "New requirement", test: "New test", evidence: "Record evidence", item: "New item" }
 const selectClass = "h-9 max-w-full rounded-lg border border-input bg-background focus-visible:outline-2 focus-visible:outline-ring px-2 text-sm shadow-xs"
 
-type Props = { select: (id: string) => void; data: View; destination: string; pending: boolean; save: (edit: Mutation, retry: boolean) => Promise<void>; reload: () => void }
+type Props = { select: (id: string) => void; record?: BacklogRecord; openRecord: (record?: BacklogRecord) => void; data: View; destination: string; pending: boolean; save: (edit: Mutation, retry: boolean) => Promise<void>; reload: () => void }
 
 export function Planner(props: Props) {
-  const { data, destination, pending } = props
+  const { data, destination, pending, record, openRecord } = props
   const readOnly = useReadOnly()
   const [tab, setTab] = useState<Tab>(data.plan.milestones.length ? "gate" : "item")
   const [milestone, setMilestone] = useState("")
   const [filter, setFilter] = useState("")
   const [workspaceScope, setWorkspaceScope] = useState(false)
-  const [panel, setPanel] = useState<Panel>()
+  // The editor of a new record. An open record is a location instead, and takes the place of the editor.
+  const [draft, setDraft] = useState<Panel>()
+  if (record && draft) setDraft(undefined)
   const rows = useMemo(() => planningRows(data, milestone), [data, milestone])
   const listing = workspaceScope && tab === "requirement" && !milestone ? { ...rows, requirement: rows.workspaceRequirements } : rows
   const selected = data.plan.milestones.find(m => m.id === milestone)
@@ -43,7 +45,7 @@ export function Planner(props: Props) {
     setWorkspaceScope(false)
   }
   function create(kind: Tab) {
-    setPanel({ kind, edit: true, milestoneId: milestone || undefined })
+    setDraft({ kind, edit: true, milestoneId: milestone || undefined })
   }
   const empty = !data.plan.milestones.length && !data.plan.items.length && !rows.requirement.length
   const backlog = data.backlogs.find(b => b.id === data.backlogId)!
@@ -65,7 +67,7 @@ export function Planner(props: Props) {
     {selected && review && <div className="flex flex-wrap items-center gap-3 rounded-xl border bg-muted/40 px-4 py-2 text-sm">
       <strong>{selected.title}</strong><Status value={review.state} />
       <span className="flex-1 text-muted-foreground">{review.blockers[0] ?? selected.outcome}{review.blockers.length > 1 && " +" + (review.blockers.length - 1)}</span>
-      <Button variant="outline" size="sm" onClick={() => setPanel({ kind: "milestone", id: selected.id })}>Review milestone</Button>
+      <Button variant="outline" size="sm" onClick={() => openRecord({ kind: "milestone", id: selected.id })}>Review milestone</Button>
     </div>}
     {!empty && <Summary rows={rows} show={show} />}
     {empty && <section className="rounded-xl border bg-accent p-6 text-accent-foreground">
@@ -89,13 +91,14 @@ export function Planner(props: Props) {
             <option value="workspace">Entire workspace ({rows.workspaceRequirements.length})</option>
           </select>
         </label>}
-        <Listing key={tab + milestone + filter + workspaceScope} tab={tab} rows={listing} filter={filter} open={setPanel}
+        <Listing key={tab + milestone + filter + workspaceScope} tab={tab} rows={listing} filter={filter} open={openRecord}
           pending={pending} create={create} clear={() => setFilter("")} />
       </TabsContent>
     </Tabs>
     <p className="text-xs leading-5 text-muted-foreground">Verification measures evidence. A milestone needs a separate decision on each required gate. Failed, stale and unchecked results count as open.</p>
-    {panel && <PlanningSheet {...props} destination={destination + " · " + backlog.name} panel={panel} close={() => setPanel(undefined)}
-      saved={kind => { setPanel(undefined); setMilestone(""); show(kind); setWorkspaceScope(kind === "requirement"); props.reload() }} />}
+    {(record || draft) && <PlanningSheet key={record ? "record" : "draft"} {...props} destination={destination + " · " + backlog.name} draft={draft}
+      close={() => { setDraft(undefined); if (record) openRecord() }}
+      saved={kind => { setDraft(undefined); if (record) openRecord(); setMilestone(""); show(kind); setWorkspaceScope(kind === "requirement"); props.reload() }} />}
   </>
 }
 
@@ -113,7 +116,7 @@ function exportRows(tab: Tab, rows: Row[]) {
 function values(row: Row) { return [row.title, row.status, row.related, row.detail] }
 
 function Listing({ tab, rows, filter, open, create, clear, pending }: {
-  tab: Tab; rows: Record<Tab, Row[]>; filter: string; open: (panel: Panel) => void; create: (tab: Tab) => void; clear: () => void; pending: boolean
+  tab: Tab; rows: Record<Tab, Row[]>; filter: string; open: (record: BacklogRecord) => void; create: (tab: Tab) => void; clear: () => void; pending: boolean
 }) {
   const readOnly = useReadOnly()
   const [query, setQuery] = useState("")

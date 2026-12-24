@@ -43,6 +43,8 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
   const item = kind === "item" && plan.items.find(i => i.id === id)
   const requirement = kind === "requirement" && data.requirements.find(r => r.id === id)
   const evidence = kind === "evidence" && plan.evidence.find(e => e.observation.id === id)
+  if (!milestone && !gate && !test && !item && !requirement && !evidence)
+    return <p role="status" className="text-sm">This backlog has no record {id}. It may be in another backlog.</p>
   const criterion = gate ? gate.criterion : test ? test.criterion : evidence ? evidence.observation.summary : undefined
   const title = milestone ? milestone.title : gate ? gate.title : test ? test.title : item ? item.title : requirement ? requirement.description
     : evidence ? evidence.observation.stage + " evidence" : undefined

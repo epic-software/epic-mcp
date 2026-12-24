@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Backlog, useBacklogCatalog, type BacklogLocation, type BacklogNavigation } from "@epic/web-features/backlog"
+import { Backlog, useBacklogCatalog, type BacklogLocation, type BacklogNavigation, type BacklogRecordLocation } from "@epic/web-features/backlog"
 import { HostCapabilitiesProvider, type HostCapabilities } from "@epic/web-features/host"
 import { useModelContextReporter } from "@epic/web-ui/components/model-context"
 import { href, route } from "@epic/web-ui/router"
@@ -24,6 +24,8 @@ function BacklogPage({ context }: { context: PageContext }) {
   const preferred = workspace?.id ?? requestedWorkspaceId
   const current = workspaces?.find(w => w.id === (picked?.preferred === preferred ? picked?.id ?? preferred : preferred))
     ?? ((!picked || picked.preferred !== preferred) ? workspaces?.[0] : undefined)
+  // The widget has no address for a record, so the open one lives here.
+  const [opened, setOpened] = useState<BacklogRecordLocation>()
   const register = useContext(RegisterViewPicker)
   const latest = useRef(context)
   useLayoutEffect(() => { latest.current = context })
@@ -33,7 +35,10 @@ function BacklogPage({ context }: { context: PageContext }) {
       usesSharedWorkspace: false,
       navigation: workspaces?.length ? { current, workspaces, onSelect: id => {
         if (id === current?.id) return
-        latest.current.leavePage(() => setPicked({ id, preferred }))
+        latest.current.leavePage(() => {
+          setPicked({ id, preferred })
+          setOpened(undefined)
+        })
       } } : undefined,
     })
     return () => register(undefined)
@@ -41,11 +46,17 @@ function BacklogPage({ context }: { context: PageContext }) {
 
   // The plan a person opened in each workspace, for as long as the page lives.
   const [plans, setPlans] = useState<Record<string, string>>({})
-  const location: BacklogLocation = current ? { workspaceId: current.id, backlogId: plans[current.id] } : {}
-  const open = ({ workspaceId, backlogId }: Required<BacklogLocation>) => setPlans(previous => ({ ...previous, [workspaceId]: backlogId }))
+  const backlogId = current && plans[current.id]
+  const record = opened?.workspaceId === current?.id && opened?.backlogId === backlogId ? opened?.record : undefined
+  const location: BacklogLocation = current ? { workspaceId: current.id, backlogId, record } : {}
+  const open = (to: BacklogRecordLocation) => {
+    setPlans(previous => ({ ...previous, [to.workspaceId]: to.backlogId }))
+    setOpened(to)
+  }
   const navigation: BacklogNavigation = {
     openBacklog: to => context.leavePage(() => open(to)),
     openCreatedBacklog: open,
+    openRecord: open,
     hold: context.holdWorkspaceSelection,
   }
   const reporter = useModelContextReporter()
