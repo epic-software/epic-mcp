@@ -27,20 +27,34 @@ internal static partial class WebPayload
         await MatchAsync(tool, scenario, normalize?.Invoke(value) ?? value, cancellationToken);
     }
 
-    private static async Task MatchAsync(string tool, string scenario, JsonElement actual, CancellationToken cancellationToken)
+    /// <summary>
+    /// Compares the tool payload with the canonical envelope that a shared frontend package publishes for every adapter.
+    /// </summary>
+    internal static async Task MatchPackageAsync(string feature, string operation, CallToolResult result,
+        IReadOnlyDictionary<string, string> replacements, CancellationToken cancellationToken)
     {
-        string folder = Path.Combine(RepositoryPaths.Root, "tests", "Payloads", tool);
-        string file = Path.Combine(folder, scenario + ".json");
+        string file = Path.Combine(RepositoryPaths.Root, "src", "web-features", feature, "fixtures", operation + ".json");
+        await MatchFileAsync(file, feature + "/" + operation, Normalize(await ReadAsync(result), replacements), cancellationToken);
+    }
+
+    private static async Task MatchFileAsync(string file, string name, JsonElement actual, CancellationToken cancellationToken)
+    {
         if (Environment.GetEnvironmentVariable("EPIC_REGENERATE_WEB_PAYLOADS") == "1")
         {
-            Directory.CreateDirectory(folder);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             string formatted = JsonSerializer.Serialize(actual, s_fixtureJson);
             await File.WriteAllTextAsync(file, formatted.ReplaceLineEndings("\r\n") + "\r\n", cancellationToken);
         }
 
         string expected = await File.ReadAllTextAsync(file, cancellationToken);
         await Assert.That(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual.GetRawText())))
-            .IsTrue().Because($"The {tool}/{scenario} wire payload changed. Expected {expected}; received {actual.GetRawText()}");
+            .IsTrue().Because($"The {name} wire payload changed. Expected {expected}; received {actual.GetRawText()}");
+    }
+
+    private static async Task MatchAsync(string tool, string scenario, JsonElement actual, CancellationToken cancellationToken)
+    {
+        string file = Path.Combine(RepositoryPaths.Root, "tests", "Payloads", tool, scenario + ".json");
+        await MatchFileAsync(file, tool + "/" + scenario, actual, cancellationToken);
         if (Environment.GetEnvironmentVariable("EPIC_WEB_PAYLOAD_CAPTURE_DIR") is { } directory && s_captured.TryAdd(tool + "/" + scenario, 0))
         {
             lock (s_captureLog)

@@ -461,6 +461,77 @@ public sealed class ConnectedBacklogTests : IDisposable
     }
 
     /// <summary>
+    /// Another repository builds its adapter against these envelopes, so every optional member carries a value here.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-wire")]
+    public async Task ConnectedTools_ReturnTheEnvelopesOfTheSharedPackage(CancellationToken cancellationToken)
+    {
+        string shared = Path.Combine(_directory.Path, "envelopes.db");
+        await Prepare(shared, cancellationToken);
+        await Prepare(Local, cancellationToken);
+        await using WebApplication host = Server(shared, designer: true);
+        await host.StartAsync(cancellationToken);
+        IDesignerDefinitions definitions = host.Services.GetRequiredService<IDesignerDefinitions>();
+        IDesignerProcesses processes = host.Services.GetRequiredService<IDesignerProcesses>();
+        string domain = (await definitions.SaveDomainAsync(Workspace, null, new("Orders", "Track customer orders.", null, null, null, "Draft"), cancellationToken)).Id;
+        _ = await processes.SaveScenarioAsync(new(Workspace, domain, "new-order", "New order",
+            new("Acquire an order", new(["Customer exists"], []), new("Sales", "Customer requests a quote",
+                ["Customer reference"], ["Read an incoming order"]), ["Order placed"], [], [], "Acquisition")), cancellationToken);
+        using var transport = new HostTransport(new Loopback(new Uri(host.Urls.Single())), TimeSpan.FromSeconds(30));
+        Task<CallToolResult> Call(string tool, object args) => Invoke(transport, tool, args, cancellationToken);
+        Task<CallToolResult> Read() => Call("backlog_read", new { storage = "connected", workspaceId = Workspace });
+        async Task<CallToolResult> Change(Func<Guid, string, PlanChange> edit, Guid? operation = null)
+        {
+            string version = Data<BacklogView>(await Read()).Version;
+            CallToolResult result = await Call("backlog_change",
+                new { storage = "connected", workspaceId = Workspace, change = edit(operation ?? Guid.NewGuid(), version) });
+            _ = Data<PlanReceipt>(result);
+            return result;
+        }
+
+        Task Match(string operation, CallToolResult result, params (string Generated, string Fixed)[] replacements) =>
+            WebPayload.MatchPackageAsync("backlog", operation, result,
+                replacements.ToDictionary(r => r.Generated, r => r.Fixed, StringComparer.Ordinal), cancellationToken);
+
+        await Match("catalog", await Call("backlog_catalog", new { storage = "connected" }));
+        await Match("requirement-save", await Call("backlog_requirement_save", new
+        {
+            storage = "connected",
+            workspaceId = Workspace,
+            requirement = new RequirementChange(new Guid("20000000-0000-0000-0000-000000000001"), "r1", "Retain the export")
+        }));
+
+        _ = await Change((id, version) => new(id, version, Milestone: new("m0", "Discovery")));
+        await Match("change", await Change((id, version) => new(id, version,
+            Milestone: new("m1", "Pilot", "2030-06-30", "Two teams export their orders", "Delivery", ["m0"])),
+            new Guid("20000000-0000-0000-0000-000000000002")));
+        _ = await Change((id, version) => new(id, version, Scenario: new("R1", domain, "new-order")));
+        _ = await Change((id, version) => new(id, version, Gate: new("g1", "m1", "Review", "Export opens",
+            [new("R1", "Explicit", true, "Agreement", "The pilot team depends on it")], "Quality")));
+        _ = await Change((id, version) => new(id, version, Test: new("t1", "g1", "Open export", "All rows present", "R1", "EXP-1")));
+        _ = await Change((id, version) => new(id, version, Baseline: new("m1", "Agreed")));
+        _ = await Change((id, version) => new(id, version, Item: new("i1", "Choose a format", "Question", "Completed")));
+        _ = await Change((id, version) => new(id, version, Item: new("i2", "Check format", "Work", "In progress",
+            "Compare the columns", "m1", "g1", "Delivery", "2030-06-01", "High", true, ["R1"], ["i1"],
+            "A sample of the old export", "The columns match", "Meeting notes")));
+        _ = await Change((id, version) => new(id, version, Item: new("i3", "Print the export", State: "Superseded", SupersededBy: "i2")));
+        _ = await Change((id, version) => new(id, version, Evidence: new("e1", "g1", "Requirement", "R1", "Implementation", "Implemented",
+            "Export is built", "Pull request", "Development")));
+        _ = await Change((id, version) => new(id, version, Evidence: new("e2", "g1", "Test", "t1", "Verification", "Verified",
+            "All rows present", "Run log", "Pilot", "4f8a2c1", "2099-12-31", "2026-01-01")));
+        _ = await Change((id, version) => new(id, version, CreateBacklog: "Mobile"), new Guid("20000000-0000-0000-0000-000000000003"));
+
+        BacklogView review = Data<BacklogView>(await Read());
+        var decision = new ReviewDecision(new Guid("20000000-0000-0000-0000-000000000004"), review.Version, "m1",
+            review.Readiness.Single(r => r.GateId == "g1").Scope, "Rejected", "The export is incomplete", "g1");
+        await Match("decide", await Call("backlog_decide", new { storage = "connected", workspaceId = Workspace, decision }));
+        CallToolResult complete = await Read();
+        await Match("read", complete, (Data<BacklogView>(complete).Version, "version"), (domain, "orders"));
+        await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// A matching canonical ID does not prove that the reply belongs to this edit.
     /// </summary>
     [Test]
