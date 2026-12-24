@@ -146,6 +146,36 @@ The [Index view](../src/web-features/knowledge-index/knowledge-index.tsx) works 
 
 Component tests use the [in-memory gateway](../src/web-features/knowledge-index/memory.ts). `creates`, `uploads`, `dossierEditing` and `summaries` set to false leave their members out.
 
+## Shared Reviews
+
+The [view of the workspace findings](../src/web-features/reviews/workspace-findings.tsx) works on any [ReviewGateway](../src/web-features/reviews/gateway.ts). It only reads. Private flags, pull requests and scans stay in the app. The [MCP adapter](../src/web-app/src/features/reviews/findings-gateway.ts) sends every read through the tool `reviews_live_read`.
+
+| Operation | Action of the tool | Answer |
+| --- | --- | --- |
+| `findings` | `shared` | At most 25 rows, newest activity first, and `next` |
+| `finding` | `detail` | The approved finding, `publishedAt`, at most 25 history entries and `before` |
+| `excerpt` (optional) | `excerpt` | Code of the reviewed commit, or null |
+
+- `next` is an opaque cursor. An adapter passes it on unchanged and answers a repeated row as it came: the view shows a finding once. A cursor that is malformed or belongs to another workspace is a refusal, and the adapter does not start again by itself. The list stays, and Refresh reads the first page.
+- `next` and `before` are null at the end, never absent. The author of a row or an entry can be null or absent. The view then writes "Workspace member", or "You" when the adapter sets `own`.
+- A finding can arrive without `owner` and `repository`. `repository` is a fingerprint, so the view shows a repository only with a `repositoryName`.
+- An answer belongs to its request. The adapter compares the scan and the finding, GUIDs without regard to case. A difference is an `invalid-response`. In the app a finding names the workspace of its host, which can differ from the workspace that is open on the PC. An adapter that reads one server also compares the workspace.
+- A `GatewayError` with the member `account` says that the reader became another one since the first page. The view drops what it shows and reads the first page again.
+- Titles, impacts and names are text. The view never renders them as Markdown or HTML.
+- The gateway has no subscription. The view reads when it opens, on Refresh and when the person asks for more.
+- The [conformance suite](../src/web-features/reviews/conformance.ts) has the options `hosted` and `wording`, as for Backlog, and `excerpt` for a shell without a checkout. It has 30 cases, 23 without `excerpt`, and 21 without `excerpt` and `hosted`. The fake transport reads the workspace, the cursor, the scan, the finding, the place in the history and the digest from each request and hands them to the suite as `place`.
+- The [fixtures](../src/web-features/reviews/fixtures) hold the reads in the form of the gateway, and their finding is the one of the [signed wire fixture](../tests/Contracts/reviews-api/signed-update.json). A [contract test](../tests/Epic.ContractTests/ReviewEnvelopeTests.cs) reads them through the client of the PC. Their finding has an `owner` and a `repository`, because the shared parsers accept both.
+
+### What a shell must do to show Reviews
+
+1. Implement `ReviewGateway` over its own transport with the [shared parsers](../src/web-features/reviews/payloads.ts), leave `excerpt` out without a checkout, and pass `reviewConformance`. Keep one gateway object as long as its server and its reader stay the same: a new one starts with no findings.
+2. Pass the `workspace` with its ID and its name. The open finding and the loaded pages are state of the view and in no location.
+3. Pass `navigation` for links to its other pages of Reviews and `footer` for what belongs below the list, when it has them.
+4. Render inside `ThemeProvider` and an element with `data-epic-ui`, and load the shared stylesheets and `@epic/web-features/reviews/reviews-styles.css`. Let Tailwind read the features.
+5. Provide the [host capabilities](../src/web-features/host.tsx) that differ from the defaults. `origin.reviews.findings` says that a finding was checked on the PC of its author and approved by a person, and that the server did not read the code. `unavailable.reviews.excerpt` says where the code can be seen, in the place of the code. `unavailable.reviews.findings` stands in the place of the list, and the view then calls nothing. No flag of `writes` belongs to Reviews.
+
+Component tests use the [in-memory gateway](../src/web-features/reviews/memory.ts). `excerpt` set to false leaves that member out, and `pageSize` makes the pages smaller.
+
 ## .NET acceptance verification
 
 - Use `dotnet test --project tests/Epic.Reviews.Tests/Epic.Reviews.Tests.csproj -c Release` for the module-owned Reviews catalog. Use `./epic.ps1 test -Suite dotnet` for the default solution, `./epic.ps1 test -Suite integration` for published hosts and `./epic.ps1 test -Suite all` for all repository checks. See the [test execution contract](../tests/README.md).
