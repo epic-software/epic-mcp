@@ -119,15 +119,17 @@ const readTools = ["index_catalog", "index_sources", "index_document_read", "ind
 type ReadTool = typeof readTools[number]
 const isReadTool = (tool: string): tool is ReadTool => (readTools as readonly string[]).includes(tool)
 
-// The host names workspaces, documents, dossiers, revisions and pages by a GUID in its hyphenated form, and an index by
-// a short key. Only these forms are sent, so no part of a path can be a dot segment or carry a separator.
+// The host names workspaces, dossiers, revisions and pages by a GUID in its hyphenated form, an index by a short key and
+// a document by eight characters of an alphabet without i, l, o and u. Only these forms are sent, so no part of a path
+// can be a dot segment or carry a separator.
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const shortKey = /^[a-z0-9-]{1,20}$/
-type PathArgument = "workspaceId" | "shortKey" | "documentId" | "dossierId" | "revisionId" | "pageId"
+const documentId = /^[0-9abcdefghjkmnpqrstvwxyz]{8}$/
+const pathForms = { workspaceId: guid, shortKey, documentId, dossierId: guid, revisionId: guid, pageId: guid }
 
-function pathArgument(args: Args, name: PathArgument) {
+function pathArgument(args: Args, name: keyof typeof pathForms) {
   const value = args[name]
-  if (typeof value !== "string" || !(name === "shortKey" ? shortKey : guid).test(value))
+  if (typeof value !== "string" || !pathForms[name].test(value))
     throw unanswerable("Epic cannot read this from the host: " + name + " is not one the host can have.", name)
   return value
 }

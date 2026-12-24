@@ -11,11 +11,11 @@ const view = { origin: "https://host.example", ticket, expiresAt: "2026-12-15T11
 const before = Date.parse("2026-12-15T10:00:00Z")
 const base = "https://host.example/api/view/index"
 const ws = "10000000-0000-0000-0000-000000000010"
-const doc = "20000000-0000-0000-0000-000000000001"
+const doc = "ab12cd34"
 const dos = "20000000-0000-0000-0000-000000000002"
 const rev = "20000000-0000-0000-0000-000000000003"
 const pg = "20000000-0000-0000-0000-000000000004"
-const src = "20000000-0000-0000-0000-000000000005"
+const src = "0wxyz987"
 const endedMessage = "Epic's access to the host has ended. Ask in the chat to open Epic again."
 
 type Sent = { url: string; init: RequestInit }
@@ -554,6 +554,18 @@ test("a short key longer than 20 characters fails without a request", async () =
 
   assert.deepEqual({ sent: host.sent, member: failure.member }, { sent: [], member: "shortKey" })
 })
+
+// A document has a short ID of its own form, which is no GUID. See DocumentId on the server.
+for (const documentId of ["20000000-0000-0000-0000-000000000001", "ab12cd3", "ab12cd345", "AB12CD34", "ab12cdil"]) {
+  test(`a document ID ${documentId}, which no document has, fails without a request`, async () => {
+    const host = surface()
+
+    const failure = await rejection(clientOf(host.reads).call("index_document_read",
+      { workspaceId: ws, shortKey: "wire", documentId, storage: "connected" }, passThrough))
+
+    assert.deepEqual({ sent: host.sent, code: failure.code, member: failure.member }, { sent: [], code: "EPICVIEW400", member: "documentId" })
+  })
+}
 
 test("a GUID in uppercase is sent as given", async () => {
   const upper = ws.toUpperCase().replace(/0/g, "A")

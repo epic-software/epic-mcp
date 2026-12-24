@@ -8,7 +8,7 @@ import { test } from "./fixtures/test"
 const origin = "https://host.example"
 const ticket = "browser_ticket_0123456789"
 const workspace = { id: "30000000-0000-0000-0000-000000000001", code: "RSH", name: "Research" }
-const documentId = "40000000-0000-0000-0000-000000000001"
+const documentId = "h0stn0te"
 const entry = (shortKey: string, title: string) => ({ workspaceId: workspace.id, shortKey, title, description: "" })
 const catalogPath = "/api/view/index/catalog?maxBytes=1048576"
 
