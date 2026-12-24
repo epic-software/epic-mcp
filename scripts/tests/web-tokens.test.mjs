@@ -14,8 +14,8 @@ const missing = {
   widget: ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--navigation-panel", "--status-backlog", "--status-done", "--status-done-bg",
     "--status-progress", "--status-progress-bg", "--status-todo", "--status-todo-bg", "--surface", "--surface-foreground", "--terminal", "--terminal-accent",
     "--terminal-foreground", "--terminal-muted", "--terminal-orange", "--terminal-success", "--top-navigation-border"],
-  brand: ["--action", "--action-foreground", "--code-background", "--code-foreground", "--code-gutter", "--code-highlight", "--popover", "--popover-foreground",
-    "--scenario-border", "--scenario-foreground", "--scenario-muted", "--scenario-panel", "--scenario-surface", "--syntax-keyword", "--syntax-name", "--syntax-string", "--syntax-value"],
+  brand: ["--code-background", "--code-foreground", "--code-gutter", "--code-highlight", "--scenario-border", "--scenario-foreground", "--scenario-muted", "--scenario-panel", "--scenario-surface",
+    "--syntax-keyword", "--syntax-name", "--syntax-string", "--syntax-value"],
 }
 
 test("the token mapping defines each utility once", () => {

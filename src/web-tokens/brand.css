@@ -17,6 +17,8 @@
   --foreground: #111113;
   --card: #ffffff;
   --card-foreground: #111113;
+  --popover: #ffffff;
+  --popover-foreground: #111113;
   --surface: #f8fafc;
   --navigation-panel: #f1f5f9;
   --surface-foreground: #111113;
@@ -24,6 +26,8 @@
   --muted-foreground: #626873;
   --primary: #0369a1;
   --primary-foreground: #ffffff;
+  --action: #111113;
+  --action-foreground: #f8fafc;
   --accent: #e0f2fe;
   --accent-foreground: #1e293b;
   --destructive: #b91c1c;
@@ -115,6 +119,8 @@
   --foreground: #fafafa;
   --card: #171718;
   --card-foreground: #fafafa;
+  --popover: #171718;
+  --popover-foreground: #fafafa;
   --surface: #0a0a0b;
   --navigation-panel: #0a0a0b;
   --surface-foreground: #fafafa;
@@ -122,6 +128,8 @@
   --muted-foreground: #a1a1aa;
   --primary: #f4f4f5;
   --primary-foreground: #18181b;
+  --action: #fafafa;
+  --action-foreground: #0a0a0b;
   --accent: #262628;
   --accent-foreground: #fafafa;
   --destructive: #fca5a5;
