@@ -460,6 +460,50 @@ test("Back returns to the place in a record that was left while its sheet still 
   expect(await page.getByRole("dialog").evaluate(element => element.getAnimations()[0]?.playState)).toBe("running")
 })
 
+test("a record that is opened before the refresh after a save ends takes the new values, and an open editor keeps its own", async ({ page }) => {
+  await page.goto("/backlog-view.html")
+  const row = page.getByRole("table").getByRole("button", { name: /Review/ }).first()
+  await expect(row).toBeVisible()
+  await page.evaluate(() => {
+    const { gateway } = window.backlogView
+    const read = gateway.read.bind(gateway)
+    gateway.read = async (...request) => {
+      const view = await read(...request)
+      await new Promise<void>(resolve => window.addEventListener("answer", () => resolve(), { once: true }))
+      return view
+    }
+  })
+  const answer = () => page.evaluate(() => window.dispatchEvent(new Event("answer")))
+  const dialog = page.getByRole("dialog")
+  const refresh = page.getByRole("button", { name: "Refresh backlog", includeHidden: true })
+  async function rename(title: string) {
+    await dialog.getByRole("button", { name: "Edit", exact: true }).click()
+    await dialog.getByLabel("Title *").fill(title)
+    await dialog.getByRole("button", { name: "Save gate" }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(refresh).toBeDisabled()
+  }
+  await row.click()
+  await rename("Second review")
+  await row.click()
+  await expect(dialog.getByRole("heading", { name: "Review", exact: true })).toBeVisible()
+  await answer()
+  await expect(dialog.getByRole("heading", { name: "Second review", exact: true })).toBeVisible()
+
+  // What a person edits stays as it was, together with the version it was read with.
+  await rename("Third review")
+  await page.getByRole("table").getByRole("button", { name: /Second review/ }).first().click()
+  await dialog.getByRole("button", { name: "Edit", exact: true }).click()
+  await dialog.getByLabel("Owner").fill("Somebody")
+  await answer()
+  await expect(refresh).toBeEnabled()
+  await expect(dialog.getByLabel("Title *")).toHaveValue("Second review")
+  await expect(dialog.getByLabel("Owner")).toHaveValue("Somebody")
+  await dialog.getByRole("button", { name: "Back", exact: true }).click()
+  await dialog.getByRole("button", { name: "Discard draft" }).click()
+  await expect(dialog.getByRole("heading", { name: "Third review", exact: true })).toBeVisible()
+})
+
 test("a link to a record that the plan does not have says so and can be closed", async ({ page }) => {
   await page.goto("/backlog-view.html?kind=gate&id=elsewhere")
   const sheet = page.getByRole("dialog")

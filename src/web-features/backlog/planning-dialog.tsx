@@ -25,10 +25,12 @@ type Props = {
 type Position = { panel: Panel; offset: number; expanded: boolean[]; link?: string }
 
 export function PlanningSheet({ record, draft, openRecord, destination, close, ...props }: Props) {
-  // A refresh may finish after the sheet opens. Keep the reviewed values and version together.
-  const [data] = useState(props.data)
   const [first] = useState<Panel>(() => record ?? draft!)
   const [panel, setPanel] = useState(first)
+  // A refresh may finish after the sheet opens, as the one after a save. A record takes its values. An editor keeps the values and
+  // the version that the person reviewed together.
+  const [data, setData] = useState(props.data)
+  if (!panel.edit && data !== props.data) setData(props.data)
   const allowed = useWrites("backlog")(writeOf(panel.kind))
   const [trail, setTrail] = useState<Position[]>([])
   const restore = useRef<Position | undefined>(undefined)
