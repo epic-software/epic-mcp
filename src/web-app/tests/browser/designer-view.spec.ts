@@ -425,6 +425,9 @@ for (const { name, operation, from, to, title, send } of [
     await page.getByRole("tab", { name: "Steps" }).click()
     await page.getByRole("button", { name: "Create flow" }).click()
   } },
+  { name: "a new order of scenarios", operation: "reorderScenarios", from: "Accept", to: "Settle", title: "Settle", async send(page: Page) {
+    await page.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "Settle", exact: true }).press("Alt+ArrowDown")
+  } },
 ] as const) test(`Back asks in Designer while ${name} is on its way, and no longer after its answer`, shared, async ({ page }) => {
   await page.goto("/designer-view.html?scenario=" + from.toLowerCase())
   await expect(heading(page, from)).toBeVisible()

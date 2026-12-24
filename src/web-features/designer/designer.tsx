@@ -216,6 +216,7 @@ function DesignerContext({ gateway, navigation, context, scope, selector, action
         editing={editing} savingOrder={orderStatus?.kind === "saving"} savedOrder={orderStatus?.kind === "saved"}
         orderError={orderStatus?.kind === "error" ? orderStatus.message : undefined} />}
     </div>} crumbs={[{ title: context.name }, ...(scenario ? [{ title: scenario.title }] : [])]}>
+    <DraftGuard label="Designer" dirty={orderStatus?.kind === "saving"} />
     <div inert={editing}>
       {refreshError && <p role="alert" className="px-5 pt-4 text-sm text-destructive">{refreshError}</p>}
       {scenario ? <ScenarioDetail key={scenario.id} gateway={gateway} scope={scope} scenario={scenario} workItemProviders={workItemProviders}
