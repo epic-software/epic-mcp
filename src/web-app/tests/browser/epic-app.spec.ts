@@ -1419,10 +1419,20 @@ test("Designer traces shared requirements by step and opens Git evidence without
   await expect(panel.getByText("ORDER-01", { exact: true })).toHaveCount(2)
   await expect(panel.getByText("Keep the delivery point on the order when validation succeeds.")).toHaveCount(2)
   await expect(panel.getByText("Some implementation evidence could not be loaded.")).toBeVisible()
-  for (const [label, tone] of [["Implemented", "emerald"], ["Partially implemented", "orange"], ["Not implemented", "red"]]) {
+  for (const [label, tone] of [["Implemented", "positive"], ["Partially implemented", "amber"], ["Not implemented", "destructive"]]) {
     const status = panel.getByText(label, { exact: true })
     await expect(status).toBeVisible()
-    await expect(status).toHaveClass(new RegExp(`bg-${tone}-50\\b`))
+    // The text has the tone of the portal and the pill a tenth of it over the card.
+    const [text, fill, token, tint] = await status.evaluate((element, tone) => {
+      const probe = element.parentElement!.appendChild(document.createElement("i"))
+      probe.style.color = `var(--${tone})`
+      probe.style.backgroundColor = `color-mix(in srgb, var(--${tone}) 10%, var(--card))`
+      const [own, wanted] = [getComputedStyle(element), getComputedStyle(probe)]
+      const colors = [own.color, own.backgroundColor, wanted.color, wanted.backgroundColor]
+      probe.remove()
+      return colors
+    }, tone)
+    expect([text, fill]).toEqual([token, tint])
     expect(await status.evaluate(element => {
       const header = element.parentElement!
       const padding = parseFloat(getComputedStyle(header).paddingRight)
