@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using ModelContextProtocol.Protocol;
-using Observation = Epic.Reviews.Live.Observation;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -9,6 +7,7 @@ using System.Text.Json;
 using Epic.Backlog;
 using Epic.Backlog.Domain;
 using Epic.ContractTests.LocalCopy;
+using Epic.Database.Migrations;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Infra.Sqlite;
@@ -22,11 +21,12 @@ using Epic.Reviews.Live;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
-using Epic.Database.Migrations;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using ModelContextProtocol.Protocol;
+using Observation = Epic.Reviews.Live.Observation;
 
 namespace Epic.ContractTests;
 
@@ -928,8 +928,12 @@ public sealed class LiveReviewTests
                 throw new BacklogNotFoundException();
             }
 
-            Plan plan = Plan.Empty with { Milestones = [new("m", "Ship", Outcome: "Complete dispatch")],
-                Gates = [new("g", "m", "Orders", "Guard cancellation")], Tests = [new("t", "g", "Race", "Dispatch wins")] };
+            Plan plan = Plan.Empty with
+            {
+                Milestones = [new("m", "Ship", Outcome: "Complete dispatch")],
+                Gates = [new("g", "m", "Orders", "Guard cancellation")],
+                Tests = [new("t", "g", "Race", "Dispatch wins")]
+            };
             return Task.FromResult(new BacklogView(workspace, "version", plan, [new("r", "Orders stay valid", "wording")],
                 [], [], [], [], workspace, [new(workspace, "Pilot")]));
         }
@@ -1076,19 +1080,39 @@ public sealed class LiveReviewTests
 
             string verdict = number switch
             {
-                1 when outcome != "none" => "flag", 2 when outcome == "confirmed" => "flag", 1 or 2 => "none",
+                1 when outcome != "none" => "flag",
+                2 when outcome == "confirmed" => "flag",
+                1 or 2 => "none",
                 _ => outcome == "inconclusive" ? "inconclusive" : "observed"
             };
             int identity = number == 3 && outcome == "self" ? 1 : number;
-            string text = JsonSerializer.Serialize(new { verdict, title = "Dispatch is ignored", impact = "Cancelled after dispatch",
-                file = "Rules.cs", line = 1, evidence = "True for dispatched", control = "True for pending",
-                trigger = outcome == "wrong" && number == 3 ? "Another behavior" : "Allow(true)", expected = "false",
-                observed = "true", controlCase = "Allow(false)", controlExpected = "true", falsifier = "Dispatch is rejected",
-                actual = outcome == "refuted" || number == 4 ? "false" : "true", controlActual = outcome == "control" ? "false" : "true" });
+            string text = JsonSerializer.Serialize(new
+            {
+                verdict,
+                title = "Dispatch is ignored",
+                impact = "Cancelled after dispatch",
+                file = "Rules.cs",
+                line = 1,
+                evidence = "True for dispatched",
+                control = "True for pending",
+                trigger = outcome == "wrong" && number == 3 ? "Another behavior" : "Allow(true)",
+                expected = "false",
+                observed = "true",
+                controlCase = "Allow(false)",
+                controlExpected = "true",
+                falsifier = "Dispatch is rejected",
+                actual = outcome == "refuted" || number == 4 ? "false" : "true",
+                controlActual = outcome == "control" ? "false" : "true"
+            });
             return new(HttpStatusCode.OK)
             {
-                Content = JsonContent.Create(new { status = "completed", id = "response-" + identity, model = "resolved-model",
-                    output = new[] { new { type = "message", content = new[] { new { type = "output_text", text } } } } })
+                Content = JsonContent.Create(new
+                {
+                    status = "completed",
+                    id = "response-" + identity,
+                    model = "resolved-model",
+                    output = new[] { new { type = "message", content = new[] { new { type = "output_text", text } } } }
+                })
             };
         }
     }

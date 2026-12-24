@@ -111,7 +111,11 @@ public sealed record FlagReview(Guid FlagId, int Index, string Revision, string 
 
         var proof = new VerificationRun(FlagId, request.Branch, request.Head, request.Tree, request.InputHash, answer with { Verdict = outcome })
         {
-            Request = request, Provider = provider, Measured = measured, Policy = "behavior-v1", IntentDigest = scan.Manifest.Digest
+            Request = request,
+            Provider = provider,
+            Measured = measured,
+            Policy = "behavior-v1",
+            IntentDigest = scan.Manifest.Digest
         };
         string state = (request.Resolution, outcome) switch
         {

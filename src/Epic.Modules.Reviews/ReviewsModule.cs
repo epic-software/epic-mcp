@@ -1,10 +1,9 @@
 using Epic.Infra.Git;
 using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
-using Epic.Modules.Reviews.Live;
-using ModelContextProtocol.Extensions.Apps;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
+using Epic.Modules.Reviews.Live;
 using Epic.Modules.Reviews.SchemaText;
 using Epic.Reviews;
 using Epic.Reviews.Composition;
@@ -17,6 +16,7 @@ using Epic.Reviews.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol.Extensions.Apps;
 
 namespace Epic.Modules.Reviews;
 

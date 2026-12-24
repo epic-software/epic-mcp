@@ -11,8 +11,12 @@ internal sealed class ReviewIsolation : IDisposable
     /// <summary>Start before capture. The signed target is validated again after the independent response.</summary>
     internal ReviewIsolation(string root)
     {
-        _watch = new(root) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName |
-            NotifyFilters.DirectoryName | NotifyFilters.Size };
+        _watch = new(root)
+        {
+            IncludeSubdirectories = true,
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName |
+            NotifyFilters.DirectoryName | NotifyFilters.Size
+        };
         _watch.Changed += Changed;
         _watch.Created += Changed;
         _watch.Deleted += Changed;

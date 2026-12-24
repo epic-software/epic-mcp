@@ -622,8 +622,15 @@ public sealed class ConnectedBacklogTests : IDisposable
         // Simulate an original receipt from before the name and selection fields existed.
         byte[] request = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            first.OperationId, first.ExpectedVersion, first.Item, first.Milestone, first.Gate, first.Test,
-            first.Evidence, first.Scenario, first.Baseline
+            first.OperationId,
+            first.ExpectedVersion,
+            first.Item,
+            first.Milestone,
+            first.Gate,
+            first.Test,
+            first.Evidence,
+            first.Scenario,
+            first.Baseline
         }, JsonSerializerOptions.Web);
         string fingerprint = Convert.ToHexStringLower(SHA256.HashData(request));
         await TestDatabase.CreateAsync(path, cancellationToken);
@@ -662,13 +669,15 @@ public sealed class ConnectedBacklogTests : IDisposable
         await Assert.That(ConnectedIndexServer.FailureOf(await Read(Guid.NewGuid())).Kind).IsEqualTo("NotFound");
         await Assert.That(ConnectedIndexServer.FailureOf(await Change(create with
         {
-            OperationId = Guid.NewGuid(), CreateBacklog = "MOBILE"
+            OperationId = Guid.NewGuid(),
+            CreateBacklog = "MOBILE"
         })).Kind).IsEqualTo("Validation");
         foreach (string invalid in new[] { " ", "two\nlines", new string('a', 101) })
         {
             await Assert.That(ConnectedIndexServer.FailureOf(await Change(create with
             {
-                OperationId = Guid.NewGuid(), CreateBacklog = invalid
+                OperationId = Guid.NewGuid(),
+                CreateBacklog = invalid
             })).Kind).IsEqualTo("Validation");
         }
 
@@ -677,7 +686,8 @@ public sealed class ConnectedBacklogTests : IDisposable
         _ = Data<PlanReceipt>(await Change(save));
         await Assert.That(ConnectedIndexServer.FailureOf(await Change(save with
         {
-            BacklogId = original.BacklogId, ExpectedVersion = original.Version
+            BacklogId = original.BacklogId,
+            ExpectedVersion = original.Version
         })).Kind).IsEqualTo("Conflict");
 
         BacklogView launch = Data<BacklogView>(await Read(second));
