@@ -97,7 +97,7 @@
   border-radius: 8px;
   padding: 10px 12px;
 }
-.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) h3 { font-weight: 600; margin-bottom: 5px; }
+.reviews-drawer:where([data-epic-ui], [data-epic-ui] *) h3 { font-size: 14px; font-weight: 600; letter-spacing: normal; margin-bottom: 5px; }
 .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) p + p { margin-top: 10px; }
 .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) section p, .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) dt { color: var(--muted-foreground); }
 .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) dl { font-size: 13px; }

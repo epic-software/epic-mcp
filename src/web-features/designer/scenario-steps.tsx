@@ -63,7 +63,7 @@ export function ScenarioSteps({ gateway, scope, flowId, onEditing }: {
 
   return <section className="space-y-4" aria-labelledby="process-steps">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 id="process-steps" className="text-lg font-semibold">Process steps</h3>
+      <h3 id="process-steps" className="text-lg font-semibold tracking-[-0.018em]">Process steps</h3>
       {flow && allowed && <Button type="button" size="sm" variant="outline" onClick={() => {
         setDraft({ flow: flow.flow, childPositions: flow.directChildPositions, steps })
       }}>

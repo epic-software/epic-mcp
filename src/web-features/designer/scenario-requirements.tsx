@@ -95,7 +95,7 @@ export function ScenarioRequirements({ gateway, scope, scenarioId }: { gateway: 
       <Card key={step.id} className="min-w-0 gap-0 overflow-hidden py-0 shadow-none">
         <CardHeader className="gap-1 border-b bg-muted/30 px-4 py-3 [.border-b]:pb-3">
           {flows.length > 1 && <p className="wrap-anywhere text-xs text-muted-foreground">{flow.name}</p>}
-          <h3 className="wrap-anywhere text-sm font-semibold">{step.label}</h3>
+          <h3 className="wrap-anywhere text-sm font-semibold tracking-[-0.018em]">{step.label}</h3>
         </CardHeader>
         <CardContent className="px-4">
           <ul className="divide-y">

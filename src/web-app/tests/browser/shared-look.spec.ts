@@ -4,11 +4,12 @@ import { expect, test, type Page } from "@playwright/test"
 const shellRules = `@layer base {
   h1 { font-size: 31px; line-height: 1.1; font-weight: 600; letter-spacing: -.045em; }
   h2 { font-size: 18px; line-height: 28px; font-weight: 600; letter-spacing: -.025em; }
+  h3 { font-size: 16px; font-weight: 600; letter-spacing: -.018em; }
   label, legend { font-size: 14px; line-height: 20px; font-weight: 500; }
   label:has(> input:not([type="radio"], [type="checkbox"])) { display: grid; gap: 8px; }
 }`
 
-const looks = (page: Page) => page.locator("[data-epic-ui] :is(h1, h2, label, legend, input):not(.sr-only)").evaluateAll(elements => elements.map(element => {
+const looks = (page: Page) => page.locator("[data-epic-ui] :is(h1, h2, h3, label, legend, input):not(.sr-only)").evaluateAll(elements => elements.map(element => {
   const { fontSize, fontWeight, lineHeight, letterSpacing } = getComputedStyle(element)
   return [element.tagName + " " + (element.textContent || element.getAttribute("aria-label")), fontSize, fontWeight, lineHeight, letterSpacing].join(" | ")
 }))
@@ -86,4 +87,13 @@ test("Backlog looks the same in a shell that styles bare headings and labels", a
     await page.getByRole("dialog").getByRole("button", { name: /Cancel|Close/ }).first().click()
     await expect(page.getByRole("dialog")).toHaveCount(0)
   }
+})
+
+test("Reviews looks the same in a shell that styles bare headings and labels", async ({ page }) => {
+  await page.goto("/reviews-view.html")
+  await expect(page.locator(".entry").first()).toBeVisible()
+  await keepsItsLook(page)
+  await page.locator(".entry").first().click()
+  await expect(page.getByRole("dialog").getByText("Independently verified")).toBeVisible()
+  await keepsItsLook(page)
 })

@@ -103,7 +103,7 @@ export function ScenarioDetail({ gateway, scope, scenario, workItemProviders, on
               ? <ScenarioSteps key={scenario.processFlowId} gateway={gateway} scope={scope} flowId={scenario.processFlowId} onEditing={onStepEditing} />
               : <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-lg font-semibold">Process steps</h3>
+                  <h3 className="text-lg font-semibold tracking-[-0.018em]">Process steps</h3>
                   {may("createFlow") && <Button type="button" size="sm" variant="outline" disabled={creating} onClick={() => void createFlow()}>
                     {creating ? "Creating…" : uncertain ? "Retry same request" : "Create flow"}
                   </Button>}

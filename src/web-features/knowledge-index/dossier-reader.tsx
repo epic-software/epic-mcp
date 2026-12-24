@@ -82,7 +82,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
           <h2 id="dossier-uploads-heading" className="text-xl font-semibold tracking-tight">{mayUpload ? "Uploads & sources" : "Sources"}</h2>
           <div className={uploadBox ? "grid items-start gap-5 @xl:grid-cols-[minmax(0,1fr)_18rem]" : undefined}>
             <section aria-labelledby="dossier-attached-sources-heading" className="min-w-0 space-y-3 rounded-xl border bg-card p-4 text-card-foreground">
-              <h3 id="dossier-attached-sources-heading" className="font-semibold">Attached sources</h3>
+              <h3 id="dossier-attached-sources-heading" className="text-base font-semibold tracking-[-0.018em]">Attached sources</h3>
               {view.sources.length > 0 ? <ul className="space-y-1">{view.sources.map((source) => <li key={source.id}>
                 <Button type="button" variant={selectedSource === source.id ? "secondary" : "ghost"}
                   className="h-auto min-h-9 w-full justify-start rounded-md px-2 text-start whitespace-normal"
@@ -101,13 +101,13 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
           {folderPage && <>
             <h2 className="wrap-anywhere text-xl font-semibold tracking-tight">{target.link.title}</h2>
             <section aria-labelledby="dossier-input-sources-heading" className="space-y-3 rounded-xl border bg-card p-4 text-card-foreground sm:p-5">
-              <h3 id="dossier-input-sources-heading" className="font-semibold">Input sources</h3>
+              <h3 id="dossier-input-sources-heading" className="text-base font-semibold tracking-[-0.018em]">Input sources</h3>
               <p className="text-sm text-muted-foreground">Files attached to this dossier revision.</p>
               <DossierSourceTable sources={view.sources} documents={documents} folders={folders}
                 disabled={navigationBusy} onSource={openSource} />
             </section>
             <section aria-labelledby="dossier-contents-heading" className="space-y-3 rounded-xl border bg-card p-4 text-card-foreground sm:p-5">
-              <h3 id="dossier-contents-heading" className="font-semibold">Table of contents</h3>
+              <h3 id="dossier-contents-heading" className="text-base font-semibold tracking-[-0.018em]">Table of contents</h3>
               <DossierContents pages={pageGroups} parent={target.link.pageId} disabled={navigationBusy} onPage={openPage} />
             </section>
           </>}

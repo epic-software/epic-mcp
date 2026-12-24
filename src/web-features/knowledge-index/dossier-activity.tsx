@@ -64,7 +64,7 @@ export function DossierActivity({ scope, gateway }: { scope: DossierScope; gatew
           <History className="size-4" aria-hidden />
         </span>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h3 className="text-sm font-semibold">Revision {revision.sequence}</h3>
+          <h3 className="text-sm font-semibold tracking-[-0.018em]">Revision {revision.sequence}</h3>
           {revision.createdAtUtc
             ? <time dateTime={revision.createdAtUtc} className="text-xs text-muted-foreground">{timestamp.format(new Date(revision.createdAtUtc))}</time>
             : <span className="text-xs text-muted-foreground">Time not recorded</span>}
