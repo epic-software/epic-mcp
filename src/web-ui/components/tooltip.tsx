@@ -9,7 +9,7 @@ function TooltipProvider({ delayDuration = 350, ...props }: ComponentProps<typeo
 function TooltipContent({ className, sideOffset = 4, ...props }: ComponentProps<typeof TooltipPrimitive.Content>) {
   return <TooltipPrimitive.Portal>
     <TooltipPrimitive.Content sideOffset={sideOffset} data-slot="tooltip-content"
-      className={cn("z-50 max-w-64 rounded-md bg-foreground px-3 py-1.5 wrap-anywhere text-xs text-background", className)} {...props} />
+      className={cn("z-50 max-w-64 rounded-lg bg-foreground px-3 py-1.5 wrap-anywhere text-xs text-background", className)} {...props} />
   </TooltipPrimitive.Portal>
 }
 
