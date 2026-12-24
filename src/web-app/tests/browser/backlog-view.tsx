@@ -12,7 +12,9 @@ import "../../src/index.css"
 const params = new URLSearchParams(location.search)
 const gateway = createBacklogMemory()
 const opened: { slot: string; part: unknown }[] = []
-const host: HostCapabilities = params.has("readOnly") ? { readOnly: true } : params.has("host") ? {
+const host: HostCapabilities = params.has("readOnly") ? { readOnly: true } : params.has("writes") ? {
+  writes: { backlog: JSON.parse(params.get("writes")!) as NonNullable<HostCapabilities["writes"]>["backlog"] },
+} : params.has("host") ? {
   reportOpen: (slot, part) => {
     opened.push({ slot, part })
     return () => { opened.push({ slot, part: null }) }
@@ -74,9 +76,9 @@ function View() {
 function Shell() {
   const [capabilities, setCapabilities] = useState(host)
   useEffect(() => {
-    const end = () => setCapabilities({ readOnly: true })
-    window.addEventListener("become-read-only", end)
-    return () => window.removeEventListener("become-read-only", end)
+    const change = (event: Event) => setCapabilities((event as CustomEvent<HostCapabilities>).detail)
+    window.addEventListener("change-capabilities", change)
+    return () => window.removeEventListener("change-capabilities", change)
   }, [])
   return <HostCapabilitiesProvider value={capabilities}><View /></HostCapabilitiesProvider>
 }

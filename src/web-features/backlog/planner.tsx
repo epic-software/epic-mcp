@@ -4,11 +4,11 @@ import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@epic/web-ui/components/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@epic/web-ui/components/tabs"
-import { useReadOnly } from "../host.tsx"
+import { useWrites } from "../host.tsx"
 import type { Mutation, View } from "./payloads.ts"
 import { BacklogHeader } from "./backlog-header.tsx"
 import { PlanningSheet } from "./planning-dialog.tsx"
-import { bucket, planningRows, statuses, tabs, type BacklogRecord, type Panel, type Row, type Tab } from "./rows.ts"
+import { bucket, planningRows, statuses, tabs, writeOf, type BacklogRecord, type Panel, type Row, type Tab } from "./rows.ts"
 import { Status } from "./status.tsx"
 import { Summary, Coverage } from "./summary.tsx"
 
@@ -27,7 +27,7 @@ type Props = { select: (id: string) => void; record?: BacklogRecord; openRecord:
 
 export function Planner(props: Props) {
   const { data, destination, pending, record, openRecord } = props
-  const readOnly = useReadOnly()
+  const mayPlan = useWrites("backlog")("change")
   const [tab, setTab] = useState<Tab>(data.plan.milestones.length ? "gate" : "item")
   const [milestone, setMilestone] = useState("")
   const [filter, setFilter] = useState("")
@@ -58,7 +58,7 @@ export function Planner(props: Props) {
           <option value="">All milestones</option>
           {data.plan.milestones.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
         </select>
-        {!readOnly && <>
+        {mayPlan && <>
           <Button variant="outline" disabled={pending} onClick={() => create("milestone")}><Plus aria-hidden />New milestone</Button>
           <Button disabled={pending} onClick={() => create("item")}><Plus aria-hidden />New proposal</Button>
         </>}
@@ -71,10 +71,10 @@ export function Planner(props: Props) {
     </div>}
     {!empty && <Summary rows={rows} show={show} />}
     {empty && <section className="rounded-xl border bg-accent p-6 text-accent-foreground">
-      <h2 className="text-lg font-semibold">{readOnly ? "Nothing is planned yet" : "What should we work on next?"}</h2>
-      <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">{readOnly
-        ? "The milestones, proposals and requirements of this backlog appear here."
-        : "Capture an idea with just a title, or define a milestone and the conditions it must meet. Proposals stay in the inbox until you schedule them."}</p>
+      <h2 className="text-lg font-semibold">{mayPlan ? "What should we work on next?" : "Nothing is planned yet"}</h2>
+      <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">{mayPlan
+        ? "Capture an idea with just a title, or define a milestone and the conditions it must meet. Proposals stay in the inbox until you schedule them."
+        : "The milestones, proposals and requirements of this backlog appear here."}</p>
     </section>}
     <Tabs value={tab} onValueChange={next => show(next as Tab)}>
       <TabsList aria-label="Backlog views" className="h-auto w-full flex-wrap justify-start gap-1 rounded-xl p-1.5">
@@ -118,7 +118,7 @@ function values(row: Row) { return [row.title, row.status, row.related, row.deta
 function Listing({ tab, rows, filter, open, create, clear, pending }: {
   tab: Tab; rows: Record<Tab, Row[]>; filter: string; open: (record: BacklogRecord) => void; create: (tab: Tab) => void; clear: () => void; pending: boolean
 }) {
-  const readOnly = useReadOnly()
+  const may = useWrites("backlog")
   const [query, setQuery] = useState("")
   const [status, setStatus] = useState(filter)
   const [facet, setFacet] = useState("")
@@ -154,7 +154,7 @@ function Listing({ tab, rows, filter, open, create, clear, pending }: {
       </select>}
       {(query || status || facet) && <Button variant="ghost" onClick={() => { setQuery(""); setStatus(""); setFacet(""); setPage(0); clear() }}>Clear</Button>}
       <Button variant="outline" size="icon" aria-label="Export filtered CSV" disabled={!matches.length} onClick={() => exportRows(tab, matches)}><Download aria-hidden /></Button>
-      {!readOnly && next !== "milestone" && <Button variant="outline" disabled={pending} onClick={() => create(next)}><Plus aria-hidden />{action[next]}</Button>}
+      {next !== "milestone" && may(writeOf(next)) && <Button variant="outline" disabled={pending} onClick={() => create(next)}><Plus aria-hidden />{action[next]}</Button>}
     </div>
     <Table className="min-w-[700px] table-fixed">
       <TableHeader className="bg-muted/50"><TableRow>{columns[tab].map((title, index) => {
@@ -186,8 +186,8 @@ function Listing({ tab, rows, filter, open, create, clear, pending }: {
       })}</TableBody>
     </Table>
     {!matches.length && <p role="status" className="p-8 text-center text-sm text-muted-foreground">
-      {list.length ? "No matching results." : needsMilestone && !readOnly ? "Create a milestone before defining its gates."
-        : needsGate && !readOnly ? "Define a gate to schedule tests and record evidence." : "No " + tabs[tab].toLowerCase() + " in this scope yet."}
+      {list.length ? "No matching results." : needsMilestone && may("change") ? "Create a milestone before defining its gates."
+        : needsGate && may("change") ? "Define a gate to schedule tests and record evidence." : "No " + tabs[tab].toLowerCase() + " in this scope yet."}
     </p>}
     <div className="flex items-center justify-between border-t px-4 py-2 text-xs text-muted-foreground">
       <span>{matches.length} of {list.length} records</span>

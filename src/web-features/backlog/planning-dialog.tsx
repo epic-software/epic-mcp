@@ -3,12 +3,12 @@ import { ArrowLeft, X } from "lucide-react"
 import { useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@epic/web-ui/components/sheet"
-import { useOpenItems, useReadOnly } from "../host.tsx"
+import { useOpenItems, useWrites } from "../host.tsx"
 import { errorMessage, GatewayError } from "../errors.ts"
 import { afterSave, Editor, prepare } from "./editor.tsx"
 import { refused, type Mutation, type View } from "./payloads.ts"
 import { Details } from "./details.tsx"
-import { tabs, type BacklogRecord, type Panel, type Tab } from "./rows.ts"
+import { tabs, writeOf, type BacklogRecord, type Panel, type Tab } from "./rows.ts"
 
 const titles = { gate: "gate", requirement: "requirement", item: "work item", evidence: "evidence", test: "acceptance test", milestone: "milestone",
   mapping: "gate mapping", scenario: "business scenario", baseline: "baseline", decision: "decision" }
@@ -25,9 +25,9 @@ type Position = { panel: Panel; offset: number; expanded: boolean[]; link?: stri
 export function PlanningSheet({ record, draft, openRecord, destination, close, ...props }: Props) {
   // A refresh may finish after the sheet opens. Keep the reviewed values and version together.
   const [data] = useState(props.data)
-  const readOnly = useReadOnly()
   const [first] = useState<Panel>(() => record ?? draft!)
   const [panel, setPanel] = useState(first)
+  const allowed = useWrites("backlog")(writeOf(panel.kind))
   const [trail, setTrail] = useState<Position[]>([])
   const restore = useRef<Position | undefined>(undefined)
   const opener = useRef<HTMLElement | null>(null)
@@ -111,7 +111,7 @@ export function PlanningSheet({ record, draft, openRecord, destination, close, .
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || props.pending || readOnly) return
+    if (busy || props.pending || !allowed) return
     setError("")
     let request: Mutation | undefined
     try {
@@ -160,7 +160,7 @@ export function PlanningSheet({ record, draft, openRecord, destination, close, .
           </fieldset>
         </section>
         <div className="max-h-[45dvh] shrink-0 space-y-3 overflow-y-auto border-t px-5 py-4 sm:px-7">
-          {readOnly && <p role="status" className="text-sm">You can no longer save here. Copy what you need before you close.</p>}
+          {!allowed && <p role="status" className="text-sm">You can no longer save here. Copy what you need before you close.</p>}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {uncertain && <p className="text-sm">{checkingWording
             ? "We’ll check the current wording before retrying this edit."
@@ -171,7 +171,7 @@ export function PlanningSheet({ record, draft, openRecord, destination, close, .
             <Button type="button" variant="destructive" onClick={() => leave(discard)}>Discard draft</Button>
           </div> : <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => requestClose(trail.length ? "back" : "close")} disabled={busy}>Cancel</Button>
-            <Button variant="contrast" type="submit" disabled={busy || props.pending || readOnly}>{busy ? "Saving…" : checkingWording ? "Check and retry" : uncertain ? "Retry same request" : "Save " + title}</Button>
+            <Button variant="contrast" type="submit" disabled={busy || props.pending || !allowed}>{busy ? "Saving…" : checkingWording ? "Check and retry" : uncertain ? "Retry same request" : "Save " + title}</Button>
           </div>}
         </div>
       </form> : <section ref={body} aria-label="Record details"

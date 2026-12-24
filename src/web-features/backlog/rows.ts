@@ -42,6 +42,11 @@ export type Panel = {
   title?: string
 }
 
+/** The write that the editor of a panel ends in. */
+export function writeOf(kind: Panel["kind"]) {
+  return kind === "requirement" ? "saveRequirement" : kind === "decision" ? "decide" : "change"
+}
+
 export function countStatus(rows: { status: string }[]) {
   return statuses.map(status => rows.filter(row => bucket(row.status) === status).length)
 }

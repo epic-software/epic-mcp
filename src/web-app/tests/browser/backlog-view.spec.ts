@@ -185,13 +185,79 @@ for (const readOnly of [false, true])
     expect(await calls(page, "change", "decide", "saveRequirement")).toEqual([])
   })
 
+const backlogWrites = ["change", "renameBacklog", "createBacklog", "decide", "saveRequirement"] as const
+type BacklogWrite = typeof backlogWrites[number]
+
+/** The write behind each control. Everything that is not named changes the plan. */
+function writeOf(name: string, tab?: string): BacklogWrite {
+  if (name === "Rename backlog") return "renameBacklog"
+  if (name === "New backlog") return "createBacklog"
+  if (name === "Record decision") return "decide"
+  return name === "New requirement" || name === "Edit" && tab === "Requirements" ? "saveRequirement" : "change"
+}
+
+for (const write of backlogWrites) for (const only of [false, true])
+  test(`a shell that ${only ? "takes only" : "does not take"} ${write} gets exactly the controls of what it takes`, async ({ page }) => {
+    const writes = Object.fromEntries(backlogWrites.map(name => [name, (name === write) === only]))
+    // A write that the shell does not name is allowed.
+    await page.goto("/backlog-view.html?writes=" + encodeURIComponent(JSON.stringify(only ? writes : { [write]: false })))
+    await expect(page.getByText(/Revision 12/)).toBeVisible()
+    const count = (name: string, tab?: string) => writes[writeOf(name, tab)] ? 1 : 0
+    for (const name of listWrites) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(count(name))
+    for (const [tab, name] of Object.entries(tabWrites)) {
+      await page.getByRole("tab", { name: tab }).click()
+      await expect(page.getByRole("tabpanel").getByRole("button", { name, exact: true })).toHaveCount(count(name))
+    }
+    for (const [tab, names] of Object.entries(sheetWrites)) {
+      await page.getByRole("tab", { name: tab, exact: false }).first().click()
+      await page.getByRole("tabpanel").locator("tbody button").first().click()
+      const sheet = page.getByRole("dialog")
+      await expect(sheet.getByRole("heading", { level: 2 }).first()).toBeVisible()
+      for (const name of names) await expect(sheet.getByRole("button", { name, exact: true })).toHaveCount(count(name, tab))
+      // The controls inside a closed part of the sheet count too.
+      const kinds = await sheet.locator('[data-backlog-link]:not([data-backlog-link*="\\"id\\""])').evaluateAll(links =>
+        links.map(link => (JSON.parse((link as HTMLElement).dataset.backlogLink!) as { kind: string }).kind))
+      for (const kind of kinds) expect(writes[kind === "decision" ? "decide" : kind === "requirement" ? "saveRequirement" : "change"]).toBe(true)
+      await sheet.getByRole("button", { name: "Close details" }).click()
+      await expect(sheet).toHaveCount(0)
+    }
+  })
+
+for (const [write, open, field, save] of [
+  ["change", "New proposal", "Title", "Save work item"],
+  ["decide", "Record decision", "Decision reason", "Save decision"],
+  ["saveRequirement", "Edit", "Requirement wording", "Save requirement"],
+  ["renameBacklog", "Rename backlog", "Backlog name", "Save name"],
+  ["createBacklog", "New backlog", "Backlog name", "Create backlog"],
+] as const)
+  test(`an open dialog cannot save any more once the shell stops taking ${write}`, async ({ page }) => {
+    await page.goto("/backlog-view.html" + (write === "decide" ? "?kind=gate&id=g1" : write === "saveRequirement" ? "?kind=requirement&id=R1" : ""))
+    await page.getByRole("button", { name: open, exact: true }).click()
+    const dialog = page.getByRole("dialog")
+    if (write === "decide") await dialog.getByLabel("Decision *", { exact: true }).selectOption("Rejected")
+    await dialog.getByLabel(field).fill("Something else")
+    await expect(dialog.getByRole("button", { name: save })).toBeEnabled()
+    const refuse = (name: string) => page.evaluate(name =>
+      window.dispatchEvent(new CustomEvent("change-capabilities", { detail: { writes: { backlog: { [name]: false } } } })), name)
+    // The end of another right does not touch this dialog.
+    await refuse(backlogWrites.find(name => name !== write)!)
+    await expect(dialog.getByRole("button", { name: save })).toBeEnabled()
+    await refuse(write)
+    await expect(dialog.getByRole("status")).toContainText("You can no longer save here.")
+    await expect(dialog.getByRole("button", { name: save })).toBeDisabled()
+    await expect(dialog.getByLabel(field)).toHaveValue("Something else")
+    expect(await calls(page, "change", "decide", "saveRequirement")).toEqual([])
+  })
+
 test("an empty backlog invites a person to write only where writing is possible", async ({ page }) => {
   await page.goto("/backlog-view.html?empty")
   await expect(page.getByText("What should we work on next?")).toBeVisible()
-  await page.goto("/backlog-view.html?empty&readOnly")
-  await expect(page.getByText("Nothing is planned yet")).toBeVisible()
-  await page.getByRole("tab", { name: "Milestone gates" }).click()
-  await expect(page.getByText("No milestone gates in this scope yet.")).toBeVisible()
+  for (const shell of ["readOnly", "writes=" + encodeURIComponent('{"change":false}')]) {
+    await page.goto("/backlog-view.html?empty&" + shell)
+    await expect(page.getByText("Nothing is planned yet")).toBeVisible()
+    await page.getByRole("tab", { name: "Milestone gates" }).click()
+    await expect(page.getByText("No milestone gates in this scope yet.")).toBeVisible()
+  }
 })
 
 test("a shell that becomes read-only keeps an open draft on the screen and does not save it", async ({ page }) => {
@@ -199,7 +265,7 @@ test("a shell that becomes read-only keeps an open draft on the screen and does 
   await page.getByRole("button", { name: "New proposal" }).click()
   const sheet = page.getByRole("dialog")
   await sheet.getByLabel("Title").fill("Export customer history")
-  await page.evaluate(() => window.dispatchEvent(new Event("become-read-only")))
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("change-capabilities", { detail: { readOnly: true } })))
   await expect(sheet.getByRole("status")).toContainText("You can no longer save here.")
   await expect(sheet.getByLabel("Title")).toHaveValue("Export customer history")
   await expect(sheet.getByRole("button", { name: "Save work item" })).toBeDisabled()

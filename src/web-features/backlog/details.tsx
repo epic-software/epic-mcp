@@ -1,9 +1,9 @@
 import { ChevronRight } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@epic/web-ui/components/button"
-import { useReadOnly } from "../host.tsx"
+import { useWrites } from "../host.tsx"
 import type { Progress, View } from "./payloads.ts"
-import { combined, countStatus, scopeChanges, statuses, type Panel } from "./rows.ts"
+import { combined, countStatus, scopeChanges, statuses, writeOf, type Panel } from "./rows.ts"
 import { Status, stripes } from "./status.tsx"
 
 function Facts({ fields }: { fields: Record<string, string | undefined | null> }) {
@@ -34,7 +34,7 @@ function Comparison({ data, id }: { data: View; id: string }) {
 }
 
 export function Details({ data, panel, open }: { data: View; panel: Panel; open: (p: Panel) => void }) {
-  const readOnly = useReadOnly()
+  const may = useWrites("backlog")
   const { plan } = data
   const { id, kind } = panel
   const milestone = kind === "milestone" && plan.milestones.find(m => m.id === id)
@@ -72,9 +72,9 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
       {observation && <span className="backlog-copy col-span-full group-hover:text-primary">{label}</span>}
     </button>
   }
-  /** Opens an editor. Every control of the sheet that leads to a write is one of these. */
+  /** Opens an editor, when the shell takes what it saves. Every control of the sheet that leads to a write is one of these. */
   function action(label: string, destination: Panel) {
-    return !readOnly && <Button type="button" size="sm" variant="outline" className="h-auto max-w-full rounded-2xl py-2 text-left text-[0.8125rem] leading-normal font-semibold whitespace-normal"
+    return may(writeOf(destination.kind)) && <Button type="button" size="sm" variant="outline" className="h-auto max-w-full rounded-2xl py-2 text-left text-[0.8125rem] leading-normal font-semibold whitespace-normal"
       data-backlog-link={JSON.stringify(destination)} onClick={() => open({ ...destination, edit: true })}>{label}</Button>
   }
   function progress(p: Progress) {
