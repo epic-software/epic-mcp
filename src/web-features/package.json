@@ -147,6 +147,25 @@
       "types": "./dist/knowledge-index/upload-attempt.d.ts",
       "default": "./dist/knowledge-index/upload-attempt.js"
     },
+    "./knowledge-index/fixtures": {
+      "epic-source": "./knowledge-index/fixtures.ts",
+      "types": "./dist/knowledge-index/fixtures.d.ts",
+      "default": "./dist/knowledge-index/fixtures.js"
+    },
+    "./knowledge-index/memory": {
+      "epic-source": "./knowledge-index/memory.ts",
+      "types": "./dist/knowledge-index/memory.d.ts",
+      "default": "./dist/knowledge-index/memory.js"
+    },
+    "./knowledge-index/conformance": {
+      "epic-source": "./knowledge-index/conformance.ts",
+      "types": "./dist/knowledge-index/conformance.d.ts",
+      "default": "./dist/knowledge-index/conformance.js"
+    },
+    "./knowledge-index/fixtures/*.json": {
+      "epic-source": "./knowledge-index/fixtures/*.json",
+      "default": "./dist/knowledge-index/fixtures/*.json"
+    },
     "./knowledge-index/index-styles.css": "./knowledge-index/index-styles.css"
   },
   "files": [

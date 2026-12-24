@@ -1,0 +1,55 @@
+{
+  "dossier": {
+    "id": "10000000-0000-0000-0000-000000000022",
+    "revisionId": "10000000-0000-0000-0000-000000000023",
+    "title": "Pump test",
+    "description": "One claim and its source"
+  },
+  "executiveSummary": "The pump holds for 40 hours.",
+  "mainPage": {
+    "id": "10000000-0000-0000-0000-000000000024",
+    "revisionId": "10000000-0000-0000-0000-000000000028",
+    "title": "Overview",
+    "markdown": "# Overview\n\nThe pump ran for 40 hours.\n",
+    "window": {
+      "nextOffset": null
+    },
+    "statements": [
+      {
+        "id": "10000000-0000-0000-0000-000000000030",
+        "revisionId": "10000000-0000-0000-0000-000000000031",
+        "markdown": "The pump ran for 40 hours.",
+        "sources": [
+          {
+            "title": "Evidence",
+            "publication": null,
+            "publishedOn": "2025-11-30",
+            "locator": "evidence.md",
+            "documentId": "7k2m9qxc",
+            "passageLocation": "First paragraph",
+            "exactPassage": "The pump ran for 40 hours.",
+            "retrievedAt": "2026-01-01T08:00:00+00:00"
+          }
+        ]
+      }
+    ]
+  },
+  "subpages": [
+    {
+      "pageId": "10000000-0000-0000-0000-000000000025",
+      "revisionId": "10000000-0000-0000-0000-000000000029",
+      "title": "Method",
+      "whenToRead": "When you repeat the test",
+      "parentPageId": null,
+      "hasContent": true
+    }
+  ],
+  "sources": [
+    {
+      "id": "7k2m9qxc",
+      "originalFileName": "evidence.md",
+      "size": 39,
+      "digest": "829BD7E7879995C5315787D996687E89C8FB131D2608F5D8D9EED2E5614B4B85"
+    }
+  ]
+}

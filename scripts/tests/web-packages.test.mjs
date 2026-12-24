@@ -25,6 +25,8 @@ import { Backlog, useBacklogCatalog } from "@epic/web-features/backlog"
 import { createBacklogMemory } from "@epic/web-features/backlog/memory"
 import { Designer } from "@epic/web-features/designer"
 import { createDesignerMemory } from "@epic/web-features/designer/memory"
+import { KnowledgeIndexes } from "@epic/web-features/knowledge-index"
+import { createIndexMemory } from "@epic/web-features/knowledge-index/memory"
 import { createScope } from "@epic/web-ui/scope"
 import { Button } from "@epic/web-ui/components/button"
 import "./page.css"
@@ -43,13 +45,17 @@ const models = createDesignerMemory()
 const workspace = createScope()
 const model = <Designer gateway={models} location={{ workspaceId: "workspace" }} workspaceScope={workspace}
   navigation={{ openDomain() {}, openScenario() {}, showScenario() {} }} />
-createRoot(document.getElementById("root")!).render(<><Button variant="destructive">Packed</Button><Plan />{model}</>)
+const texts = createIndexMemory()
+const knowledge = <KnowledgeIndexes gateway={texts} location={{ view: "home" }} workspace={{ discoverWorkspace: true }} workspaceScope={workspace}
+  navigation={{ open() {} }} />
+createRoot(document.getElementById("root")!).render(<><Button variant="destructive">Packed</Button><Plan />{model}{knowledge}</>)
 `
 const styles = `@import "tailwindcss" source(none);
 @import "@epic/web-tokens/fonts.css";
 @import "@epic/web-tokens/brand.css";
 @import "@epic/web-ui/theme.css";
 @import "@epic/web-features/backlog/typography.css";
+@import "@epic/web-features/knowledge-index/index-styles.css";
 @source "./node_modules/@epic/web-ui/dist";
 @source "./node_modules/@epic/web-features/dist";
 `
@@ -96,9 +102,12 @@ test("the packed web packages type check and build in an application without the
     "dist/assets/silkscreen-OFL.txt", "dist/assets/silkscreen-latin-400.woff2", "package.json", "theme.css"].sort())
   const fixtures = [...["catalog", "change", "decide", "read", "requirement-save"].map(name => `backlog/fixtures/${name}.json`),
     ...["domains", "flow", "implementation", "implementation-recorded", "link-work-item", "reorder-scenarios", "save-flow", "save-scenario",
-      "scenarios", "trace", "trace-recorded", "unlink-work-item", "work-item-providers", "work-items", "work-items-recorded", "workspaces"].map(name => `designer/fixtures/${name}.json`)]
+      "scenarios", "trace", "trace-recorded", "unlink-work-item", "work-item-providers", "work-items", "work-items-recorded", "workspaces"].map(name => `designer/fixtures/${name}.json`),
+    ...["catalog", "create-folder", "create-index", "document", "dossier", "dossier-activity", "dossier-activity-last", "dossier-draft", "dossier-page",
+      "dossier-source", "dossiers", "dossiers-empty", "request-summary", "save-dossier", "sources", "sources-empty", "summary-status", "text-whole",
+      "text-window-1", "text-window-2", "text-window-3", "upload", "upload-source"].map(name => `knowledge-index/fixtures/${name}.json`)]
   assert.deepEqual(contents(features), [...compiled(featureSources), ...fixtures.map(path => "dist/" + path),
-    "backlog/typography.css", "package.json"].sort())
+    "backlog/typography.css", "knowledge-index/index-styles.css", "package.json"].sort())
 
   const { packages } = JSON.parse(await readFile(join(root, "package-lock.json"), "utf8"))
   const manifests = await Promise.all(["web-tokens", "web-ui", "web-features"].map(async name => JSON.parse(await readFile(join(root, "src", name, "package.json"), "utf8"))))
@@ -153,5 +162,6 @@ test("the packed web packages type check and build in an application without the
   assert.match(css, /\.max-w-\\\[1272px\\\]\{/, "Tailwind scans the compiled feature")
   assert.match(css, /\.data-current\\:data-\\\[state\\=closed\\\]\\:text-signal/, "Tailwind scans the compiled Designer")
   assert.match(css, /\.backlog-copy\{/, "the styles of the feature are in the page")
+  assert.match(css, /\.knowledge-index-dialog-content\{/, "the styles of Index are in the page")
   assert.match(css, /--epic-landing-background:#080f17/, "the brand layer is in the page")
 })

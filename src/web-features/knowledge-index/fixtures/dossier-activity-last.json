@@ -1,0 +1,16 @@
+{
+  "revisions": [
+    {
+      "revisionId": "10000000-0000-0000-0000-000000000033",
+      "sequence": 1,
+      "createdAtUtc": null,
+      "changes": [
+        {
+          "kind": "dossierCreated",
+          "subject": null
+        }
+      ]
+    }
+  ],
+  "nextBeforeSequence": null
+}

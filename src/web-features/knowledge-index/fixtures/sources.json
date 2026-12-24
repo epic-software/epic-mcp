@@ -1,0 +1,34 @@
+{
+  "folders": [
+    {
+      "id": "10000000-0000-0000-0000-000000000027",
+      "workspaceId": "10000000-0000-0000-0000-000000000010",
+      "indexKey": "wire",
+      "name": "Decisions"
+    },
+    {
+      "id": "10000000-0000-0000-0000-000000000026",
+      "workspaceId": "10000000-0000-0000-0000-000000000010",
+      "indexKey": "wire",
+      "name": "Sources"
+    }
+  ],
+  "documents": [
+    {
+      "id": "7k2m9qxc",
+      "folderId": "10000000-0000-0000-0000-000000000026",
+      "title": "Evidence",
+      "description": "",
+      "size": 39,
+      "originalFileName": "evidence.md"
+    },
+    {
+      "id": "3f8h1wzt",
+      "folderId": "10000000-0000-0000-0000-000000000027",
+      "title": "Pump log",
+      "description": "Two days of notes",
+      "size": 39,
+      "originalFileName": "pump-log.md"
+    }
+  ]
+}
