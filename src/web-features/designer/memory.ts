@@ -1,6 +1,6 @@
 import { GatewayError } from "../errors.ts"
 import { createMemory, type GatewayMemory } from "../memory.ts"
-import { designerFixtures } from "./fixtures.ts"
+import { designerFixtures, designerRecordedFixtures } from "./fixtures.ts"
 import type { DesignerGateway, SaveFlowRequest, SaveScenarioRequest } from "./gateway.ts"
 import { designerParsers, type DesignerOperation, type FlowResult } from "./payloads.ts"
 import type { Scenario, ScenarioScope } from "./scenario-model.ts"
@@ -12,6 +12,10 @@ export interface DesignerMemoryOptions extends Pick<DesignerGateway, "idempotent
   implementation?: boolean
   /** Without it the gateway has no work items. */
   workItems?: boolean
+  /** Without it the gateway reaches no work-item provider: it has recorded links and removes them, and makes none. */
+  providers?: boolean
+  /** With it the evidence and the links are those that a host recorded. */
+  recorded?: boolean
 }
 
 /**
@@ -19,8 +23,9 @@ export interface DesignerMemoryOptions extends Pick<DesignerGateway, "idempotent
  * It keeps the versions as the server does, and refuses an edit of another version. The trace stays that of the fixture.
  * With `idempotentWrites` it keeps the operation ID of a write and answers a repeat with the first receipt.
  */
-export function createDesignerMemory({ idempotentWrites = false, implementation = true, workItems = true }: DesignerMemoryOptions = {}): DesignerMemory {
-  const seed = structuredClone(designerFixtures)
+export function createDesignerMemory({ idempotentWrites = false, implementation = true, workItems = true, providers: reachesProviders = true,
+  recorded = false }: DesignerMemoryOptions = {}): DesignerMemory {
+  const seed = structuredClone(recorded ? { ...designerFixtures, ...designerRecordedFixtures } : designerFixtures)
   const workspaces = designerParsers.workspaces(seed.workspaces, "")
   const domains = designerParsers.domains(seed.domains, "")
   const { scenarios } = designerParsers.scenarios(seed.scenarios, "")
@@ -83,9 +88,9 @@ export function createDesignerMemory({ idempotentWrites = false, implementation 
     implementation: implementation ? (request, { signal } = {}) => run("implementation", request, signal, () =>
       designerParsers.implementation(seed.implementation, "")) : undefined,
     workItems: workItems ? {
-      providers: (request, { signal } = {}) => run("workItemProviders", request, signal, () => providers),
+      providers: reachesProviders ? (request, { signal } = {}) => run("workItemProviders", request, signal, () => providers) : undefined,
       list: (request, { signal } = {}) => run("workItems", request, signal, () => ({ references: links.get(request.scenarioId) ?? [] })),
-      link: (request, { signal } = {}) => write("linkWorkItem", request, signal, () => {
+      link: reachesProviders ? (request, { signal } = {}) => write("linkWorkItem", request, signal, () => {
         const linked = links.get(request.scenarioId) ?? []
         const known = linked.find(reference => reference.item?.displayKey === request.locator)
         if (known) return known
@@ -93,7 +98,7 @@ export function createDesignerMemory({ idempotentWrites = false, implementation 
           url: "https://dev.azure.com/approved/_workitems/edit/" + request.locator, organization: "approved" } }
         links.set(request.scenarioId, [...linked, reference])
         return reference
-      }),
+      }) : undefined,
       unlink: (request, { signal } = {}) => write("unlinkWorkItem", request, signal, () => {
         links.set(request.scenarioId, (links.get(request.scenarioId) ?? []).filter(reference => reference.referenceId !== request.referenceId))
         return { removed: true }

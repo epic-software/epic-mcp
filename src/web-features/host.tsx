@@ -17,6 +17,9 @@ export interface FeatureParts {
   designer: "implementation" | "workItems"
 }
 
+/** One short statement for the reader per part, in the words of the shell. */
+export type PartStatements = { readonly [Feature in keyof FeatureParts]?: { readonly [Part in FeatureParts[Feature]]?: string } }
+
 /**
  * What the application around a view can do for it. Every member is optional: a view tests for the capability and
  * never asks which shell it runs in. A shell without a host provides nothing.
@@ -35,7 +38,13 @@ export interface HostCapabilities {
    * What the shell cannot serve, by feature, each with a short statement for the reader, such as where the data is recorded.
    * The view shows the statement in the place of that part and offers nothing there that would call the gateway.
    */
-  unavailable?: { readonly [Feature in keyof FeatureParts]?: { readonly [Part in FeatureParts[Feature]]?: string } }
+  unavailable?: PartStatements
+  /**
+   * What a reader has to know about the origin of the records of a part, such as that they were reported by the sender and not
+   * checked against the provider here. The view shows it with those records. A shell whose records were read at the provider
+   * leaves it out.
+   */
+  origin?: PartStatements
   /**
    * The person can read here and not write, because the shell cannot send edits or because the person lacks the right.
    * A view then offers no control that writes. The gateway still refuses a write that arrives anyway.

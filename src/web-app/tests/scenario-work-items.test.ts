@@ -10,6 +10,14 @@ test("a scenario shows work items only when its workspace has a work-item provid
   assert.equal(showsWorkItems({ data: { connections: [] } }), false)
 })
 
+test("a scenario without a provider shows work items when it has links, or when they could not be read", () => {
+  const providers = { data: { connections: [] } }
+  assert.equal(showsWorkItems(providers, { data: { references: [{ referenceId: "reference", item: null }] } }), true)
+  assert.equal(showsWorkItems(providers, { error: "Workspace storage is temporarily unavailable." }), true)
+  assert.equal(showsWorkItems(providers, { data: { references: [] } }), false)
+  assert.equal(showsWorkItems(providers, undefined), false)
+})
+
 test("a scenario shows no work items while the providers of its workspace are still being read", () => {
   assert.equal(showsWorkItems(undefined), false)
 })

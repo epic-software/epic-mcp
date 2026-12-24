@@ -11,6 +11,7 @@ import { useAbsence } from "./absence.ts"
 import { useDesignerData } from "./designer-read.ts"
 import type { DesignerGateway } from "./gateway.ts"
 import type { ImplementationUpdate, TraceFlow, TraceStep } from "./payloads.ts"
+import { OriginNote, RecordedNote, useOrigins } from "./recorded.tsx"
 import { ReferencedWorkItems } from "./scenario-work-items.tsx"
 import type { ScenarioScope } from "./scenario-model.ts"
 
@@ -56,17 +57,20 @@ function inProcessOrder(flows: TraceFlow[], steps: TraceStep[]) {
 
 export function ScenarioRequirements({ gateway, scope, scenarioId }: { gateway: DesignerGateway; scope: ScenarioScope; scenarioId: string }) {
   const [result] = useDesignerData(["trace", { ...scope, scenarioId }], signal => gateway.trace({ ...scope, scenarioId }, { signal }))
+  const origins = useOrigins()
   const absent = useAbsence(gateway)
   const implementation = absent.implementation ? undefined : gateway.implementation
   if (!result) return <p role="status" className="text-sm text-muted-foreground">Loading requirements…</p>
   if (result.error !== undefined) return <p role="alert" className="text-sm text-destructive">{result.error}</p>
 
-  const { flows, steps, requirements, evidenceUnavailable, requirementWorkItems } = result.data
+  const { flows, steps, requirements, evidenceUnavailable, requirementWorkItems, moreEvidence, moreWorkItems } = result.data
   if (!requirements.length) return <p className="text-sm text-muted-foreground">No requirements linked to this scenario.</p>
 
   const byStep = groupBy(requirements, link => link.stepId)
   const ordered = inProcessOrder(flows, steps).filter(({ step }) => byStep.has(step.id))
   const count = new Set(requirements.map(link => link.requirement.id)).size
+  const updated = requirements.some(link => link.latestUpdates.length > 0)
+  const referenced = !absent.workItems && requirements.some(link => requirementWorkItems[link.requirement.id]?.length)
 
   return <div className="grid w-full min-w-0 gap-4">
     <p className="text-sm text-muted-foreground">
@@ -75,8 +79,15 @@ export function ScenarioRequirements({ gateway, scope, scenarioId }: { gateway: 
     </p>
     {absent.implementation ? <p className="text-sm text-muted-foreground">{absent.implementation}</p> : evidenceUnavailable
       ? <p role="status" className="text-sm text-muted-foreground">Some implementation evidence could not be loaded.</p>
-      : requirements.every(link => !link.latestUpdates.length) &&
+      : !updated && !moreEvidence &&
         <p className="text-sm text-muted-foreground">No implementation updates are available for this scenario.</p>}
+    {!absent.implementation && moreEvidence &&
+      <p className="text-sm text-muted-foreground">There are more implementation updates than are shown here. A requirement without an update can have one.</p>}
+    {!absent.workItems && moreWorkItems &&
+      <p className="text-sm text-muted-foreground">There are more work-item links than are shown here.</p>}
+    {!absent.implementation && updated && <OriginNote>{origins?.implementation}</OriginNote>}
+    {referenced && !(updated && !absent.implementation && origins?.implementation === origins?.workItems) &&
+      <OriginNote>{origins?.workItems}</OriginNote>}
 
     {ordered.map(({ flow, step }) =>
       <Card key={step.id} className="min-w-0 gap-0 overflow-hidden py-0 shadow-none">
@@ -112,6 +123,7 @@ function RequirementEvidence({ read, workspaceId, update }: {
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 border-b bg-muted/25 px-3 py-2.5 sm:gap-3">
       <div className="min-w-0 space-y-1">
         <p className="wrap-anywhere font-semibold">{update.source.repositoryName}</p>
+        {update.source.recordedAtUtc && <p className="wrap-anywhere text-xs text-muted-foreground">{update.source.repositoryLocator}</p>}
         <div className="flex min-w-0 items-start gap-1.5 text-xs text-muted-foreground">
           <GitBranch aria-hidden className="size-3.5 shrink-0" />
           <code className="min-w-0 wrap-anywhere">{baseline.refName}</code>
@@ -129,6 +141,7 @@ function RequirementEvidence({ read, workspaceId, update }: {
       </div>}
       {(update.earlierRequirementWording || update.earlierStepWording) &&
         <p className="text-xs text-muted-foreground">Reviewed against earlier wording.</p>}
+      <RecordedNote by={update.recordedBy} at={update.recordedAtUtc} />
       <CollapsibleTrigger asChild>
         <Button type="button" size="sm" variant="outline"
           className="bg-sidebar-accent text-sidebar-accent-foreground shadow-none hover:bg-sidebar-accent/75 hover:text-sidebar-accent-foreground">
@@ -175,7 +188,9 @@ function CodeLocations({ read, workspaceId, updateId }: { read: ReadImplementati
           </div>
           <p className="wrap-anywhere whitespace-pre-wrap text-xs text-muted-foreground">{location.explanation}</p>
         </div>
-        <HighlightedExcerpt path={location.archiveEntryPath ?? location.relativePath} excerpt={location.excerpt} />
+        {location.excerpt === null
+          ? <p className="px-3 py-2.5 text-xs text-muted-foreground">The source text of these lines is not kept here.</p>
+          : <HighlightedExcerpt path={location.archiveEntryPath ?? location.relativePath} excerpt={location.excerpt} />}
       </li>)}
   </ul>
 }

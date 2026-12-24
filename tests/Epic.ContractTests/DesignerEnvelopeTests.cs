@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Epic.ContractTests.ConnectedMode;
 using Epic.Designer;
 using Epic.Designer.Contracts;
 using Epic.Infra.Git;
@@ -18,9 +21,65 @@ namespace Epic.ContractTests;
 /// Holds the envelopes that the shared frontend package publishes for every Designer adapter to the answers of the tools.
 /// </summary>
 [Property("Boundary", "Contract")]
-public sealed class DesignerEnvelopeTests
+public sealed partial class DesignerEnvelopeTests
 {
     private static DesignerModule Sut => LocalDesignerModule.Create(NoDatabase.Path);
+
+    /// <summary>
+    /// The reads of records on a host have the shape of the reads of a PC, with who recorded them and when, and with null for
+    /// a source text that the host does not keep.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-shared-envelopes")]
+    public async Task DesignerTools_ConnectedStorage_ReturnTheRecordedEnvelopesOfTheSharedPackage(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using EvidenceArrangement app = await EvidenceArrangement.StartAsync(cancellationToken);
+        Guid workspace = ConnectedDesignerHost.Workspace;
+        Guid source = (await app.RegisterSourceAsync(cancellationToken))["id"]!.GetValue<Guid>();
+        RecordImplementationUpdate assessment = app.Assessment(source) with
+        {
+            Assessment = ImplementationAssessment.Partial,
+            Gaps = "The price can still change.",
+            Locations = [new("src/Quote.cs", 3, 4, "Stores the quote."), new("src/Price.cs", 1, 2, "Reads the price.")]
+        };
+        _ = ConnectedDesignerPc.Content(await app.RecordAsync(assessment, includeSource: true, cancellationToken));
+        _ = await app.Host.Local<IDesignerEvidenceRecords>().RedactAsync(workspace, EvidenceArrangement.UpdateId, 2, cancellationToken);
+        Guid boards = await app.RegisterProviderAsync("AzureDevOps", "https://dev.azure.com/northwind", cancellationToken);
+        var scenario = new { workspaceId = workspace, domainId = app.Model.DomainId, scenarioId = app.ScenarioId, storage = "connected" };
+        _ = await Call("designer_scenario_work_item_link",
+            new { scenario.workspaceId, scenario.domainId, scenario.scenarioId, providerConnectionId = boards, locator = "42", scenario.storage });
+        _ = await Call("designer_requirement_work_item_link",
+            new { scenario.workspaceId, requirementId = "REQ-PRICE", providerConnectionId = boards, locator = "43", scenario.storage });
+        Dictionary<string, string> generated = new(StringComparer.Ordinal);
+
+        // Act and assert
+        // The trace lists its steps by the generated ID of their flow, so the order of the answer differs from run to run.
+        JsonObject trace = JsonNode.Parse((await Call("designer_scenario_trace", scenario)).GetRawText())!.AsObject();
+        trace["steps"] = new JsonArray([.. trace["steps"]!.AsArray().OrderBy(step => step!["label"]!.GetValue<string>(), StringComparer.Ordinal)
+            .Select(step => step!.DeepClone())]);
+        await Match("trace-recorded", JsonSerializer.SerializeToElement(trace));
+        await Match("implementation-recorded",
+            await Call("designer_implementation_update_read", new { workspaceId = workspace, updateId = EvidenceArrangement.UpdateId, storage = "connected" }));
+        await Match("work-items-recorded", await Call("designer_scenario_work_item_list", scenario));
+
+        async Task<JsonElement> Call(string tool, object arguments) =>
+            JsonSerializer.SerializeToElement(ConnectedDesignerPc.Content(await app.Pc.CallAsync(tool, arguments, cancellationToken)));
+
+        // Names every generated ID by its first place in the answers, so the fixtures are the same after every run.
+        Task Match(string operation, JsonElement answer)
+        {
+            foreach (Match id in GeneratedId().Matches(answer.GetRawText()))
+            {
+                _ = generated.TryAdd(id.Groups["id"].Value, id.Groups["prefix"].Value + $"20000000-0000-0000-0000-{generated.Count + 1:D12}");
+            }
+
+            return WebPayload.MatchPackageAsync("designer", operation, answer, generated, cancellationToken);
+        }
+    }
+
+    [GeneratedRegex("\"(?<id>(?<prefix>[A-Z]+-)?[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})\"", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture)]
+    private static partial Regex GeneratedId();
 
     [Test]
     [EpicRequirement("designer-shared-envelopes")]

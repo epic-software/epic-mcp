@@ -43,11 +43,16 @@ export interface SaveFlowRequest extends ScenarioScope, DesignerWrite {
 export type LinkWorkItemRequest = ScenarioAddress & DesignerWrite & { providerConnectionId: string; locator: string }
 export type UnlinkWorkItemRequest = ScenarioAddress & DesignerWrite & { referenceId: string }
 
-/** The work items of other systems that a scenario refers to. */
+/**
+ * The work items of other systems that a scenario refers to. A server that reaches no provider has `list` and `unlink` alone: it
+ * answers what was recorded with a link, and the view then offers no new one.
+ */
 export interface DesignerWorkItems {
-  providers(request: { workspaceId: string }, options?: CallOptions): Promise<WorkItemProviders>
+  /** The connections that a link can use. Absent: the server reaches no provider. */
+  providers?(request: { workspaceId: string }, options?: CallOptions): Promise<WorkItemProviders>
   list(request: ScenarioAddress, options?: CallOptions): Promise<WorkItemLinks>
-  link(request: LinkWorkItemRequest, options?: CallOptions): Promise<WorkItemReference>
+  /** Resolves the item at its provider and links it. It needs `providers`. */
+  link?(request: LinkWorkItemRequest, options?: CallOptions): Promise<WorkItemReference>
   unlink(request: UnlinkWorkItemRequest, options?: CallOptions): Promise<{ removed: true }>
 }
 
@@ -75,7 +80,7 @@ export interface DesignerGateway {
   trace(request: ScenarioAddress, options?: CallOptions): Promise<ScenarioTrace>
   /** The code behind one implementation update. Absent: the server keeps no implementation evidence. */
   implementation?(request: { workspaceId: string; updateId: string }, options?: CallOptions): Promise<ImplementationDetail>
-  /** Absent: the server connects to no work-item provider. */
+  /** Absent: the server keeps no links to work items. */
   readonly workItems?: DesignerWorkItems
   /** Answers with the saved scenario. */
   saveScenario(request: SaveScenarioRequest, options?: CallOptions): Promise<Scenario>

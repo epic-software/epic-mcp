@@ -1261,7 +1261,7 @@ test("Designer identifies the organization when two work items have the same ID 
   await expect(panel.getByRole("button", { name: "Unlink 42 from example", exact: true })).toBeVisible()
 })
 
-test("Designer shows Work items only when the workspace has a work-item provider", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+test("Designer shows Work items only with a work-item provider or a link", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
   await page.goto(`${designerScenarios()}&workItems&noWorkItemProviders=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
@@ -1274,7 +1274,9 @@ test("Designer shows Work items only when the workspace has a work-item provider
   await expect(app.getByRole("tabpanel", { name: "Requirements" }).getByText("Keep the original order reference.")).toBeVisible()
   await expect(tabs.getByRole("tab")).toHaveText(["Overview", "Process", "Requirements"])
   await expect(app.getByRole("tabpanel", { name: "Work items" })).toHaveCount(0)
-  await expect(host).not.toHaveAttribute("data-work-item-list-reads")
+  // Without a provider only the links say whether there is something to show, so they are read once for each scenario
+  // on screen: the first of the context and the one that was chosen.
+  await expect(host).toHaveAttribute("data-work-item-list-reads", "2")
 
   // Another scenario of the same workspace asks nothing again.
   const reads = await host.getAttribute("data-work-item-provider-reads")
@@ -1282,6 +1284,19 @@ test("Designer shows Work items only when the workspace has a work-item provider
   await expect(app.getByRole("heading", { name: "Signing process", exact: true })).toBeVisible()
   await expect(app.getByRole("tablist", { name: "Scenario views" }).getByRole("tab")).toHaveText(["Overview", "Process", "Requirements"])
   await expect(host).toHaveAttribute("data-work-item-provider-reads", reads!)
+})
+
+test("Designer keeps the links of a scenario when the workspace has no provider, and counts what it cannot load", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+  await page.goto(`${designerScenarios()}&workItems&noWorkItemProviders=1&keptWorkItems=1`)
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
+  await app.getByRole("tab", { name: "Work items" }).click()
+  const panel = app.getByRole("tabpanel", { name: "Work items" })
+  await expect(panel.getByText("Accept validated orders")).toBeVisible()
+  await expect(panel.getByLabel("Work-item ID or URL")).toHaveCount(0)
+  await expect(panel.getByRole("button", { name: /^Unlink / }).first()).toBeVisible()
+  await app.getByRole("tab", { name: "Requirements" }).click()
+  await expect(app.getByText("Referenced work-items: 44, 1 work item that could not be loaded", { exact: true }).first()).toBeVisible()
 })
 
 test("Designer interleaves requirements for nested flows and direct steps", { tag: "@requirement:designer-browser-evidence" }, async ({ page }) => {
@@ -1352,10 +1367,10 @@ test("Designer lets users select the full excerpt when the embedded launcher blo
       flows: [{ id: "flow", name: "Order", parentFlowId: null, position: null }],
       steps: [{ id: "step", processFlowId: "flow", label: "Read order", position: 0 }],
       requirements: [{ stepId: "step", requirement: { id: "ORDER-01", description: "Handle the order." }, latestUpdates: [{
-        id: "update", source: { repositoryName: "Orders" }, assessment: "Implemented", summary: "Reads the order.",
+        id: "update", source: { provider: "github", providerOrganization: "https://github.com/example", repositoryLocator: "example/orders", repositoryName: "Orders" }, assessment: "Implemented", summary: "Reads the order.",
         earlierRequirementWording: false, earlierStepWording: false,
         baseline: { refName: "refs/heads/main", scannedHeadCommit: "1".repeat(40), scannedAtUtc: "2026-11-28T11:00:00Z" },
-        gaps: null, recordedAtUtc: "2026-11-28T11:05:00Z",
+        gaps: null, recordedAtUtc: "2026-11-28T11:05:00Z", recordedBy: "Reviewer",
       }] }],
       evidenceUnavailable: false,
       requirementWorkItems: {},

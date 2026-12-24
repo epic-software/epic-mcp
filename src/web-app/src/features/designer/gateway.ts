@@ -1,4 +1,4 @@
-import type { DesignerGateway } from "@epic/web-features/designer/gateway"
+import type { DesignerGateway, DesignerWorkItems } from "@epic/web-features/designer/gateway"
 import { confirmedFlow, confirmedScenario, designerParsers as parsers } from "@epic/web-features/designer/payloads"
 import type { Parser } from "@epic/web-ui/payload"
 import { createToolClient, type ToolBridge } from "../../tools/tool-client.ts"
@@ -32,7 +32,7 @@ export function callDesigner<K extends keyof DesignerResults>(bridge: ToolBridge
  * Designer over the tools of the Epic server. The tool client gives every failure its kind and its write outcome.
  * No Designer tool takes an operation ID, so the adapter leaves it out and does not claim `idempotentWrites`.
  */
-export function mcpDesignerGateway(bridge: ToolBridge): DesignerGateway & Required<Pick<DesignerGateway, "workspaces">> {
+export function mcpDesignerGateway(bridge: ToolBridge): DesignerGateway & Required<Pick<DesignerGateway, "workspaces">> & { workItems: Required<DesignerWorkItems> } {
   function call<K extends keyof DesignerResults>(name: K, args: object, signal?: AbortSignal) {
     return callDesigner(bridge, name, args as Record<string, unknown>, signal)
   }

@@ -210,6 +210,83 @@ for (const [name, address, evidence, items] of [
     for (const operation of ["implementation", "workItemProviders", "workItems"]) expect(await calls(page, operation)).toEqual([])
   })
 
+test("Designer shows what a host recorded, by whom and when, with the statement of the shell", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?recorded&origin&without=providers&scenario=accept")
+  await page.getByRole("tab", { name: "Requirements" }).click()
+  const panel = page.getByRole("tabpanel", { name: "Requirements" })
+  await expect(panel.getByText("Evidence as the sender reported it.")).toBeVisible()
+  await expect(panel.getByText("Work items as the sender reported them.")).toBeVisible()
+  await expect(panel.getByText("energy/pricing", { exact: true })).toBeVisible()
+  await expect(panel.getByText(/^Recorded by person-one on /)).toBeVisible()
+  await expect(panel.getByText(/^Referenced work-items: 43 \(recorded by person-one on /)).toBeVisible()
+  await expect(panel.getByText(/There are more/)).toHaveCount(0)
+  await panel.getByRole("button", { name: "Show Git evidence" }).click()
+  await expect(panel.getByLabel("Code excerpt from src/Quote.cs")).toContainText("Store(quote);")
+  const left = panel.getByRole("listitem").filter({ hasText: "Reads the price." }).last()
+  await expect(left).toContainText("src/Price.cs")
+  await expect(left).toContainText("Lines 1 to 2")
+  await expect(left).toContainText("last changed in 11111111")
+  await expect(left.getByText("The source text of these lines is not kept here.")).toBeVisible()
+  await expect(left.getByRole("button")).toHaveCount(0)
+})
+
+test("Designer states no origin of its records for a shell that gives none", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?recorded&scenario=accept")
+  await page.getByRole("tab", { name: "Requirements" }).click()
+  await expect(page.getByText(/^Recorded by person-one on /)).toBeVisible()
+  await expect(page.getByText(/sender/)).toHaveCount(0)
+})
+
+test("Designer says that there are more updates and links than it shows", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?more&scenario=accept")
+  await page.getByRole("tab", { name: "Requirements" }).click()
+  await expect(page.getByText(/^There are more implementation updates than are shown here\./)).toBeVisible()
+  await expect(page.getByText("There are more work-item links than are shown here.")).toBeVisible()
+})
+
+test("Designer lists recorded links and removes them on a server that reaches no provider", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?recorded&origin&without=providers&scenario=accept&writes=" + encodeURIComponent('{"linkWorkItem":false}'))
+  await page.getByRole("tab", { name: "Work items" }).click()
+  const panel = page.getByRole("tabpanel", { name: "Work items" })
+  await expect(panel.getByRole("link", { name: /42/ })).toHaveAttribute("href", "https://dev.azure.com/northwind/Sales/_workitems/edit/42")
+  await expect(panel.getByText("Original board title")).toBeVisible()
+  await expect(panel.getByText(/^Shown as recorded by person-one on /)).toBeVisible()
+  await expect(panel.getByText("Work items as the sender reported them.")).toBeVisible()
+  await expect(panel.getByLabel("Work-item ID or URL")).toHaveCount(0)
+  await panel.getByRole("button", { name: "Unlink 42 from northwind" }).click()
+  await expect(panel.getByText("No work items linked to this scenario.")).toBeVisible()
+  expect(await calls(page, "workItemProviders")).toEqual([])
+})
+
+test("Designer sends no text over the limit, names the field and keeps the edit", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?scenario=accept")
+  await page.getByRole("button", { name: "Edit scenario" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByLabel("Business purpose").fill("x".repeat(100_001))
+  await dialog.getByRole("button", { name: "Save scenario" }).click()
+  await expect(dialog.getByRole("alert")).toHaveText("Business purpose has 100,001 characters, and at most 100,000 can be saved. Shorten it and save again.")
+  await expect(dialog.getByLabel("Business purpose")).toHaveValue("x".repeat(100_001))
+  expect(await calls(page, "saveScenario")).toEqual([])
+  await dialog.getByLabel("Business purpose").fill("x".repeat(100_000))
+  await dialog.getByRole("button", { name: "Save scenario" }).click()
+  await expect(dialog).toHaveCount(0)
+})
+
+test("Designer reads again after a refusal for a missing sign-in", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?scenario=accept")
+  await expect(heading(page, "Accept")).toBeVisible()
+  await page.evaluate(() => {
+    const { gateway, GatewayError } = window.designerView
+    gateway.failNext("scenarios", new GatewayError("rejected", "Sign in to read this context.", { code: "MOD106" }))
+  })
+  const refresh = page.getByRole("button", { name: "Refresh Designer" })
+  await refresh.click()
+  await expect(page.getByRole("alert")).toHaveText("Sign in to read this context.")
+  await refresh.click()
+  await expect(heading(page, "Accept")).toBeVisible()
+  await expect(page.getByRole("alert")).toHaveCount(0)
+})
+
 test("Designer shows the source of a diagram without a renderer, and the drawing of the shell that brings one", shared, async ({ page }) => {
   await page.goto("/designer-view.html?scenario=accept")
   await page.getByRole("tab", { name: "Process", exact: true }).click()

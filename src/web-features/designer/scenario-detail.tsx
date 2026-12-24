@@ -46,7 +46,7 @@ export function ScenarioDetail({ gateway, scope, scenario, workItemProviders, on
   const stepsOpen = useOpenStepDraft(scope, scenario.processFlowId ?? undefined)
   const [tab, setTab] = useState(stepsOpen ? "process" : "overview")
   const workItems = useScenarioWorkItems(gateway, scope, scenario.id, workItemProviders, openedWorkItems)
-  // A refresh can find that the workspace no longer has a provider. The open tab then gives way to the overview.
+  // A refresh can find neither a provider in the workspace nor a link. The open tab then gives way to the overview.
   const shownTab = tab === "work-items" && !workItems.shown ? "overview" : tab
 
   async function createFlow() {

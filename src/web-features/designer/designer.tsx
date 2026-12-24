@@ -121,11 +121,10 @@ function DesignerContext({ gateway, navigation, context, scope, selector, action
   onEditing: (editing: boolean) => void
 }) {
   const [result, setResult] = useDesignerData(["scenarios", scope], signal => gateway.scenarios(scope, { signal }))
-  // The work-item providers of the workspace decide whether a scenario shows work items. They are read
-  // once here and not for every scenario, so the tabs stay the same from one scenario to the next.
+  // The work-item providers of the workspace are read once here and not for every scenario.
   const workItems = useAbsence(gateway).workItems ? undefined : gateway.workItems
   const [workItemProviders] = useDesignerData(["workItemProviders", { workspaceId: scope.workspaceId }],
-    signal => workItems!.providers({ workspaceId: scope.workspaceId }, { signal }), { enabled: workItems !== undefined })
+    signal => workItems!.providers!({ workspaceId: scope.workspaceId }, { signal }), { enabled: workItems?.providers !== undefined })
   const scenarios = result?.data?.scenarios ?? []
   const [editor, setEditor] = useState<ScenarioDraft>()
   const editing = Boolean(editor)

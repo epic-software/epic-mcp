@@ -13,7 +13,12 @@ import "../../src/index.css"
 const params = new URLSearchParams(location.search)
 const without = params.getAll("without")
 const gateway = createDesignerMemory({ idempotentWrites: params.has("idempotent"),
-  implementation: !without.includes("implementation"), workItems: !without.includes("workItems") })
+  implementation: !without.includes("implementation"), workItems: !without.includes("workItems"),
+  providers: !without.includes("providers"), recorded: params.has("recorded") })
+if (params.has("more")) {
+  const { trace } = gateway
+  gateway.trace = async (...args) => ({ ...await trace(...args), moreEvidence: true, moreWorkItems: true })
+}
 const { workspaces: [workspace] } = await gateway.workspaces!()
 const { domains: [domain] } = await gateway.domains({ workspaceId: workspace.id })
 if (params.has("empty")) gateway.domains = async () => ({ domains: [] })
@@ -28,6 +33,7 @@ const host: HostCapabilities = {
   readOnly: params.has("readOnly"),
   writes: params.has("writes") ? { designer: JSON.parse(params.get("writes")!) as NonNullable<HostCapabilities["writes"]>["designer"] } : undefined,
   unavailable: params.has("unavailable") ? { designer: { implementation: "Evidence is recorded on a PC.", workItems: "Work items are kept on a PC." } } : undefined,
+  origin: params.has("origin") ? { designer: { implementation: "Evidence as the sender reported it.", workItems: "Work items as the sender reported them." } } : undefined,
   diagrams: params.has("diagrams") ? appearance => createMermaidRenderer(drawing, appearance) : undefined,
 }
 const intents: string[] = []

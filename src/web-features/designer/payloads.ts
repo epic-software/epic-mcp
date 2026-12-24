@@ -1,9 +1,10 @@
-import { dictionary, flag, list, nullable, number, oneOf, shape, text, type Parser } from "@epic/web-ui/payload"
+import { dictionary, flag, list, nullable, number, oneOf, optional, shape, text, type Parser } from "@epic/web-ui/payload"
 import type { Scenario, ScenarioNarrative, ScenarioPlacement } from "./scenario-model.ts"
 import { GatewayError } from "../errors.ts"
 
 // The answers of the Designer gateway, with one parser per operation. The types mirror the C# records in
-// Epic.Designer.Contracts: a member the server can leave empty is written as null, never left out.
+// Epic.Designer.Contracts: a member the server can leave empty is written as null. Only a member that is optional here is left out:
+// a fact that a host recorded, which a server that reads the provider does not have, and a mark that there is more.
 
 export type WorkspaceList = { workspaces: { id: string; code: string; name: string }[] }
 export type ContextDefinition = { id: string; name: string; purpose: string }
@@ -16,15 +17,27 @@ export type FlowResult = {
   directChildPositions: number[]
 }
 
+/** The labels of a repository, as they were when the assessment was recorded or as its provider gives them now. */
+export type GitSource = {
+  provider: string
+  providerOrganization: string
+  repositoryLocator: string
+  repositoryName: string
+  /** The base address of the provider. This member and the two below are there only for a source that is read as it was recorded. */
+  serviceUrl?: string
+  recordedAtUtc?: string
+  recordedBy?: string
+}
+
 export type ImplementationUpdate = {
   id: string
-  source: { repositoryName: string }
+  source: GitSource
   baseline: { refName: string; scannedHeadCommit: string; scannedAtUtc: string }
   assessment: "Implemented" | "Partial" | "NoImplementationFound"
   summary: string
   gaps: string | null
-  /** When the assessment was recorded. No view shows it yet. */
   recordedAtUtc: string
+  recordedBy: string
   earlierRequirementWording: boolean
   earlierStepWording: boolean
 }
@@ -39,7 +52,17 @@ export type TraceFlow = { id: string; name: string; parentFlowId: string | null;
 export type TraceStep = { id: string; processFlowId: string; label: string; position: number }
 
 export type WorkItem = { displayKey: string; title: string; url: string; organization: string }
-export type WorkItemReference = { referenceId: string; item: WorkItem | null }
+/** Where and when a work item was recorded. Its title and address are those of that moment. */
+export type RecordedWorkItem = { provider: string; serviceUrl: string; recordedAtUtc: string; recordedBy?: string }
+export type WorkItemReference = {
+  referenceId: string
+  /** Null when the server cannot read the item. */
+  item: WorkItem | null
+  /** There when the item is shown as it was recorded, and left out when it was read at the provider. */
+  recorded?: RecordedWorkItem
+  /** Only in the answer to a link: what it changed for other links of the same item. */
+  note?: string
+}
 export type WorkItemLinks = { references: WorkItemReference[] }
 export type WorkItemProviders = { connections: { id: string; provider: string; serviceUrl: string }[] }
 
@@ -49,6 +72,10 @@ export type ScenarioTrace = {
   requirements: RequirementLink[]
   evidenceUnavailable: boolean
   requirementWorkItems: Record<string, WorkItemReference[]>
+  /** The server has more updates than it sent. Left out when these are all. */
+  moreEvidence?: boolean
+  /** The server has more links to work items than it sent. Left out when these are all. */
+  moreWorkItems?: boolean
 }
 
 export type ImplementationDetail = {
@@ -59,7 +86,8 @@ export type ImplementationDetail = {
     endLine: number
     lastChangedCommit: string
     explanation: string
-    excerpt: string
+    /** The exact text of the lines, which can be empty. Null when the server does not keep it: it was left out, or removed later. */
+    excerpt: string | null
   }[]
 }
 
@@ -101,16 +129,22 @@ const flowResult = shape<FlowResult>({
 const workItemReference = shape<WorkItemReference>({
   referenceId: text,
   item: nullable(shape<WorkItem>({ displayKey: text, title: text, url: text, organization: text })),
+  recorded: optional(shape<RecordedWorkItem>({ provider: text, serviceUrl: text, recordedAtUtc: text, recordedBy: optional(text) })),
+  note: optional(text),
 })
 
 const implementationUpdate = shape<ImplementationUpdate>({
   id: text,
-  source: shape<ImplementationUpdate["source"]>({ repositoryName: text }),
+  source: shape<GitSource>({
+    provider: text, providerOrganization: text, repositoryLocator: text, repositoryName: text,
+    serviceUrl: optional(text), recordedAtUtc: optional(text), recordedBy: optional(text),
+  }),
   baseline: shape<ImplementationUpdate["baseline"]>({ refName: text, scannedHeadCommit: text, scannedAtUtc: text }),
   assessment: oneOf("Implemented", "Partial", "NoImplementationFound"),
   summary: text,
   gaps: nullable(text),
   recordedAtUtc: text,
+  recordedBy: text,
   earlierRequirementWording: flag,
   earlierStepWording: flag,
 })
@@ -133,6 +167,8 @@ export function traceParser({ implementation = true, workItems = true } = {}): P
     })),
     evidenceUnavailable: implementation ? flag : none(false),
     requirementWorkItems: workItems ? dictionary(list(workItemReference)) : none({}),
+    moreEvidence: implementation ? optional(flag) : none(undefined),
+    moreWorkItems: workItems ? optional(flag) : none(undefined),
   })
 }
 
@@ -144,7 +180,7 @@ const implementationDetail = shape<ImplementationDetail>({
     endLine: number,
     lastChangedCommit: text,
     explanation: text,
-    excerpt: text,
+    excerpt: nullable(text),
   })),
 })
 

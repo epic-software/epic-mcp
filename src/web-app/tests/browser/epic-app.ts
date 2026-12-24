@@ -196,7 +196,7 @@ if (params.has("app")) {
     referenceId: organization === "example" ? referenceIds[id] ?? "ref-" + id : "other-ref-" + id,
     item: { displayKey: id, title, organization, url: "https://dev.azure.com/" + organization + "/Orders/_workitems/edit/" + id },
   })
-  const directWorkItems = params.has("noWorkItemProviders") ? [] : [
+  const directWorkItems = params.has("noWorkItemProviders") && !params.has("keptWorkItems") ? [] : [
     boardItem("42", "Accept validated orders"),
     ...(params.has("orderedWorkItems") ? [boardItem("99", "Confirm the order source")] : []),
     ...(params.has("multipleWorkItemOrganizations") ? [boardItem("42", "Accept validated orders", "other")] : []),
@@ -204,12 +204,15 @@ if (params.has("app")) {
   const workItemLinkRelease = params.has("holdWorkItemLink") ? new Promise<void>(resolve => {
     window.addEventListener("release-work-item-link", () => resolve(), { once: true })
   }) : undefined
-  const requirementWorkItems = [boardItem("44", "Keep the delivery point"), boardItem("45", "Track incoming orders")]
+  const requirementWorkItems = [boardItem("44", "Keep the delivery point"),
+    params.has("keptWorkItems") ? { referenceId: "ref-lost", item: null } : boardItem("45", "Track incoming orders")]
+  const gitSource = (repositoryName: string) => ({ provider: "github", providerOrganization: "https://github.com/example",
+    repositoryLocator: "example/" + repositoryName, repositoryName })
   const implementation = {
-    id: "order-evidence", source: { repositoryName: "Order service" },
+    id: "order-evidence", source: gitSource("Order service"),
     baseline: { refName: "refs/heads/main", scannedHeadCommit: "2f7dc399" + "1".repeat(32), scannedAtUtc: "2026-11-28T11:00:00Z" },
     assessment: "Partial", summary: "The handler preserves the delivery point.",
-    gaps: "Runtime verification is pending.", recordedAtUtc: "2026-11-28T11:05:00Z", earlierRequirementWording: true, earlierStepWording: false,
+    gaps: "Runtime verification is pending.", recordedAtUtc: "2026-11-28T11:05:00Z", recordedBy: "Reviewer", earlierRequirementWording: true, earlierStepWording: false,
   }
   const excerpt = params.has("largeExcerpt")
     ? "var first = true;\r\n" + "var record = \"example\";\n".repeat(500) + "return last;\r"
@@ -630,9 +633,9 @@ if (params.has("app")) {
           ] : [],
           requirements: isExternalOrder ? [
             { stepId: "validate-connection", requirement, latestUpdates: showAssessments ? [
-              { ...implementation, id: "verified-connection", source: { repositoryName: "Connection service" },
+              { ...implementation, id: "verified-connection", source: gitSource("Connection service"),
                 assessment: "Implemented", summary: "The service validates the connection.", gaps: null, earlierRequirementWording: false },
-              { ...implementation, id: "unimplemented-connection", source: { repositoryName: "Legacy service" },
+              { ...implementation, id: "unimplemented-connection", source: gitSource("Legacy service"),
                 assessment: "NoImplementationFound", summary: "The legacy service has no connection check.", gaps: null, earlierRequirementWording: false },
             ] : [] },
             { stepId: "External order", requirement, latestUpdates: showAssessments ? [implementation] : [] },

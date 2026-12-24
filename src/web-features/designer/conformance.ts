@@ -2,7 +2,7 @@ import { equal, operationCases, refusal, settle, type ConformanceAnswer, type Co
   type OperationCheck } from "../conformance.ts"
 import type { CallOptions } from "../gateway.ts"
 import { createWriteAttempt, refused } from "../write.ts"
-import { designerFixtures } from "./fixtures.ts"
+import { designerFixtures, designerRecordedFixtures } from "./fixtures.ts"
 import type { DesignerGateway, DesignerWorkItems, LinkWorkItemRequest, ReorderScenariosRequest, SaveFlowRequest, SaveScenarioRequest,
   UnlinkWorkItemRequest } from "./gateway.ts"
 import { designerParsers, traceParser, type DesignerOperation } from "./payloads.ts"
@@ -23,6 +23,11 @@ export interface ConformanceTarget extends ConformanceOptions {
   implementation?: boolean
   /** Whether the server has work items. Without them the gateway has no `workItems`, and a trace has none either. Yes by default. */
   workItems?: boolean
+  /**
+   * Whether the server reaches a work-item provider. Without one `workItems` has `list` and `unlink` and lacks `providers` and
+   * `link`. It counts only for a server with work items. Yes by default.
+   */
+  providers?: boolean
   /**
    * Whether the answer of a write holds what was saved. A server can also answer with a bare receipt. The adapter then reads the
    * saved record after the write, by the operation `scenarios`, `flow` or `workItems`, and the suite answers that read. Yes by default.
@@ -98,10 +103,12 @@ const model = {
 const workspaceChecks = { workspaces: read("workspaces", async (gateway, options) => present(gateway.workspaces, "workspaces")(options)) }
 const implementationChecks = { implementation: read("implementation", async (gateway, options) =>
   present(gateway.implementation, "implementation")({ workspaceId, updateId }, options)) }
+const providerChecks = {
+  workItemProviders: read("workItemProviders", async (gateway, options) => present(items(gateway).providers, "providers")({ workspaceId }, options)),
+  linkWorkItem: write("linkWorkItem", async (gateway, request, options) => present(items(gateway).link, "providers")(request, options)),
+}
 const workItemChecks = {
-  workItemProviders: read("workItemProviders", async (gateway, options) => items(gateway).providers({ workspaceId }, options)),
   workItems: read("workItems", async (gateway, options) => items(gateway).list(address, options)),
-  linkWorkItem: write("linkWorkItem", async (gateway, request, options) => items(gateway).link(request, options)),
   unlinkWorkItem: write("unlinkWorkItem", async (gateway, request, options) => items(gateway).unlink(request, options)),
 }
 
@@ -113,6 +120,10 @@ const readBack: { [K in WriteOperation]?: { operation: DesignerOperation; envelo
   linkWorkItem: { operation: "workItems", envelope: { references: [designerFixtures.linkWorkItem] } },
 }
 const isWrite = (operation: DesignerOperation): operation is WriteOperation => Object.hasOwn(edits, operation)
+
+/** What a host recorded, with the marks of a trace that is not complete. */
+const recordedEnvelopes = { ...designerRecordedFixtures,
+  trace: { ...designerRecordedFixtures.trace as object, moreEvidence: true, moreWorkItems: true } }
 
 /** The trace as a server without these parts sends it. */
 function traceWithout({ implementation, workItems }: { implementation: boolean; workItems: boolean }) {
@@ -129,7 +140,9 @@ function traceWithout({ implementation, workItems }: { implementation: boolean; 
  * What every adapter of `DesignerGateway` has to do, whatever its transport is. The cases belong to no test runner:
  * register each one under its name and await `run`, which rejects with the first difference.
  */
-export function designerConformance({ connect, workspaces = true, implementation = true, workItems = true, confirms = true, ...options }: ConformanceTarget): ConformanceCase[] {
+export function designerConformance({ connect, workspaces = true, implementation = true, workItems = true,
+  providers: reachesProviders = true, confirms = true, ...options }: ConformanceTarget): ConformanceCase[] {
+  const providers = workItems && reachesProviders
   /** Answers the read that follows a bare receipt, so a case sees the write alone. */
   function connected(server: ConformanceServer, saved: (operation: WriteOperation) => ConformanceAnswer | undefined = operation => {
     const known = readBack[operation]
@@ -150,6 +163,7 @@ export function designerConformance({ connect, workspaces = true, implementation
     ...model,
     trace: { ...model.trace, ...traceWithout({ implementation, workItems }) },
     ...implementation && implementationChecks,
+    ...providers && providerChecks,
     ...workItems && workItemChecks,
   }, options)
   function check(name: string, run: () => Promise<void>) { cases.push({ name, run }) }
@@ -161,6 +175,23 @@ export function designerConformance({ connect, workspaces = true, implementation
   ] as const) if (!served) check("the gateway leaves out " + name, async () => {
     if (connected(async () => ({ envelope: null }))[member] !== undefined)
       throw new Error("The gateway has " + member + ", but the option " + option + " says that its server does not.")
+  })
+
+  if (workItems && !providers) check("the gateway leaves out work-item providers and new links", async () => {
+    const { providers, link } = items(connected(async () => ({ envelope: null })))
+    if (providers !== undefined || link !== undefined)
+      throw new Error("The gateway has providers or link in workItems, but the option providers says that its server reaches no provider.")
+  })
+
+  for (const [operation, served, request] of [
+    ["trace", implementation || workItems, model.trace.request],
+    ["implementation", implementation, implementationChecks.implementation.request],
+    ["workItems", workItems, workItemChecks.workItems.request],
+  ] as const) if (served) check(operation + " returns every member of what a host recorded", async () => {
+    const outcome = await settle(request(connected(async () => ({ envelope: clone(recordedEnvelopes[operation]) }))))
+    if (outcome.status === "rejected") throw new Error("The adapter refused a recorded answer.", { cause: outcome.reason })
+    const parser = operation === "trace" ? traceParser({ implementation, workItems }) : designerParsers[operation]
+    equal(outcome.value, parser(clone(recordedEnvelopes[operation]), ""), "the value")
   })
 
   /** Runs one request against an answer about another record. */
@@ -176,7 +207,7 @@ export function designerConformance({ connect, workspaces = true, implementation
   }
 
   if (!confirms && options.writes !== false) for (const operation of Object.keys(readBack) as WriteOperation[]) {
-    const write = operation === "linkWorkItem" ? workItems && workItemChecks.linkWorkItem : model[operation as keyof typeof model]
+    const write = operation === "linkWorkItem" ? providers && providerChecks.linkWorkItem : model[operation as keyof typeof model]
     if (write) check(operation + " does not call a saved edit refused when it cannot be read back", async () => {
       const sent: DesignerOperation[] = []
       const gateway = connected(async call => {

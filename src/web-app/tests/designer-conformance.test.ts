@@ -53,9 +53,9 @@ function adapted(change: (gateway: DesignerGateway, bridge: ToolBridge) => Parti
 }
 
 test("the conformance options of Designer default to every case", () => {
-  assert.equal(names(standard).length, 114)
-  assert.equal(new Set(names(standard)).size, 114)
-  assert.deepEqual(names({ ...standard, writes: true, wording: true, workspaces: true, implementation: true, workItems: true, confirms: true }), names(standard))
+  assert.equal(names(standard).length, 117)
+  assert.equal(new Set(names(standard)).size, 117)
+  assert.deepEqual(names({ ...standard, writes: true, wording: true, workspaces: true, implementation: true, workItems: true, providers: true, confirms: true }), names(standard))
 })
 
 test("a Designer adapter without evidence, work items and workspaces leaves those operations out and still reads the requirements", async () => {
@@ -70,6 +70,27 @@ test("a Designer adapter without evidence, work items and workspaces leaves thos
   assert.deepEqual(await failures({ ...standard, ...absent }), ["trace returns the value of its envelope",
     "the gateway leaves out the workspaces", "the gateway leaves out implementation evidence", "the gateway leaves out work items"])
   assert.ok((await failures(smaller)).includes("implementation returns the value of its envelope"))
+})
+
+test("a Designer adapter whose server reaches no provider lists and removes the recorded links and makes none", async () => {
+  const recorded = adapted(gateway => ({ workItems: { list: gateway.workItems!.list, unlink: gateway.workItems!.unlink } }))
+  assert.deepEqual(await failures({ ...recorded, providers: false }), [])
+  assert.deepEqual(names({ ...recorded, providers: false }).filter(name => /linkWorkItem|workItemProviders|provider/i.test(name) && !name.startsWith("unlink")),
+    ["the gateway leaves out work-item providers and new links"])
+  assert.deepEqual(await failures({ ...standard, providers: false }), ["the gateway leaves out work-item providers and new links"])
+  assert.ok((await failures(recorded)).includes("linkWorkItem returns the value of its envelope"))
+})
+
+test("a Designer adapter that takes a left-out source text for an empty one, or drops the marks and the recorder, fails", async () => {
+  const careless = adapted(gateway => ({
+    implementation: async (...args) => ({ locations: (await gateway.implementation!(...args)).locations.map(row => ({ ...row, excerpt: row.excerpt ?? "" })) }),
+    trace: async (...args) => ({ ...await gateway.trace(...args), moreEvidence: undefined }),
+    workItems: { ...gateway.workItems!, list: async (...args) => ({ references: (await gateway.workItems!.list(...args)).references
+      .map(({ referenceId, item }) => ({ referenceId, item })) }) },
+  }))
+  const failed = await failures(careless)
+  for (const operation of ["trace", "implementation", "workItems"])
+    assert.ok(failed.includes(operation + " returns every member of what a host recorded"), operation)
 })
 
 test("a read-only Designer adapter skips the write cases and has to refuse every write itself", async () => {
@@ -118,7 +139,7 @@ test("a Designer adapter whose server answers a write with a receipt reads the s
         return back(gateway.flow({ workspaceId: request.workspaceId, domainId: request.domainId, flowId: request.id }, options))
       },
       workItems: { ...gateway.workItems!, async link(request, options) {
-        await gateway.workItems!.link(request, options)
+        await gateway.workItems!.link!(request, options)
         const { workspaceId, domainId, scenarioId } = request
         const { references } = await back(gateway.workItems!.list({ workspaceId, domainId, scenarioId }, options))
         return references.find(({ item }) => item?.displayKey === request.locator)!
@@ -127,7 +148,7 @@ test("a Designer adapter whose server answers a write with a receipt reads the s
   }
   const careful = receipts(failure => new GatewayError("rejected", (failure as Error).message, { cause: failure, writeOutcome: "Unknown" }))
   assert.deepEqual(await failures({ ...careful, confirms: false }), [])
-  assert.equal(names({ ...careful, confirms: false }).length, 118)
+  assert.equal(names({ ...careful, confirms: false }).length, 121)
   const hasty = receipts(failure => new GatewayError("write-rejected", (failure as Error).message, { cause: failure, writeOutcome: "NotCommitted" }))
   assert.deepEqual((await failures({ ...hasty, confirms: false })).length, 4)
 })

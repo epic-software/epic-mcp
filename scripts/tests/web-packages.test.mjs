@@ -95,8 +95,8 @@ test("the packed web packages type check and build in an application without the
   assert.deepEqual(contents(ui), [...compiled(sources),
     "dist/assets/silkscreen-OFL.txt", "dist/assets/silkscreen-latin-400.woff2", "package.json", "theme.css"].sort())
   const fixtures = [...["catalog", "change", "decide", "read", "requirement-save"].map(name => `backlog/fixtures/${name}.json`),
-    ...["domains", "flow", "implementation", "link-work-item", "reorder-scenarios", "save-flow", "save-scenario", "scenarios", "trace",
-      "unlink-work-item", "work-item-providers", "work-items", "workspaces"].map(name => `designer/fixtures/${name}.json`)]
+    ...["domains", "flow", "implementation", "implementation-recorded", "link-work-item", "reorder-scenarios", "save-flow", "save-scenario",
+      "scenarios", "trace", "trace-recorded", "unlink-work-item", "work-item-providers", "work-items", "work-items-recorded", "workspaces"].map(name => `designer/fixtures/${name}.json`)]
   assert.deepEqual(contents(features), [...compiled(featureSources), ...fixtures.map(path => "dist/" + path),
     "backlog/typography.css", "package.json"].sort())
 
