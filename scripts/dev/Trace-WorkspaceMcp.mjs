@@ -54,8 +54,10 @@ function forward(source, destination, inspect, transform) {
 
 function replaceWorkspaceUi(message) {
   for (const content of message.result?.contents ?? []) {
-    if (content.uri === "ui://epic/workspace/v12/app.html" && content.mimeType === "text/html;profile=mcp-app") {
+    // The address holds the hash of the view that Epic was built with, and this one changes under it. So no host may keep it.
+    if (/^ui:\/\/epic\/workspace\/[^/]+\/app\.html$/.test(content.uri) && content.mimeType === "text/html;profile=mcp-app") {
       content.text = readFileSync(workspaceUiPath, "utf8")
+      message.result.ttlMs = 0
     }
   }
   return message

@@ -23,6 +23,7 @@
 - The Epic app keeps the storages, the local copies and the host reads of Index, and gives them to the shared view. The published Index browser smoke opens the real MCP Apps resource and renders a Mermaid diagram from an uploaded Markdown file.
 - The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
 - Both Node jobs block on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
+- The widget is one file with the shared packages inside, and its address `ui://epic/workspace/<hash>/app.html` holds the hash of that file. A change in a shared package that reaches the widget gives it another address, so no host serves a cached widget against it. The address of another build is refused. The [address check](../scripts/tests/widget-address.test.mjs) fails when the widget build does not watch a shared package that the app uses.
 
 ## What a shell with addresses asks first
 

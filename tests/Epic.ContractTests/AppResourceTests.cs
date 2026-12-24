@@ -72,6 +72,25 @@ public sealed class AppResourceTests(AppResourceHost host)
     }
 
     /// <summary>
+    /// The address of the view of another build is refused. A host that kept it never gets a view under it that belongs to other tools.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read when the test run stops.</param>
+    [Test]
+    [EpicRequirement("mcp-app-resources")]
+    public async Task ReadResource_AddressOfAnotherBuild_IsRefused(CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string other = "ui://epic/workspace/0123456789abcdef/app.html";
+
+        // Act
+        async Task Read() => await Sut.ReadResourceAsync(other, cancellationToken: cancellationToken);
+
+        // Assert
+        McpProtocolException? refusal = await Assert.That(Read).Throws<McpProtocolException>();
+        await Assert.That(refusal!.Message).Contains(other, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// A view read stays fresh for a week because its URI names its content. The renderer keeps one URI across
     /// releases, so it stays fresh for an hour. Neither depends on the user, so any cache may keep them.
     /// </summary>
