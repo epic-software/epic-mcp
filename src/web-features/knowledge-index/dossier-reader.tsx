@@ -64,7 +64,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
   const uploadBox = (mayUpload || upload) && <div>
     <div hidden={Boolean(sourceFeedback && !upload)}>
       <DossierUpload scope={scope} folders={folders} gateway={gateway} needsSummary={!view.executiveSummary.trim()}
-        disabled={busy || !mayUpload} pending={upload} onPendingChange={onUploadChange} onUploaded={onUploaded} uploadSignal={uploadSignal} />
+        disabled={busy} allowed={mayUpload} pending={upload} onPendingChange={onUploadChange} onUploaded={onUploaded} uploadSignal={uploadSignal} />
     </div>
   </div>
 

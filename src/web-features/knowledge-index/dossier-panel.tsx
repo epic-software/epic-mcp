@@ -58,7 +58,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
   onEditingChange?: (editing: boolean) => void
 }) {
   const LocalCopyMark = useHostCapabilities().index?.localCopies?.Mark
-  const maySave = useIndexWrites(gateway).saveDossier
+  const { saveDossier: maySave, upload: mayUpload } = useIndexWrites(gateway)
   const [opened, setOpened] = useState<{ index: KnowledgeIndex; view: DossierRead }>()
   const [draft, setDraft] = useState<{ index: KnowledgeIndex; value: DossierDraft; focusPageId?: string }>()
   const [editorVersion, setEditorVersion] = useState(0)
@@ -204,7 +204,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     <section className="mx-auto max-w-4xl space-y-4 px-5 py-6">
       {sourceFeedback(draft.index)}
       <DossierEditor key={editorVersion} initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(sources.get(indexKey(draft.index)), draft.index).documents}
-        sourcesAvailable={sources.has(indexKey(draft.index))} allowed={maySave} onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)}
+        sourcesAvailable={sources.has(indexKey(draft.index))} allowed={maySave} mayUpload={mayUpload} onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)}
         onReload={(attempt) => reloadDraft(draft.index, attempt)} />
     </section>
   </IndexLayout>

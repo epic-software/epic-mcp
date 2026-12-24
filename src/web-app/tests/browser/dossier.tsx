@@ -147,7 +147,7 @@ export function DossierBatch({ rejectRetry = false }: { rejectRetry?: boolean })
     } },
   }
   return <><DossierUpload scope={{ workspaceId: workspace.id, shortKey: index.shortKey, dossierId: initialDraft.dossierId }}
-    folders={[]} gateway={gateway} needsSummary={false} disabled={false}
+    folders={[]} gateway={gateway} needsSummary={false} disabled={false} allowed
     pending={draft} onPendingChange={setDraft} onUploaded={async () => {}} />
     <output aria-label="Saved files">{JSON.stringify(saved)}</output>
     <output aria-label="Upload requests">{JSON.stringify(attempts)}</output></>

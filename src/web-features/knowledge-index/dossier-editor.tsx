@@ -16,13 +16,15 @@ import type { IndexDocument } from "./navigation.ts"
 type ClaimEmbed = PageLinkDraft["page"]["embeds"][number]
 export type DossierReloadResult = "loaded" | "absent" | "unchanged" | { loadSaved: () => Promise<void> }
 
-export function DossierEditor({ initial, focusPageId, documents, sourcesAvailable = true, allowed = true, onSave, onSaved, onCancel, onReload }: {
+export function DossierEditor({ initial, focusPageId, documents, sourcesAvailable = true, allowed = true, mayUpload = true, onSave, onSaved, onCancel, onReload }: {
   initial: DossierDraft
   focusPageId?: string
   documents: IndexDocument[]
   sourcesAvailable?: boolean
   /** Whether the person may still save. A right can end while an edit is open. */
   allowed?: boolean
+  /** Whether the person can add a document to the index. */
+  mayUpload?: boolean
   onSave: (draft: DossierDraft) => Promise<DossierEntry>
   onSaved: (receipt: DossierEntry) => void
   onCancel: () => void
@@ -223,7 +225,9 @@ export function DossierEditor({ initial, focusPageId, documents, sourcesAvailabl
         onClick={() => setPages((current) => [...current, { page: newPage() }])}><Plus aria-hidden />Add subpage</Button>
       <section className="space-y-2" aria-labelledby="dossier-source-heading">
         <h2 id="dossier-source-heading" className="font-semibold">Attach sources</h2>
-        {sourcesAvailable && documents.length === 0 && <p className="text-sm text-muted-foreground">Upload Markdown in Sources to attach it here.</p>}
+        {sourcesAvailable && documents.length === 0 && <p className="text-sm text-muted-foreground">
+          {mayUpload ? "Upload Markdown in Sources to attach it here." : "This index has no documents to attach."}
+        </p>}
         {documents.map((document) => <label key={document.id} className="flex items-start gap-2 rounded-md border bg-card px-3 py-2">
           <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={sourceIds.includes(document.id)}
             onChange={(event) => {

@@ -699,8 +699,7 @@ export function KnowledgeIndexes({ gateway, location: route, navigation, emptyGu
         </div> : <div className="p-5">
           <h1 className="text-lg font-semibold">Workspaces</h1>
           <p role={workspaceUnavailable ? "alert" : undefined} className="mt-1 text-sm text-muted-foreground">{workspaceUnavailable
-            ? "The requested workspace is unavailable." : catalog.workspaces.length ? "Select a workspace."
-              : may.createIndex ? "Register an Epic workspace before creating an index." : "There is no workspace to show."}</p>
+            ? "The requested workspace is unavailable." : catalog.workspaces.length ? "Select a workspace." : "There is no workspace to show."}</p>
         </div>
 
   const indexDossiers = index && groups.get(indexKey(index))
@@ -732,9 +731,10 @@ export function KnowledgeIndexes({ gateway, location: route, navigation, emptyGu
                 <SelectContent>{catalog?.workspaces.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} ({item.code})</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div className="space-y-2"><Label htmlFor="index-key">Short key</Label><Input id="index-key" name="shortKey" maxLength={20} required disabled={busy} /></div>
+            <div className="space-y-2"><Label htmlFor="index-key">Short key</Label><Input id="index-key" name="shortKey" maxLength={20} required disabled={busy} aria-describedby="index-key-help" />
+              <p id="index-key-help" className="text-sm text-muted-foreground">Up to 20 lowercase letters, digits or hyphens.</p></div>
           </>}
-          {action === "folder" && <div className="space-y-2"><Label htmlFor="folder-name">Folder name</Label><Input id="folder-name" name="name" required disabled={busy} /></div>}
+          {action === "folder" && <div className="space-y-2"><Label htmlFor="folder-name">Folder name</Label><Input id="folder-name" name="name" maxLength={255} required disabled={busy} /></div>}
           {action === "upload" && <>
             <div className="space-y-2">
               <Label htmlFor="upload-folder">Folder</Label>
@@ -751,7 +751,7 @@ export function KnowledgeIndexes({ gateway, location: route, navigation, emptyGu
           </>}
           {action === "index" && <>
             <div className="space-y-2"><Label htmlFor="document-title">Title</Label>
-              <Input id="document-title" name="title" required disabled={busy} /></div>
+              <Input id="document-title" name="title" maxLength={200} required disabled={busy} /></div>
             <div className="space-y-2"><Label htmlFor="document-description">Description (optional)</Label>
               <Textarea id="document-description" name="description" disabled={busy} /></div>
           </>}

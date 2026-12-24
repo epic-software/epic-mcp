@@ -28,17 +28,20 @@ function queue(files: File[]) {
   return files.map((file): QueuedFile => ({ file, revision: crypto.randomUUID() }))
 }
 
-export function DossierUpload({ scope, folders, gateway, needsSummary, disabled, pending, onPendingChange, onUploaded, uploadSignal }: {
+export function DossierUpload({ scope, folders, gateway, needsSummary, disabled: busy, allowed, pending, onPendingChange, onUploaded, uploadSignal }: {
   scope: DossierScope
   folders: IndexFolder[]
   gateway: IndexGateway
   needsSummary: boolean
   disabled: boolean
+  /** The right to add a file can end while files are chosen. The files then stay on screen and cannot be sent. */
+  allowed: boolean
   pending?: DossierUploadDraft
   onPendingChange: (draft: DossierUploadDraft | undefined) => void
   onUploaded: () => Promise<void>
   uploadSignal?: AbortSignal
 }) {
+  const disabled = busy || !allowed
   const [browseOpen, setBrowseOpen] = useState(false)
   const [status, setStatus] = useState("")
   const inFlight = useRef(false)
@@ -158,6 +161,7 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
       </li>)}
     </ul>}
     {error}
+    {!allowed && !uploading && <p role="status" className="text-sm">You can no longer add files here.</p>}
     <DialogFooter>
       {(pending.mode === "browse" || !retrying) &&
         <Button type="button" variant="outline" disabled={uploading} onClick={dismiss}>{retrying ? "Pause upload" : "Cancel"}</Button>}

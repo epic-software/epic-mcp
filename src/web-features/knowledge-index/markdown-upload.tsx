@@ -15,6 +15,9 @@ export function documentTitle(markdown: string) {
   return firstHeading(body)
 }
 
+/** The longest title that Index stores. */
+const maximumTitle = 200
+
 /** The largest file that the server takes, as a person reads it. */
 export function uploadLimit(maximumBytes: number) {
   const mebibyte = 1024 * 1024
@@ -40,9 +43,16 @@ function encodeFile(file: File): Promise<string> {
 
 export async function prepareMarkdownUpload(file: File, maximumBytes: number | undefined) {
   validateFile(file, maximumBytes)
-  const markdown = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())
+  const content = await file.arrayBuffer()
+  let markdown: string
+  try {
+    markdown = new TextDecoder("utf-8", { fatal: true }).decode(content)
+  } catch {
+    throw new Error("The Markdown file must contain valid UTF-8.")
+  }
   const title = documentTitle(cleanMarkdown(markdown))
-  return { fileName: file.name, title: title ?? null, contentBase64: await encodeFile(file) }
+  // The person cannot correct a heading that is too long for a title here. Without a title the document has its file name.
+  return { fileName: file.name, title: title && title.length <= maximumTitle ? title : null, contentBase64: await encodeFile(file) }
 }
 
 export function MarkdownDropzone({ multiple = false, disabled = false, maximumBytes, onChoose }: {
