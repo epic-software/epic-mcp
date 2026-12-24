@@ -140,8 +140,8 @@ test("an exported stylesheet styles only the shared views and never the page of 
   // The value layer has to reach the root. It declares custom properties there and nothing that a page shows.
   const declarations = [...(await read("web-tokens/brand.css")).matchAll(/[{;]\s*([\w-]+)\s*:/g)].map(([, name]) => name)
   assert.deepEqual([...new Set(declarations.filter(name => !name.startsWith("--")))], ["color-scheme"])
-  // A selector starts at a class of a shared component or inside data-epic-ui.
-  const scoped = /^(?:\.(?:backlog|epic|knowledge-index|markdown)-|:(?:where|is)\(\[data-epic-ui\])/
+  // A selector starts at a class that carries the name of Epic, or it holds inside data-epic-ui alone. A consumer may have any other name.
+  const scoped = /^(?:\.epic-|:(?:where|is)\(\[data-epic-ui\]|\.[\w-]+:where\(\[data-epic-ui\], \[data-epic-ui\] \*\))/
   for (const path of exported.filter(path => path !== "web-tokens/brand.css"))
     assert.deepEqual(selectors(await read(path)).filter(selector => !scoped.test(selector)), [], path)
 })

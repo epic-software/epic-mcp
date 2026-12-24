@@ -121,8 +121,8 @@ export function Markdown({ markdown, emptyMessage, openLink, MermaidDiagram }: {
   return <>
     {typeof content === "string"
       // biome-ignore lint/security/noDangerouslySetInnerHtml: DOMPurify sanitizes the Marked output.
-      ? <div className="markdown-content" {...linkEvents} dangerouslySetInnerHTML={{ __html: content }} />
-      : <div className="markdown-content" {...linkEvents}>{content}</div>}
+      ? <div className="epic-markdown" {...linkEvents} dangerouslySetInnerHTML={{ __html: content }} />
+      : <div className="epic-markdown" {...linkEvents}>{content}</div>}
     {linkError && <p role="alert" className="text-xs text-destructive">{linkError}</p>}
     {blockedUrl && <ExternalLinkFallback url={blockedUrl} />}
   </>

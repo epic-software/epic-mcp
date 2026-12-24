@@ -1,4 +1,4 @@
 /* Keep Index dialogs stable and scrollable within the MCP host panel. */
-.knowledge-index-dialog-content {
+.knowledge-index-dialog-content:where([data-epic-ui], [data-epic-ui] *) {
   @apply max-h-[calc(100dvh-2rem)] overflow-y-auto animate-none;
 }

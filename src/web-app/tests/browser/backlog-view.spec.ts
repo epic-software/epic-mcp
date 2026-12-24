@@ -192,6 +192,31 @@ test("a shell that loads the shared views honours reduced motion in them and kee
   expect(own).toBe("1s")
 })
 
+test("the shared styles leave the Markdown and the classes of a consumer alone, and style the shared Markdown anywhere", async ({ page }) => {
+  await page.goto("/backlog-view.html")
+  await expect(page.getByText(/Revision 12/)).toBeVisible()
+  // Blocks of the consumer beside the views, outside data-epic-ui.
+  const styles = await page.evaluate(() => {
+    function look(name: string) {
+      const block = document.body.appendChild(document.createElement("div"))
+      block.className = name
+      block.innerHTML = '<h1>Title</h1><h2>Part</h2><p><a href="#x">Link</a> <code>code</code></p><pre><code>block</code></pre><ul><li>Item</li></ul><blockquote>Quote</blockquote><table><tbody><tr><th>Head</th><td>Cell</td></tr></tbody></table>'
+      return [block, ...block.querySelectorAll("*")].map(element => {
+        const { fontWeight, fontSize, lineHeight, color, borderTopWidth, borderLeftWidth, paddingLeft, marginTop, display, textDecorationLine, overflowY } = getComputedStyle(element)
+        return [element.tagName, fontWeight, fontSize, lineHeight, color, borderTopWidth, borderLeftWidth, paddingLeft, marginTop, display, overflowY, textDecorationLine].join(" ")
+      })
+    }
+    return { plain: look("consumer"), consumer: ["markdown-content", "backlog-id", "backlog-copy", "backlog-sheet", "knowledge-index-dialog-content"].map(look), own: look("epic-markdown") }
+  })
+  for (const found of styles.consumer) expect.soft(found).toEqual(styles.plain)
+  const link = (rows: string[]) => rows.find(row => row.startsWith("A "))!
+  expect(link(styles.own)).toMatch(/^A 500 .* underline$/)
+  expect(link(styles.own)).not.toBe(link(styles.plain))
+  // The same rules still hold in the views, also in a sheet that opens outside the page.
+  await page.getByRole("button", { name: /Export opens|Review/ }).first().click()
+  await expect(page.getByRole("dialog").getByRole("heading", { level: 2 }).last()).toHaveCSS("font-size", "24px")
+})
+
 const listWrites = ["Rename backlog", "New backlog", "New milestone", "New proposal"]
 const tabWrites = { "Milestone gates": "New gate", Requirements: "New requirement", "Acceptance tests": "New test", Implementation: "Record evidence", "Follow-up": "New item" }
 const sheetWrites = {
