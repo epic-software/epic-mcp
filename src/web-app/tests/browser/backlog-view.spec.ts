@@ -42,6 +42,30 @@ test("the coverage ring, legend and bars have the tones of the portal dashboard 
   }
 })
 
+test("a status has the tone of the portal: an open result is quiet and only a blocked or failed one is an error", async ({ page }) => {
+  await page.goto("/backlog-view.html")
+  const row = page.getByRole("table").getByRole("row")
+  const expectTone = async (label: string, token: string) => {
+    const status = row.getByText(label, { exact: true }).first()
+    await expect(status).toBeVisible()
+    const [text, wanted] = await status.evaluate((element, token) => {
+      const probe = element.parentElement!.appendChild(document.createElement("i"))
+      probe.style.color = `var(--${token})`
+      const colors = [getComputedStyle(element).color, getComputedStyle(probe).color]
+      probe.remove()
+      return colors
+    }, token)
+    expect(text).toBe(wanted)
+  }
+  await expectTone("Open", "muted-foreground")
+  await page.getByRole("tab", { name: /Acceptance tests/ }).click()
+  await expectTone("Verified", "positive")
+  await page.getByRole("tab", { name: /Follow-up/ }).click()
+  await expectTone("In progress", "amber")
+  await page.getByRole("tab", { name: /Milestones/ }).click()
+  await expectTone("Blocked", "destructive")
+})
+
 test("choosing and creating a plan are intents, and the view follows the location it is given", async ({ page }) => {
   await page.goto("/backlog-view.html?stay")
   const picker = page.getByRole("combobox", { name: "Switch backlog" })

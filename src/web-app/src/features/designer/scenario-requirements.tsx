@@ -16,7 +16,7 @@ import type { ScenarioScope } from "./scenario-model"
 const assessmentStatuses: Record<ImplementationUpdate["assessment"], { label: string; tone: string }> = {
   Implemented: { label: "Implemented", tone: "text-positive" },
   Partial: { label: "Partially implemented", tone: "text-amber" },
-  NoImplementationFound: { label: "Not implemented", tone: "text-destructive" },
+  NoImplementationFound: { label: "Not implemented", tone: "text-muted-foreground" },
 }
 
 function groupBy<T>(items: T[], keyOf: (item: T) => string) {

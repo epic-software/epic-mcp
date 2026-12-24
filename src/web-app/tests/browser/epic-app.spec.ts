@@ -1419,7 +1419,7 @@ test("Designer traces shared requirements by step and opens Git evidence without
   await expect(panel.getByText("ORDER-01", { exact: true })).toHaveCount(2)
   await expect(panel.getByText("Keep the delivery point on the order when validation succeeds.")).toHaveCount(2)
   await expect(panel.getByText("Some implementation evidence could not be loaded.")).toBeVisible()
-  for (const [label, tone] of [["Implemented", "positive"], ["Partially implemented", "amber"], ["Not implemented", "destructive"]]) {
+  for (const [label, tone] of [["Implemented", "positive"], ["Partially implemented", "amber"], ["Not implemented", "muted-foreground"]]) {
     const status = panel.getByText(label, { exact: true })
     await expect(status).toBeVisible()
     // The text has the tone of the portal and the pill a tenth of it over the card.
