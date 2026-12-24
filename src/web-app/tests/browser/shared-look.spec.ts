@@ -47,6 +47,7 @@ test("Index looks the same in a shell that styles bare headings and labels", asy
   await keepsItsLook(page)
   await page.getByRole("button", { name: "Activity log" }).click()
   await expect(page.getByRole("heading", { name: "Activity log" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Revision 3" })).toBeVisible()
   await keepsItsLook(page)
   await page.getByRole("button", { name: "Uploads & sources" }).click()
   await expect(page.getByRole("heading", { name: "Attached sources" })).toBeVisible()
