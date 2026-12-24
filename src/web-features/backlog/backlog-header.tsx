@@ -22,7 +22,7 @@ export function BacklogHeader(props: Props) {
   const current = data.backlogs.find(b => b.id === data.backlogId)!
   return <div className="min-w-0 max-w-full">
     <div className="flex flex-wrap items-center gap-2">
-      <h1 className="text-2xl font-semibold tracking-tight">Backlog</h1>
+      <h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">Backlog</h1>
       <Button size="icon-sm" variant="ghost" aria-label="Rename backlog" title={"Rename " + current.name} disabled={pending}
         onClick={() => setMode("rename")}><Pencil aria-hidden /></Button>
       <Button size="sm" variant="ghost" disabled={pending} onClick={() => setMode("create")}><Plus aria-hidden />New backlog</Button>
@@ -65,7 +65,7 @@ function NameDialog(props: Props & { create: boolean; close: () => void }) {
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !busy && !uncertain) close() }}>
-    <DialogContent showCloseButton={!busy && !uncertain} className="backlog-type sm:max-w-md" onInteractOutside={event => event.preventDefault()}>
+    <DialogContent showCloseButton={!busy && !uncertain} className="sm:max-w-md" onInteractOutside={event => event.preventDefault()}>
       <DialogHeader>
         <DialogTitle>{create ? "New backlog" : "Rename backlog"}</DialogTitle>
         <DialogDescription className="wrap-anywhere">{props.destination}</DialogDescription>

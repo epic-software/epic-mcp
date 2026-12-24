@@ -127,7 +127,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
           <span aria-hidden="true" className="mt-5 block text-[clamp(2rem,7vw,4rem)] leading-[1.24]">PROMPT<br />BUILDER</span>
         </p>
         <div aria-hidden="true" className="mt-5 font-brand text-sm tracking-[0.2em] text-primary">··· + ···</div>
-        <h1 className="mt-4 text-xl font-light text-muted-foreground sm:text-2xl">{entry.firstWorkspace ? "Create your first workspace" : "Create a workspace"}</h1>
+        <h1 className="mt-4 text-xl font-normal text-muted-foreground sm:text-2xl">{entry.firstWorkspace ? "Create your first workspace" : "Create a workspace"}</h1>
       </header>
       {savedWorkspace ? <div className="mt-8 space-y-4 text-center">
         <p role="status">{savedWorkspace.name} is ready.</p>

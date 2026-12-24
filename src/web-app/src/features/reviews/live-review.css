@@ -7,7 +7,7 @@
   line-height: 1.5;
 }
 .reviews-live .review-wrap { width: min(92%, 1280px); margin-inline: auto; padding: 0 0 36px; }
-.reviews-live h1 { font-size: clamp(26px, 3cqw, 40px); font-weight: 600; letter-spacing: -.05em; line-height: 1.16; }
+.reviews-live h1 { font-size: clamp(26px, 3cqw, 40px); font-weight: 600; letter-spacing: -.045em; line-height: 1.1; }
 .reviews-live h2 { font-size: 18px; font-weight: 600; letter-spacing: -.03em; }
 .reviews-live small, .reviews-live .meta, .reviews-live time { font-size: 12px; color: var(--muted-foreground); }
 .reviews-live .mono { font: 11px var(--font-family-mono); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
@@ -291,7 +291,7 @@
   border-radius: 8px;
   padding: 10px 12px;
 }
-.reviews-drawer h3, .reviews-drawer legend { font-weight: 700; margin-bottom: 5px; }
+.reviews-drawer h3, .reviews-drawer legend { font-weight: 600; margin-bottom: 5px; }
 .reviews-drawer p + p { margin-top: 10px; }
 .reviews-drawer section p, .reviews-drawer dt, .reviews-drawer .pinrow span span { color: var(--muted-foreground); }
 .reviews-drawer dl { font-size: 13px; }
@@ -480,7 +480,7 @@
   font-weight: 600; letter-spacing: .085em; text-transform: uppercase;
 }
 .reviews-collection .collection-kicker span { letter-spacing: normal; }
-.reviews-collection h1 { font-size: clamp(26px, 3.2vw, 39px); font-weight: 600; letter-spacing: -.045em; line-height: 1.17; }
+.reviews-collection h1 { font-size: clamp(26px, 3.2vw, 39px); font-weight: 600; letter-spacing: -.045em; line-height: 1.1; }
 .reviews-collection h1 [data-slot="badge"] { font-size: 13px; letter-spacing: normal; background: var(--muted); color: var(--signal); padding: 5px 10px; }
 .reviews-collection :is(header, .collection-tools, .collection-actions) :is(button, [data-slot="button"]) {
   border-radius: 999px; font-weight: 600; font-size: 12px;

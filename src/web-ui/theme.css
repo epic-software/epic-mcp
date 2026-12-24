@@ -10,6 +10,14 @@
         margin: 0;
     }
 
+    b, strong {
+        font-weight: 600;
+    }
+
+    pre, [role="tree"] {
+        scrollbar-width: thin;
+    }
+
     button, a {
         -webkit-tap-highlight-color: transparent;
     }

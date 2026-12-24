@@ -93,7 +93,7 @@ test("the published Backlog keeps a proposal, a gated milestone and evidence acr
     const heading = dialog.getByRole("heading", { name: "Quality check" })
     await expect(heading).toHaveCSS("font-family", /^"Segoe UI", Arial/)
     await expect(heading).toHaveCSS("font-size", "24px")
-    await expect(heading).toHaveCSS("font-weight", "700")
+    await expect(heading).toHaveCSS("font-weight", "600")
     const evidence = dialog.getByText("Reopened the exported data", { exact: true })
     await expect(evidence).toHaveCSS("font-size", "14px")
     await expect(evidence).toHaveCSS("font-weight", "400")

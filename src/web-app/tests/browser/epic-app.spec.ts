@@ -1390,7 +1390,7 @@ test("Designer traces shared requirements by step and opens Git evidence without
   const count = panel.getByText("1 requirement linked to 2 process steps")
   await expect(count).toBeVisible()
   await expect(count.locator("strong")).toHaveText(["1", "2"])
-  await expect(count.locator("strong").first()).toHaveCSS("font-weight", "700")
+  await expect(count.locator("strong").first()).toHaveCSS("font-weight", "600")
   await expect(panel.getByRole("heading")).toHaveText(["Verify current state", "Validate the connection"])
   await expect(panel.getByText("ORDER-01", { exact: true })).toHaveCount(2)
   await expect(panel.getByText("Keep the delivery point on the order when validation succeeds.")).toHaveCount(2)

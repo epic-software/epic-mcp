@@ -60,7 +60,7 @@ export function RepositoriesOverview({ gateway, catalog, checkoutActions }: {
     repository.checkoutName === operation.checkoutName)) ?? []
   return <TooltipProvider><section className="mx-auto w-full max-w-[1600px] space-y-6 px-4 py-6 sm:px-8">
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <h1 tabIndex={-1} ref={overviewHeading} className="text-2xl font-semibold tracking-tight">Overview</h1>
+      <h1 tabIndex={-1} ref={overviewHeading} className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">Overview</h1>
       <Button variant="outline" type="button" onClick={refresh} disabled={catalog.status === "loading" || sync.status === "loading"}>
         <RefreshCw aria-hidden="true" />Refresh
       </Button>

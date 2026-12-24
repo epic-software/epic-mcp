@@ -142,6 +142,6 @@ test("the packed web packages type check and build in an application without the
   const css = (await Promise.all((await readdir(output)).filter(name => name.endsWith(".css")).map(name => readFile(join(output, name), "utf8")))).join("")
   assert.match(css, /\.bg-destructive\{background-color:var\(--destructive\)\}/, "Tailwind scans the compiled package")
   assert.match(css, /\.max-w-\\\[1272px\\\]\{/, "Tailwind scans the compiled feature")
-  assert.match(css, /\.backlog-type\{/, "the styles of the feature are in the page")
+  assert.match(css, /\.backlog-copy\{/, "the styles of the feature are in the page")
   assert.match(css, /--epic-landing-background:#080f17/, "the brand layer is in the page")
 })

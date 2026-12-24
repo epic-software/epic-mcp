@@ -106,7 +106,7 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
   const group = panel.edit ? prefix + title : tabs[panel.kind as Tab]
   return <Sheet open onOpenChange={value => { if (!value) requestClose("close") }}>
     <SheetContent side="right" showCloseButton={false}
-      className="backlog-type backlog-sheet h-dvh w-full gap-0 overflow-hidden bg-card shadow-2xl sm:w-4/5 sm:max-w-[calc(25%_+_32rem)] motion-reduce:animate-none"
+      className="backlog-sheet h-dvh w-full gap-0 overflow-hidden bg-card shadow-2xl sm:w-4/5 sm:max-w-[calc(25%_+_32rem)] motion-reduce:animate-none"
       onOpenAutoFocus={event => {
         if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement
         event.preventDefault()

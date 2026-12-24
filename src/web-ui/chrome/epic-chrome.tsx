@@ -16,7 +16,7 @@ export function EpicChrome({ home, navigation, appSelector, settings, onNavigate
   notice?: ReactNode
   children: ReactNode
 }) {
-  return <div className="flex min-h-dvh min-w-0 flex-col bg-background text-foreground">
+  return <div className="flex min-h-dvh min-w-0 flex-col bg-background bg-(image:--page-tint) bg-[length:100%_100dvh] bg-no-repeat text-foreground">
     <button type="button" onClick={() => document.getElementById("page-content")?.focus()} className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-2">
       Skip to content
     </button>

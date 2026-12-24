@@ -47,7 +47,7 @@ export function Page({ title, crumbs = [{ title }], sidebar: customSidebar, sect
       {controls && <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden">{controls}</div>}
     </header>
     <div inert={locked} className={visible ? "grid min-w-0 flex-1 sm:grid-cols-[13rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]" : "min-w-0 flex-1"}>
-      {sidebar && <div id={sidebarId} hidden={!visible} className="min-w-0 border-b bg-sidebar text-sidebar-foreground sm:border-e sm:border-b-0">
+      {sidebar && <div id={sidebarId} hidden={!visible} className="min-w-0 border-b text-sidebar-foreground sm:border-e sm:border-b-0">
         {sidebar}
       </div>}
       <div data-epic-page-content className="min-w-0">{children}</div>

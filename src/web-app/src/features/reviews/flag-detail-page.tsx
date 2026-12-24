@@ -76,7 +76,7 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink
           <SeverityBadge severity={content.severity} />
           <Badge variant="outline">{flag.flagState}</Badge>
         </div>
-        <h1 id="flag-title" className="wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">{content.title}</h1>
+        <h1 id="flag-title" className="wrap-anywhere text-3xl leading-[1.1] font-semibold tracking-[-0.045em] sm:text-4xl">{content.title}</h1>
       </header>
 
       <Card className="min-w-0 gap-4 shadow-none">

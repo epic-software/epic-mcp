@@ -23,7 +23,7 @@ export function PullRequestLoading({ identity, repositoryName, title }: {
           {repositoryName && <span className="break-words">{repositoryName}</span>}
           <span className="break-all font-mono">{reference}</span>
         </div>
-        <h1 className="max-w-5xl break-words text-2xl font-semibold tracking-tight sm:text-3xl">{title?.trim() || "Pull request"}</h1>
+        <h1 className="max-w-5xl break-words text-2xl leading-[1.1] font-semibold tracking-[-0.045em] sm:text-3xl">{title?.trim() || "Pull request"}</h1>
         <div aria-hidden="true" className="space-y-3">
           <Skeleton className="h-4 w-36 bg-muted" />
           <div className="flex gap-2"><Skeleton className="h-7 w-32 bg-muted" /><Skeleton className="h-7 w-24 bg-muted" /></div>

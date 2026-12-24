@@ -60,7 +60,7 @@ function PullRequestDetailContent({ detail, openLink, worktreeAction }: {
             {pull.status && <Badge variant="outline">{pull.status}</Badge>}
             {pull.isDraft && <Badge variant="secondary">Draft</Badge>}
           </div>
-          <h1 className="max-w-5xl break-words text-2xl font-semibold tracking-tight sm:text-3xl">{pull.title ?? "Pull request"}</h1>
+          <h1 className="max-w-5xl break-words text-2xl leading-[1.1] font-semibold tracking-[-0.045em] sm:text-3xl">{pull.title ?? "Pull request"}</h1>
           <p className="text-sm text-muted-foreground">By {data.createdBy}</p>
           <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <GitBranch aria-hidden="true" className="size-3.5 shrink-0" />

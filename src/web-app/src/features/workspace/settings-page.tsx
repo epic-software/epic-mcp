@@ -30,7 +30,7 @@ export function SettingsPage({ scopes, workspace, withoutWorkspace, href, gatewa
   const page = pages?.find(value => value.id === selected)
   const form = { href, gateway, browseFolders, onSavingChange: setSaving }
   return <section className="mx-auto w-full max-w-4xl space-y-6 px-4 py-8 sm:px-6">
-    <header><h1 className="text-2xl font-semibold tracking-tight">Settings</h1><p className="mt-2 text-sm text-muted-foreground">Preferences for your enabled modules and connectors.</p></header>
+    <header><h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">Settings</h1><p className="mt-2 text-sm text-muted-foreground">Preferences for your enabled modules and connectors.</p></header>
     {error ? <div className="space-y-3"><p role="alert" className="text-sm text-destructive">{error.message}</p><Button variant="outline" onClick={reload}>Try again</Button></div>
       : !pages ? <p role="status" className="text-sm text-muted-foreground">Loading settings pages...</p>
       : pages.length === 0 ? <p className="text-sm text-muted-foreground">No settings pages are available for the selected modules.</p>

@@ -64,8 +64,8 @@ export function ScenarioRequirements({ app, scope, scenarioId }: { app: App; sco
 
   return <div className="grid w-full min-w-0 gap-4">
     <p className="text-sm text-muted-foreground">
-      <strong className="font-bold text-foreground tabular-nums">{count}</strong> {count === 1 ? "requirement" : "requirements"} linked to{" "}
-      <strong className="font-bold text-foreground tabular-nums">{byStep.size}</strong> {byStep.size === 1 ? "process step" : "process steps"}
+      <strong className="font-semibold text-foreground tabular-nums">{count}</strong> {count === 1 ? "requirement" : "requirements"} linked to{" "}
+      <strong className="font-semibold text-foreground tabular-nums">{byStep.size}</strong> {byStep.size === 1 ? "process step" : "process steps"}
     </p>
     {evidenceUnavailable
       ? <p role="status" className="text-sm text-muted-foreground">Some implementation evidence could not be loaded.</p>

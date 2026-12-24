@@ -61,7 +61,7 @@ export function ChangesPage({ gateway, repositories, checkout, onNavigationChang
     <section className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-6 sm:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Changes</h1>
+          <h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">Changes</h1>
           <p className="mt-1 text-sm text-muted-foreground">Inspect changes in your local checkout.</p>
         </div>
         {repository && <div className="flex flex-wrap items-center gap-2">

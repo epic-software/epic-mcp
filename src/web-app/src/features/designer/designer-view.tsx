@@ -70,7 +70,7 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
   const error = result?.error
   return <Page actions={actions} title="Designer" sidebar={selector()}>
     <section aria-labelledby="designer-heading" className="p-5 sm:p-6">
-      <h1 id="designer-heading" className="text-2xl font-semibold tracking-tight">Designer</h1>
+      <h1 id="designer-heading" className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">Designer</h1>
       {refreshError && <p role="alert" className="mt-3 text-sm text-destructive">{refreshError}</p>}
       {error ? <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>
         : !result ? <p role="status" className="mt-3 text-sm text-muted-foreground">Loading Designer…</p>
@@ -187,7 +187,7 @@ function DesignerContext({ app, context, scope, selector, actions, refreshError,
       {scenario ? <ScenarioDetail key={scenario.id} app={app} scope={scope} scenario={scenario} workItemProviders={workItemProviders}
         onSaved={updateScenario} onEdit={() => edit({ id: scenario.id, scenario })} onStepEditing={onEditing} />
         : <section className="p-5 sm:p-6">
-            <h1 className="text-2xl font-semibold tracking-tight">{context.name}</h1>
+            <h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">{context.name}</h1>
             {result?.error ? <p role="alert" className="mt-3 text-sm text-destructive">{result.error}</p>
               : !result ? <p role="status" className="mt-3 text-sm text-muted-foreground">Loading scenarios…</p>
               : scenarioId ? <p role="alert" className="mt-3 text-sm text-destructive">The requested scenario is unavailable.</p>

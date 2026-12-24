@@ -59,7 +59,7 @@ export function ScenarioDetail({ app, scope, scenario, workItemProviders, onSave
 
   return <article className="mx-auto w-full max-w-5xl space-y-6 px-5 py-6 sm:px-8 sm:py-8">
     <header className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-b pb-5">
-      <h1 className="min-w-0 text-2xl font-semibold tracking-tight wrap-anywhere sm:text-3xl">{scenario.title}</h1>
+      <h1 className="min-w-0 text-2xl leading-[1.1] font-semibold tracking-[-0.045em] wrap-anywhere sm:text-3xl">{scenario.title}</h1>
       <Button type="button" size="sm" variant="outline" className="justify-self-end" onClick={onEdit} disabled={creating}>
         <Pencil aria-hidden /> Edit scenario
       </Button>

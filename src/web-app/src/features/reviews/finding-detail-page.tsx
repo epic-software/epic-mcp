@@ -211,7 +211,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
           </div>
         </div>
         <div className="min-w-0 max-w-4xl">
-          <h1 id="finding-title" className="wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">
+          <h1 id="finding-title" className="wrap-anywhere text-3xl leading-[1.1] font-semibold tracking-[-0.045em] sm:text-4xl">
             {currentContent.title}
           </h1>
           {tab !== "overview" && <p className="mt-3 max-w-3xl wrap-anywhere text-sm leading-6 text-muted-foreground">{currentContent.shortDescription}</p>}

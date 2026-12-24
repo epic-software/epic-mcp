@@ -53,7 +53,7 @@ type SourcesVisit = { key: string; abort: AbortController; started: boolean }
 function DocumentReader({ document, markdown, error, ended }: { document: IndexDocument; markdown?: string; error?: string; ended: boolean }) {
   return <article aria-label={document.title}>
     <header className="mb-7 border-b pb-4">
-      <h1 className="text-2xl font-semibold tracking-tight">{document.title}</h1>
+      <h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">{document.title}</h1>
       <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"><FileText className="size-4" aria-hidden />{document.originalFileName}</p>
       <div className="mt-2 empty:hidden"><LocalCopyMark kind="document" id={document.id} /></div>
     </header>

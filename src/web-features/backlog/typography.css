@@ -1,9 +1,4 @@
 @layer components {
-  /* The sheet mounts outside the page, so both roots carry the same type settings. */
-  .backlog-type {
-    -webkit-font-smoothing: antialiased;
-  }
-
   .backlog-id {
     font-family: var(--font-family-mono);
     font-size: 0.75rem;
@@ -19,7 +14,7 @@
 
   .backlog-sheet h2:not([data-slot="sheet-title"]) {
     font-size: 1.5rem;
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.32;
     letter-spacing: -0.035em;
     text-wrap: pretty;
@@ -28,7 +23,7 @@
   .backlog-sheet h3 {
     font-size: 0.9375rem;
     line-height: 1.5;
-    font-weight: 700;
+    font-weight: 600;
     letter-spacing: -0.01em;
   }
 
