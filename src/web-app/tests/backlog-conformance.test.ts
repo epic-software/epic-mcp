@@ -94,6 +94,34 @@ test("@requirement:backlog-gateway a transport without the words of its server s
   assert.deepEqual(await failures({ ...mistaken, wording: false }), reports)
 })
 
+test("@requirement:backlog-gateway a transport with its own codes for a failed write states them, and everything else is still compared", async () => {
+  const codes = { NotCommitted: "write_not_committed", Unknown: "write_unknown" }
+  /** An adapter whose transport reports an outcome under its own code, whatever code the server used. */
+  function through(translate: (failure: GatewayError) => GatewayError) {
+    return adapted(gateway => Object.fromEntries((["change", "decide", "saveRequirement"] as const).map(name => [name, (...args: unknown[]) =>
+      (gateway[name] as (...args: unknown[]) => Promise<unknown>)(...args).catch((failure: unknown) => {
+        throw failure instanceof GatewayError && (failure.writeOutcome === "NotCommitted" || failure.writeOutcome === "Unknown") ? translate(failure) : failure
+      })])))
+  }
+  const own = through(({ kind, message, writeOutcome }) => new GatewayError(kind, message, { writeOutcome, code: codes[writeOutcome as keyof typeof codes] }))
+  const affected = names(standard).filter(name => /write outcome (NotCommitted|Unknown)/.test(name))
+  assert.equal(affected.length, 6)
+  assert.deepEqual(names({ ...own, codes }), names(standard))
+  assert.deepEqual(await failures(own), affected)
+  assert.deepEqual(await failures({ ...own, codes }), [])
+  // An adapter that passes on what it is given conforms with any codes.
+  assert.deepEqual(await failures({ ...standard, codes }), [])
+  // The stated code, the kind, the outcome and the words still have to arrive.
+  const code = ({ writeOutcome }: GatewayError) => codes[writeOutcome as keyof typeof codes]
+  for (const translate of [
+    ({ kind, message, writeOutcome }) => new GatewayError(kind, message, { writeOutcome, code: "other" }),
+    failure => new GatewayError("invalid-response", failure.message, { writeOutcome: failure.writeOutcome, code: code(failure) }),
+    failure => new GatewayError(failure.kind, failure.message, { code: code(failure) }),
+    failure => new GatewayError(failure.kind, "The request failed.", { writeOutcome: failure.writeOutcome, code: code(failure) }),
+  ] satisfies ((failure: GatewayError) => GatewayError)[])
+    assert.deepEqual(await failures({ ...through(translate), codes }), affected)
+})
+
 test("@requirement:backlog-gateway a server that joins the pages itself skips that one case", async () => {
   const joined = "read joins the pages of a large review"
   assert.deepEqual(names({ ...standard, paged: false }), names(standard).filter(name => name !== joined))

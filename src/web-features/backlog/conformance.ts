@@ -36,6 +36,11 @@ export interface ConformanceTarget {
   writes?: boolean
   /** Whether a failure carries the words of its source. Without them the kind, the code and the outcome still have to arrive. Yes by default. */
   wording?: boolean
+  /**
+   * The code with which the transport reports each outcome of a failed write, when it has codes of its own. The suite then hands
+   * out that code and expects it back. An outcome that is not named keeps `MOD409`, the conflict of the Epic server.
+   */
+  codes?: { readonly [Outcome in WriteOutcome]?: string }
   /** Whether the server sends a large review in pages for the adapter to join. A server can also join them itself. Yes by default. */
   paged?: boolean
 }
@@ -86,7 +91,7 @@ const isWrite = (operation: BacklogOperation) => writes.some(write => write === 
  * What every adapter of `BacklogGateway` has to do, whatever its transport is. The cases belong to no test runner:
  * register each one under its name and await `run`, which rejects with the first difference.
  */
-export function backlogConformance({ connect, hosted, writes: sendsWrites = true, wording: carriesWording = true, paged: joinsPages = true }: ConformanceTarget): ConformanceCase[] {
+export function backlogConformance({ connect, hosted, writes: sendsWrites = true, wording: carriesWording = true, paged: joinsPages = true, codes = {} }: ConformanceTarget): ConformanceCase[] {
   const cases: ConformanceCase[] = []
   function check(name: string, run: () => Promise<void>) { cases.push({ name, run }) }
 
@@ -174,14 +179,14 @@ export function backlogConformance({ connect, hosted, writes: sendsWrites = true
       check(operation + " reports the write outcome " + writeOutcome + " and does not send again", async () => {
         // Only a server that is sure about it says that the write did not happen.
         const kind = writeOutcome === "Unknown" ? "rejected" : "write-rejected"
-        const failure: ConformanceFailure = { kind, message: "The edit was not saved.", code: "MOD409", writeOutcome }
+        const failure: ConformanceFailure = { kind, message: "The edit was not saved.", code: codes[writeOutcome] ?? "MOD409", writeOutcome }
         reported(await attempt(operation, { failure }), failure)
       })
     }
 
     check(operation + " stays unknown when a repeat of an unknown attempt is refused", async () => {
       const refusals = (["Rejected", "NotCommitted"] as const).map(writeOutcome =>
-        ({ failure: { kind: "write-rejected", message: "The edit was not saved.", code: "MOD409", writeOutcome } }) as const)
+        ({ failure: { kind: "write-rejected", message: "The edit was not saved.", code: codes[writeOutcome] ?? "MOD409", writeOutcome } }) as const)
       const lost = { failure: { kind: "transport", message: "The connection was lost." } } as const
       const attempts: ConformanceAnswer[] = [lost, ...refusals, { envelope: backlogFixtures[operation] }]
       const sent: BacklogOperation[] = []
