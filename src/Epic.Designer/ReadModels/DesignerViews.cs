@@ -49,7 +49,8 @@ internal static class DesignerViews
     /// Maps a Git repository source to its detail contract with provider and repository identity.
     /// </summary>
     internal static GitSourceDetail Map(GitRepositorySource value) => new(value.Id, value.WorkspaceId, value.ProviderConnectionId, value.Provider,
-        value.ProviderOrganization, value.NativeRepositoryId, value.RepositoryLocator, value.RepositoryName);
+        value.ProviderOrganization, value.NativeRepositoryId, value.RepositoryLocator, value.RepositoryName,
+        value.ServiceUrl is { } service ? new Uri(service) : null, value.RecordedAtUtc);
 
     /// <summary>
     /// Maps an inspection baseline to its ref, scanned head commit and scan time.

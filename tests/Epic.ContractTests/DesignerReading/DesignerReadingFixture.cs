@@ -67,7 +67,8 @@ internal sealed class DesignerReadingFixture(TemporaryDirectory directory, Servi
 
     internal DesignerRequirementTools RequirementTools(ICapabilityAuthorization authorization) => new(Requirements, authorization);
 
-    internal DesignerTraceTools TraceTools(ICapabilityAuthorization authorization) => new(Traces, authorization);
+    internal DesignerTraceTools TraceTools(ICapabilityAuthorization authorization) =>
+        new(new DesignerEvidenceStorages(new(services, key: null), connected: null, named: false), authorization);
 
     internal static async Task<DesignerReadingFixture> CreateAsync(CancellationToken cancellationToken)
     {

@@ -33,6 +33,25 @@ internal static class DesignerHostPaths
 
     internal static string Requirements(Guid workspaceId) => $"{Workspace(workspaceId)}/requirements";
 
+    internal static string Sources(Guid workspaceId) => $"{Workspace(workspaceId)}/sources";
+
+    internal static string Source(Guid workspaceId, Guid sourceId) => $"{Sources(workspaceId)}/{sourceId:D}";
+
+    internal static string Update(Guid workspaceId, Guid updateId) => $"{Workspace(workspaceId)}/updates/{updateId:D}";
+
+    internal static string History(Guid workspaceId, Guid stepId, string requirementId) =>
+        $"{Workspace(workspaceId)}/steps/{stepId:D}/requirements/{Segment(requirementId)}/updates";
+
+    internal static string ScenarioTrace(Guid workspaceId, string domainId, string scenarioId) => $"{Scenario(workspaceId, domainId, scenarioId)}/trace";
+
+    internal static string ScenarioWorkItems(Guid workspaceId, string domainId, string scenarioId) =>
+        $"{Scenario(workspaceId, domainId, scenarioId)}/work-items";
+
+    internal static string RequirementTrace(Guid workspaceId, string requirementId) => $"{Requirements(workspaceId)}/{Segment(requirementId)}/trace";
+
+    private static string Scenario(Guid workspaceId, string domainId, string scenarioId) =>
+        $"{Scenarios(workspaceId, domainId)}/{Segment(scenarioId)}";
+
     private static string Workspace(Guid workspaceId) => $"{Root}/workspaces/{workspaceId:D}";
 
     // A value that cannot be one segment would turn the read into one of another resource. The service refuses an

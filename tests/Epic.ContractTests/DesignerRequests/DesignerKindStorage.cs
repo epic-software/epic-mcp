@@ -11,10 +11,12 @@ namespace Epic.ContractTests.DesignerRequests;
 /// </summary>
 /// <param name="file">The path of the database.</param>
 /// <param name="kind">The kind of installation it declares.</param>
-internal sealed class DesignerKindStorage(string file, InstallationKind kind) : IDesignerStorageProvider
+/// <param name="ports">What it serves next to the models. Nothing, unless a test asks for the recorded evidence.</param>
+internal sealed class DesignerKindStorage(string file, InstallationKind kind, DesignerStoragePorts ports = DesignerStoragePorts.None)
+    : IDesignerStorageProvider
 {
     /// <inheritdoc/>
-    public DesignerStoragePorts Ports => DesignerStoragePorts.None;
+    public DesignerStoragePorts Ports => ports;
 
     /// <inheritdoc/>
     public InstallationKind Kind => kind;

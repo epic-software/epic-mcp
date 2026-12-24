@@ -46,6 +46,14 @@ public interface IDesignerWorkItemWriter : IDesignerWorkItemReader
     Task<Guid> SaveReferenceAsync(Guid workspaceId, Guid providerConnectionId, string externalId, string title, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Reuses a provider identity and retains the title and the origin of the item as the last link gave them.
+    /// </summary>
+    /// <param name="reference">The reference with its origin. Its ID is used only when the identity is new.</param>
+    /// <param name="cancellationToken">Ends the read of the existing reference.</param>
+    /// <returns>ID of the retained reference.</returns>
+    Task<Guid> SaveReferenceAsync(WorkItemReference reference, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Adds the scenario association idempotently.
     /// </summary>
     Task LinkAsync(ScenarioWorkItemLink link, CancellationToken cancellationToken);

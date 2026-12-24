@@ -1400,11 +1400,13 @@ public sealed class DesignerTests
     }
 
     /// <summary>
-    /// Startup requires the newest Designer migration even when all of its mapped columns are present.
+    /// Startup requires each Designer migration even when all of its mapped columns are present.
     /// </summary>
     [Test]
     [EpicRequirement("designer-domain-definitions")]
-    public async Task VerifySchema_CanonicalNameMigrationMissingFromHistory_RefusesDesignerStartup(CancellationToken cancellationToken)
+    [Arguments("_CanonicalDesignerNames")]
+    [Arguments("_KeepRecordedEvidence")]
+    public async Task VerifySchema_DesignerMigrationMissingFromHistory_RefusesDesignerStartup(string missing, CancellationToken cancellationToken)
     {
         using var directory = new TemporaryDirectory();
         var path = Path.Combine(directory.Path, "designer-readiness.db");
@@ -1413,7 +1415,7 @@ public sealed class DesignerTests
 
         await using (EpicDbContext database = EpicDbContextFactory.Create(path))
         {
-            string migration = database.Database.GetMigrations().Single(id => id.EndsWith("_CanonicalDesignerNames", StringComparison.Ordinal));
+            string migration = database.Database.GetMigrations().Single(id => id.EndsWith(missing, StringComparison.Ordinal));
             await database.Database.ExecuteSqlAsync($"DELETE FROM __EFMigrationsHistory WHERE MigrationId = {migration}", cancellationToken);
         }
 

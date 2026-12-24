@@ -293,6 +293,34 @@ public sealed class LayeringTests
     }
 
     /// <summary>
+    /// Keeps what a host composes to store and serve Designer evidence free of provider access: nothing that the module,
+    /// its API or the shared storage library can reach reads Git, opens SQLite or calls a provider.
+    /// </summary>
+    /// <param name="project">A project that a host composes.</param>
+    [Test]
+    [EpicRequirement("project-boundaries")]
+    [Arguments("Epic.Modules.Designer")]
+    [Arguments("Epic.Modules.Designer.Api")]
+    [Arguments("Epic.Designer.Data.EntityFramework")]
+    public async Task DesignerOfAHost_ReachesNoGitSqliteOrProviderClient(string project)
+    {
+        // Arrange
+
+        // Act
+        string[] projects = [.. Reachable(project).Order(StringComparer.Ordinal)];
+        string[] packages = [.. projects.Append(project).SelectMany(reached => Dependencies(reached, "PackageReference")).Distinct()];
+
+        // Assert
+        await Assert.That(projects).IsNotEmpty();
+        await Assert.That(projects).DoesNotContain(reached => reached.StartsWith("Epic.Connectors.", StringComparison.Ordinal)
+            || reached.EndsWith(".Data.Providers", StringComparison.Ordinal) || reached.Contains(".Data.Sql", StringComparison.Ordinal)
+            || reached.Contains("Git", StringComparison.Ordinal) || reached is "Epic.Providers.Http" or "Epic.Infra.Sqlite" or "Epic.Database.Migrations");
+        await Assert.That(packages).DoesNotContain(package => package.Contains("Sqlite", StringComparison.OrdinalIgnoreCase)
+            || package.Contains("LibGit2", StringComparison.OrdinalIgnoreCase) || package.Contains("Octokit", StringComparison.OrdinalIgnoreCase)
+            || package.Contains("TeamFoundation", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// Keeps the SQLite storage of Designer in the composition project, which composes the module for a PC, with the
     /// remote services and the host connection of a PC that is connected to a host.
     /// </summary>

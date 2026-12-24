@@ -1,3 +1,4 @@
+using Epic.Designer.Data.EntityFramework.RowMappers;
 using Epic.Designer.Data.EntityFramework.Rows;
 using Epic.Designer.Domain;
 using Microsoft.EntityFrameworkCore;
@@ -56,27 +57,33 @@ public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWri
     }
 
     /// <inheritdoc />
-    public async Task<Guid> SaveReferenceAsync(Guid workspaceId, Guid providerConnectionId, string externalId, string title,
-        CancellationToken cancellationToken)
-    {
-        WorkItemReferenceRow? existing = await db.Set<WorkItemReferenceRow>().SingleOrDefaultAsync(row => row.WorkspaceId == workspaceId
-            && row.ProviderConnectionId == providerConnectionId && row.ExternalId == externalId, cancellationToken).ConfigureAwait(false);
-        if (existing is null)
-        {
-            var row = new WorkItemReferenceRow
-            {
-                WorkspaceId = workspaceId,
-                Id = Guid.NewGuid(),
-                ProviderConnectionId = providerConnectionId,
-                ExternalId = externalId,
-                Title = title
-            };
-            db.Add(row);
-            return row.Id;
-        }
+    public Task<Guid> SaveReferenceAsync(Guid workspaceId, Guid providerConnectionId, string externalId, string title,
+        CancellationToken cancellationToken) =>
+        SaveReferenceAsync(new WorkItemReference(workspaceId, Guid.NewGuid(), providerConnectionId, externalId, title), cancellationToken);
 
-        db.Entry(existing).Property(row => row.Title).CurrentValue = title;
-        return existing.Id;
+    /// <inheritdoc />
+    public async Task<Guid> SaveReferenceAsync(WorkItemReference reference, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(reference);
+        Guid? existing = await db.Set<WorkItemReferenceRow>().Where(row => row.WorkspaceId == reference.WorkspaceId
+            && row.ProviderConnectionId == reference.ProviderConnectionId && row.ExternalId == reference.ExternalId)
+            .Select(row => (Guid?)row.Id).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        Guid id = existing ?? reference.Id;
+        await DesignerRows.PutAsync(db, new WorkItemReferenceRow
+        {
+            WorkspaceId = reference.WorkspaceId,
+            Id = id,
+            ProviderConnectionId = reference.ProviderConnectionId,
+            ExternalId = reference.ExternalId,
+            Title = reference.Title,
+            Provider = reference.Origin?.Provider,
+            ServiceUrl = reference.Origin?.ServiceUrl,
+            DisplayKey = reference.Origin?.DisplayKey,
+            Url = reference.Origin?.Url,
+            Organization = reference.Origin?.Organization,
+            RecordedAtUtc = reference.Origin?.RecordedAtUtc
+        }, [reference.WorkspaceId, id], cancellationToken).ConfigureAwait(false);
+        return id;
     }
 
     /// <inheritdoc />
@@ -125,5 +132,14 @@ public sealed class DesignerWorkItemSession(DbContext db) : IDesignerWorkItemWri
     }
 
     private static WorkItemReference Map(WorkItemReferenceRow row) =>
-        new(row.WorkspaceId, row.Id, row.ProviderConnectionId, row.ExternalId, row.Title);
+        new(row.WorkspaceId, row.Id, row.ProviderConnectionId, row.ExternalId, row.Title)
+        {
+            Origin = row is
+            {
+                Provider: { } provider, ServiceUrl: { } serviceUrl, DisplayKey: { } displayKey, Url: { } url, Organization: { } organization,
+                RecordedAtUtc: { } recordedAtUtc
+            }
+                ? new(provider, serviceUrl, displayKey, url, organization, recordedAtUtc)
+                : null
+        };
 }

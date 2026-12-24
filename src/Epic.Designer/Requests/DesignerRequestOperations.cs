@@ -14,5 +14,11 @@ namespace Epic.Designer.Requests;
 /// <param name="ScenarioCreation">Previews and creates a scenario with its flows, steps and requirement links.</param>
 /// <param name="Requirements">Edits shared requirements and links them to steps.</param>
 /// <param name="Requests">Runs one operation of a service as a recorded request.</param>
+/// <param name="Sources">Stores Git sources as PCs resolved them, or <see langword="null"/> where the storage keeps no evidence.</param>
+/// <param name="Evidence">Stores complete assessments, or <see langword="null"/> where the storage keeps no evidence.</param>
+/// <param name="WorkItems">Stores work-item links as PCs resolved them, or <see langword="null"/> where the storage keeps no evidence.</param>
+/// <param name="Author">Names the person who records evidence, or <see langword="null"/> to take the asker of the request.</param>
 public sealed record DesignerRequestOperations(IDesignerDefinitions Definitions, IDesignerProcesses Processes,
-    IDesignerScenarioCreation ScenarioCreation, IDesignerRequirements Requirements, IDesignerRequestStore Requests);
+    IDesignerScenarioCreation ScenarioCreation, IDesignerRequirements Requirements, IDesignerRequestStore Requests,
+    IDesignerSourceRecords? Sources = null, IDesignerEvidenceRecords? Evidence = null, IDesignerWorkItemRecords? WorkItems = null,
+    IDesignerAuthor? Author = null);

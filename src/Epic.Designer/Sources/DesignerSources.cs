@@ -61,7 +61,7 @@ public sealed class DesignerSources(IDesignerStore<IDesignerSourceReader, IDesig
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         GitRepositorySource[] candidates = await store.ReadAsync(workspaceId,
             reader => reader.SourcesAsync(workspaceId, null, cancellationToken), cancellationToken).ConfigureAwait(false);
-        HostedSourceAccess.VisibleSources visible = await access.VisibleAsync(candidates, cancellationToken).ConfigureAwait(false);
+        VisibleSources visible = await access.VisibleAsync(candidates, cancellationToken).ConfigureAwait(false);
         return new(candidates.Where(source => visible.Sources.ContainsKey(source.Id)).Select(source => DesignerViews.Map(visible.Sources[source.Id])).ToArray(),
             visible.EvidenceUnavailable);
     }

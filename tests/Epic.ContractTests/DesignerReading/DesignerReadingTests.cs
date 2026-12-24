@@ -51,7 +51,8 @@ public sealed class DesignerReadingTests
             "flow" => ($"{Base}/domains/{model.Domain}/flows/{s_acquisition:D}",
                 await app.ProcessTools(authorization).ReadFlow(s_workspace, model.Domain, s_acquisition, cancellationToken)),
             "requirements" => ($"{Base}/requirements", await app.RequirementTools(authorization).ListRequirements(s_workspace, cancellationToken)),
-            _ => ($"{Base}/requirements/REQ-02", await app.TraceTools(authorization).ReadRequirementAsync(s_workspace, "REQ-02", cancellationToken))
+            _ => ($"{Base}/requirements/REQ-02", await app.TraceTools(authorization).ReadRequirementAsync(s_workspace, "REQ-02",
+                cancellationToken: cancellationToken))
         };
 
         // Act

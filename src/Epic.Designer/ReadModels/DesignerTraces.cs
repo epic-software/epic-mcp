@@ -5,10 +5,15 @@ using Epic.Workspace.Contracts;
 namespace Epic.Designer;
 
 /// <summary>
-/// Projects a scenario or requirement from a scoped snapshot and current source access.
+/// Projects a scenario or requirement from a scoped snapshot, with the sources and work items that the composition lets
+/// a reader see.
 /// </summary>
+/// <param name="store">The store of the snapshot.</param>
+/// <param name="catalog">The workspaces that the installation serves.</param>
+/// <param name="sourceAccess">Decides which sources are shown: those the provider allows now, or all as recorded.</param>
+/// <param name="workItemMetadata">Completes the work items: from the provider, or as recorded.</param>
 public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> store, IWorkspaceCatalogQueryService catalog,
-    HostedSourceAccess sourceAccess, WorkItemMetadata workItemMetadata) : IDesignerTraces
+    ISourceVisibility sourceAccess, IWorkItemDetails workItemMetadata) : IDesignerTraces
 {
     /// <inheritdoc />
     public async Task<ScenarioTrace> ReadScenarioTraceAsync(Guid workspaceId, string domainId, string scenarioId,
@@ -17,12 +22,12 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         TraceSnapshot snapshot = await store.ReadAsync(workspaceId,
             reader => ReadTraceAsync(reader, workspaceId, domainId, scenarioId, cancellationToken), cancellationToken).ConfigureAwait(false);
-        HostedSourceAccess.VisibleSources access = await sourceAccess.VisibleAsync(snapshot.Sources, cancellationToken).ConfigureAwait(false);
+        VisibleSources access = await sourceAccess.VisibleAsync(snapshot.Sources, cancellationToken).ConfigureAwait(false);
         IReadOnlyDictionary<Guid, WorkItemLinkDetail> visibleWorkItems = await workItemMetadata.ResolveAsync(workspaceId,
             snapshot.WorkItems.Select(pair => pair.Reference), cancellationToken).ConfigureAwait(false);
         var workItemsByRequirement = snapshot.WorkItems.GroupBy(pair => pair.RequirementId).ToDictionary(group => group.Key,
             group => group.Select(pair => visibleWorkItems[pair.Reference.Id]).ToArray());
-        Dictionary<Guid, GitRepositorySource> sources = access.Sources;
+        IReadOnlyDictionary<Guid, GitRepositorySource> sources = access.Sources;
         Dictionary<Guid, ProcessStep> steps = snapshot.Steps.ToDictionary(step => step.Id);
         ILookup<(Guid StepId, string RequirementId), AssessmentRecord> updates = snapshot.Updates.Where(update => sources.ContainsKey(update.Baseline.GitRepositorySourceId))
             .ToLookup(update => (update.StepId, update.RequirementId));
@@ -54,10 +59,10 @@ public sealed class DesignerTraces(IDesignerReadStore<IDesignerTraceReader> stor
                 await reader.RequirementWorkItemsAsync(workspaceId, [id], cancellationToken).ConfigureAwait(false));
         }, cancellationToken).ConfigureAwait(false);
 
-        HostedSourceAccess.VisibleSources access = await sourceAccess.VisibleAsync(sources, cancellationToken).ConfigureAwait(false);
+        VisibleSources access = await sourceAccess.VisibleAsync(sources, cancellationToken).ConfigureAwait(false);
         IReadOnlyDictionary<Guid, WorkItemLinkDetail> visibleWorkItems = await workItemMetadata.ResolveAsync(workspaceId,
             workItems.Select(pair => pair.Reference), cancellationToken).ConfigureAwait(false);
-        Dictionary<Guid, GitRepositorySource> visible = access.Sources;
+        IReadOnlyDictionary<Guid, GitRepositorySource> visible = access.Sources;
         ILookup<Guid, AssessmentRecord> byStep = updates.Where(update => visible.ContainsKey(update.Baseline.GitRepositorySourceId))
             .ToLookup(update => update.StepId);
         return new(DesignerViews.Map(requirement), steps.Select(step => new RequirementApplicability(step.DomainId, DesignerViews.Map(step), byStep[step.Id]

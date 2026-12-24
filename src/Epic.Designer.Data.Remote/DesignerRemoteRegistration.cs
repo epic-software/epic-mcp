@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Epic.Designer.Data.Remote;
 
 /// <summary>
-/// Binds the Designer reads of a connected PC to the Designer API of the host, over the same signed-in connection as
+/// Binds the Designer reads and the recorded evidence of a connected PC to the Designer API of the host, over the same signed-in connection as
 /// Index and Backlog. No local store participates.
 /// </summary>
 public static class DesignerRemoteRegistration
@@ -15,7 +15,9 @@ public static class DesignerRemoteRegistration
     /// <summary>
     /// Registers <see cref="IDesignerDefinitions"/>, <see cref="IDesignerProcesses"/> and <see cref="IDesignerRequirements"/>
     /// as reads of the host, under the key <see cref="DesignerStorage.Connected"/>. Their changes are refused and send
-    /// nothing. They need the <see cref="HostConnection"/> that <c>AddHostConnection</c> registers.
+    /// nothing. Under the same key it registers the records of the host: the Git sources, the evidence, the work-item
+    /// links and the traces, whose writes are typed requests. They need the <see cref="HostConnection"/> that
+    /// <c>AddHostConnection</c> registers.
     /// </summary>
     /// <remarks>
     /// The key keeps the services of the host beside the local services of the same interfaces, which a PC registers
@@ -30,6 +32,11 @@ public static class DesignerRemoteRegistration
         services.AddKeyedSingleton<IDesignerDefinitions, RemoteDesignerDefinitions>(DesignerStorage.Connected);
         services.AddKeyedSingleton<IDesignerProcesses, RemoteDesignerProcesses>(DesignerStorage.Connected);
         services.AddKeyedSingleton<IDesignerRequirements, RemoteDesignerRequirements>(DesignerStorage.Connected);
+        services.AddSingleton<DesignerHostRequests>();
+        services.AddKeyedSingleton<IDesignerSourceRecords, RemoteDesignerSourceRecords>(DesignerStorage.Connected);
+        services.AddKeyedSingleton<IDesignerEvidenceRecords, RemoteDesignerEvidenceRecords>(DesignerStorage.Connected);
+        services.AddKeyedSingleton<IDesignerWorkItemRecords, RemoteDesignerWorkItemRecords>(DesignerStorage.Connected);
+        services.AddKeyedSingleton<IDesignerTraces, RemoteDesignerTraces>(DesignerStorage.Connected);
         return services;
     }
 }

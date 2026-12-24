@@ -66,10 +66,13 @@ internal sealed class DesignerStorages
         ArgumentNullException.ThrowIfNull(services);
         DesignerChangeContracts contracts = services.GetRequiredService<DesignerChangeContracts>();
         var local = new DesignerReads(services.GetRequiredService<IDesignerDefinitions>(), services.GetRequiredService<IDesignerProcesses>(),
-            services.GetRequiredService<IDesignerRequirements>(), services.GetService<IDesignerTraces>(), contracts);
+            services.GetRequiredService<IDesignerRequirements>(), services.GetService<IDesignerTraces>(), contracts,
+            services.GetService<IDesignerSourceRecords>(), services.GetService<IDesignerEvidenceRecords>());
         DesignerReads? connected = services.GetKeyedService<IDesignerDefinitions>(DesignerStorage.Connected) is { } definitions
             ? new(definitions, services.GetRequiredKeyedService<IDesignerProcesses>(DesignerStorage.Connected),
-                services.GetRequiredKeyedService<IDesignerRequirements>(DesignerStorage.Connected), traces: null, contracts)
+                services.GetRequiredKeyedService<IDesignerRequirements>(DesignerStorage.Connected), traces: null, contracts,
+                services.GetKeyedService<IDesignerSourceRecords>(DesignerStorage.Connected),
+                services.GetKeyedService<IDesignerEvidenceRecords>(DesignerStorage.Connected))
             : null;
         return new(local, connected);
     }

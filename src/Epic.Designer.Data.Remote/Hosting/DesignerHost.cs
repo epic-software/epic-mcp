@@ -29,7 +29,12 @@ internal sealed class DesignerHost(HostConnection connection)
     private const int MaximumBytes = 16 * 1024 * 1024;
     private const int MaximumContractBytes = 64 * 1024;
     private const string Json = "application/json";
-    private const string Unconfirmed = "The host did not confirm the request. Send it again with the same request ID to learn its outcome.";
+
+    /// <summary>
+    /// What a caller is told when the host may have run a request and did not say so.
+    /// </summary>
+    internal const string Unconfirmed = "The host did not confirm the request. Send it again with the same request ID to learn its outcome.";
+
     private const string Unavailable = "The connected Designer is unavailable. Check your connection and sign-in.";
     private const string Refused = "Access to the connected Designer was refused.";
     private const string Unreadable = "The connected Designer answered with data that local Epic cannot read.";
@@ -39,6 +44,12 @@ internal sealed class DesignerHost(HostConnection connection)
     /// What a caller is told when the host has no Designer API of version 1.
     /// </summary>
     internal const string NotOffered = "This host does not offer version 1 of the Designer API. Choose local storage to work on this PC.";
+
+    /// <summary>
+    /// What a caller is told when the host has the Designer API and keeps no evidence.
+    /// </summary>
+    internal const string EvidenceNotOffered =
+        "This host does not keep implementation evidence and work-item links. Choose local storage to work on this PC.";
 
     /// <summary>
     /// What a caller is told when the host speaks a newer version of the Designer API than this build reads.
@@ -69,12 +80,38 @@ internal sealed class DesignerHost(HostConnection connection)
     /// <exception cref="DesignerValidationException">The host refused the read as invalid.</exception>
     /// <exception cref="DesignerConflictException">The host refused the read as a conflict.</exception>
     /// <exception cref="DesignerStorageException">The host could not be reached, refused the signed-in person, or failed.</exception>
-    internal async Task<T> ReadAsync<T>(string path, CancellationToken cancellationToken) where T : class
+    internal Task<T> ReadAsync<T>(string path, CancellationToken cancellationToken) where T : class =>
+        ReadAsync<T>(path, [], evidence: false, cancellationToken);
+
+    /// <summary>
+    /// Reads one route that only a host with evidence has. It fails as <see cref="ReadAsync{T}(string, CancellationToken)"/>
+    /// does, and as unavailable storage on a host that keeps no evidence.
+    /// </summary>
+    /// <typeparam name="T">The record that the route answers.</typeparam>
+    /// <param name="path">The path of the route.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The record.</returns>
+    internal Task<T> ReadEvidenceAsync<T>(string path, CancellationToken cancellationToken) where T : class =>
+        ReadEvidenceAsync<T>(path, [], cancellationToken);
+
+    /// <summary>
+    /// Reads one route that only a host with evidence has, with query values.
+    /// </summary>
+    /// <typeparam name="T">The record that the route answers.</typeparam>
+    /// <param name="path">The path of the route.</param>
+    /// <param name="query">The names and values of the query, as they are. The connection escapes them.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The record.</returns>
+    internal Task<T> ReadEvidenceAsync<T>(string path, IReadOnlyList<KeyValuePair<string, string>> query, CancellationToken cancellationToken)
+        where T : class => ReadAsync<T>(path, query, evidence: true, cancellationToken);
+
+    private async Task<T> ReadAsync<T>(string path, IReadOnlyList<KeyValuePair<string, string>> query, bool evidence, CancellationToken cancellationToken)
+        where T : class
     {
         HostAnswer answer;
         try
         {
-            answer = await connection.ReadAsync(path, Json, MaximumBytes, cancellationToken).ConfigureAwait(false);
+            answer = await connection.ReadAsync(path, query, Json, MaximumBytes, cancellationToken).ConfigureAwait(false);
         }
         catch (HostSignInRequiredException error)
         {
@@ -102,7 +139,12 @@ internal sealed class DesignerHost(HostConnection connection)
 
         if (answer.Status == 404)
         {
-            await RequireContractAsync(cancellationToken).ConfigureAwait(false);
+            DesignerHostContract contract = await RequireContractAsync(cancellationToken).ConfigureAwait(false);
+            if (evidence && !contract.Evidence)
+            {
+                throw new DesignerStorageException(EvidenceNotOffered, outcomeUnknown: false);
+            }
+
             throw new DesignerNotFoundException("The workspace or the item is unavailable. Read the list again.");
         }
 
@@ -170,7 +212,7 @@ internal sealed class DesignerHost(HostConnection connection)
     }
 
     // A 404 is a thing that does not exist on a host that states version 1, and a missing API on a host that does not.
-    private async Task RequireContractAsync(CancellationToken cancellationToken)
+    private async Task<DesignerHostContract> RequireContractAsync(CancellationToken cancellationToken)
     {
         HostAnswer answer;
         try
@@ -201,7 +243,7 @@ internal sealed class DesignerHost(HostConnection connection)
 
         if (answer.Status == 200 && contract?.Version == 1)
         {
-            return;
+            return contract;
         }
 
         // A raise of the version means that something of version 1 was removed or renamed, so this build cannot read it.

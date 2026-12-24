@@ -4,6 +4,7 @@ using Epic.ContractTests.DesignerReading;
 using Epic.Database.Migrations;
 using Epic.Designer;
 using Epic.Designer.Contracts;
+using Epic.Infra.Git;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp;
@@ -13,6 +14,7 @@ using Epic.Modules.Designer.Composition;
 using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Contracts.WorkItems;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -43,14 +45,21 @@ internal sealed class ConnectedDesignerPc : IAsyncDisposable
     internal IDesignerDefinitions Definitions => _session.Services.GetRequiredService<IDesignerDefinitions>();
 
     /// <summary>
+    /// Gets a service of the database of the PC, as the server resolves it without a key.
+    /// </summary>
+    internal T Local<T>() where T : notnull => _session.Services.GetRequiredService<T>();
+
+    /// <summary>
     /// Creates the database of the PC with the workspace of the host and starts the server.
     /// </summary>
     /// <param name="transport">The transport to the host, or <see langword="null"/> for a PC on its own.</param>
     /// <param name="cancellationToken">Cancels the start.</param>
     /// <param name="tokens">The token source of the sign-in. Without one, the token of the test person.</param>
+    /// <param name="git">The Git provider as this PC reads it. Without one, no test may reach it.</param>
+    /// <param name="boards">The work-item provider as this PC reads it, or <see langword="null"/> for none.</param>
     /// <returns>The PC.</returns>
     internal static async Task<ConnectedDesignerPc> StartAsync(HostTransport? transport, CancellationToken cancellationToken,
-        IHostAccessTokens? tokens = null)
+        IHostAccessTokens? tokens = null, IHostedGitSourceReader? git = null, IWorkspaceWorkItemProvider? boards = null)
     {
         var directory = new TemporaryDirectory();
         try
@@ -62,7 +71,14 @@ internal sealed class ConnectedDesignerPc : IAsyncDisposable
             InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module, services =>
             {
                 services.AddWorkspacePersistence(file, WorkspaceAccess.Only(ConnectedDesignerHost.Workspace));
-                services.AddSingleton<IHostedGitSourceReader, UnreachedGitSource>();
+                services.AddSingleton(git ?? new UnreachedGitSource());
+                services.AddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
+                services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
+                if (boards is not null)
+                {
+                    services.AddSingleton(boards);
+                }
+
                 if (transport is not null)
                 {
                     ConnectedIndex.Register(services, transport, tokens ?? new FixedHostTokens(ConnectedIndex.Token));

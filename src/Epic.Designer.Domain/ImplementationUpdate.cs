@@ -6,7 +6,18 @@ namespace Epic.Designer.Domain;
 /// Identifies the hosted repository by the provider's stable key and routing locator.
 /// </summary>
 public sealed record GitRepositorySource(Guid Id, Guid WorkspaceId, Guid ProviderConnectionId, string Provider,
-    string ProviderOrganization, string NativeRepositoryId, string RepositoryLocator, string RepositoryName);
+    string ProviderOrganization, string NativeRepositoryId, string RepositoryLocator, string RepositoryName)
+{
+    /// <summary>
+    /// The base URL of the provider, kept where no provider connection stands behind the source; null otherwise.
+    /// </summary>
+    public string? ServiceUrl { get; init; }
+
+    /// <summary>
+    /// When the source got its labels, kept with <see cref="ServiceUrl"/>; null otherwise.
+    /// </summary>
+    public DateTimeOffset? RecordedAtUtc { get; init; }
+}
 
 /// <summary>
 /// Preserves the provider labels displayed on the original committed receipt.
@@ -21,8 +32,9 @@ public sealed record GitSourceBaseline(Guid GitRepositorySourceId, string RefNam
 /// <summary>
 /// Retains the exact selection and file provenance independently of later branch movement.
 /// </summary>
+/// <remarks>A null excerpt says that the text was left out on recording. An empty one is an empty selection.</remarks>
 public sealed record CodeLocation(Guid GitRepositorySourceId, string RelativePath, int StartLine, int EndLine,
-    string Excerpt, string LastChangedCommit, string Explanation, string? ArchiveEntryPath = null);
+    string? Excerpt, string LastChangedCommit, string Explanation, string? ArchiveEntryPath = null);
 
 /// <summary>
 /// Describes the implementation observed within one source and step.

@@ -47,7 +47,9 @@ public sealed class DesignerSourcesSession(DbContext db) : IDesignerSourceWriter
         ProviderOrganization = value.ProviderOrganization,
         NativeRepositoryId = value.NativeRepositoryId,
         RepositoryLocator = value.RepositoryLocator,
-        RepositoryName = value.RepositoryName
+        RepositoryName = value.RepositoryName,
+        ServiceUrl = value.ServiceUrl,
+        RecordedAtUtc = value.RecordedAtUtc
     }, [value.Id], cancellationToken);
 
     /// <inheritdoc />

@@ -41,6 +41,8 @@ public sealed record RegisterGitSource(Guid WorkspaceId, Guid ProviderConnection
 /// <param name="NativeRepositoryId">The provider's stable ID of the repository.</param>
 /// <param name="RepositoryLocator">The repository as the provider names it.</param>
 /// <param name="RepositoryName">Display name of the repository.</param>
+/// <param name="ServiceUrl">Base URL of the provider, for a source that is read as it was recorded; null for one that is checked at the provider.</param>
+/// <param name="RecordedAtUtc">When the source got these labels, in UTC, for a source that is read as it was recorded; null otherwise.</param>
 public sealed record GitSourceDetail(
     Guid Id,
     Guid WorkspaceId,
@@ -49,7 +51,9 @@ public sealed record GitSourceDetail(
     string ProviderOrganization,
     string NativeRepositoryId,
     string RepositoryLocator,
-    string RepositoryName);
+    string RepositoryName,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Uri? ServiceUrl = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? RecordedAtUtc = null);
 
 /// <summary>
 /// Reports the captured head and when it was observed.
@@ -92,7 +96,7 @@ public sealed record CodeLocationInput(
 /// <param name="RelativePath">Path of the file in the repository.</param>
 /// <param name="StartLine">First line of the range.</param>
 /// <param name="EndLine">Last line of the range, inclusive.</param>
-/// <param name="Excerpt">The exact text of the lines at the inspected commit, with their own line endings.</param>
+/// <param name="Excerpt">The exact text of the lines at the inspected commit, with their own line endings. Null when the text was left out on recording, which an empty text does not mean.</param>
 /// <param name="LastChangedCommit">Full ID of the last commit that changed the file at the inspected commit.</param>
 /// <param name="Explanation">Why the reviewer chose this code; empty in a preview.</param>
 /// <param name="ArchiveEntryPath">Path of the entry inside a ZIP package; null for an ordinary file.</param>
@@ -101,7 +105,7 @@ public sealed record CodeLocationDetail(
     string RelativePath,
     int StartLine,
     int EndLine,
-    string Excerpt,
+    string? Excerpt,
     string LastChangedCommit,
     string Explanation,
     string? ArchiveEntryPath = null);

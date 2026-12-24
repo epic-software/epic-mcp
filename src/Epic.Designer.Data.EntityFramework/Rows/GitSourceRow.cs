@@ -45,4 +45,14 @@ internal sealed class GitSourceRow
     /// The name of the repository at its provider.
     /// </summary>
     public required string RepositoryName { get; init; }
+
+    /// <summary>
+    /// The base URL of the provider, for a source that was registered without a provider connection. Null otherwise.
+    /// </summary>
+    public string? ServiceUrl { get; init; }
+
+    /// <summary>
+    /// When the source got its labels, for a source that was registered without a provider connection. Null otherwise.
+    /// </summary>
+    public DateTimeOffset? RecordedAtUtc { get; init; }
 }

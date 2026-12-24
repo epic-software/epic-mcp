@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Epic.Designer.Contracts;
 
 /// <summary>
@@ -14,8 +16,20 @@ public sealed record WorkItemSummary(string ExternalId, string DisplayKey, strin
 /// Keeps a local unlink target even when provider metadata is unavailable.
 /// </summary>
 /// <param name="ReferenceId">Reference ID.</param>
-/// <param name="Item">The work item as the provider reports it now; null when the caller cannot read it.</param>
-public sealed record WorkItemLinkDetail(Guid ReferenceId, WorkItemSummary? Item);
+/// <param name="Item">The work item as the provider reports it now, or as it was recorded when <paramref name="Recorded"/> is present; null when the caller cannot read it.</param>
+/// <param name="Recorded">Where and when the item was recorded, for a link that is read without the provider; null for one that was read at the provider.</param>
+public sealed record WorkItemLinkDetail(
+    Guid ReferenceId,
+    WorkItemSummary? Item,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RecordedWorkItem? Recorded = null);
+
+/// <summary>
+/// States that a work item is shown as it was at its last link, and which provider service it belongs to.
+/// </summary>
+/// <param name="Provider">The provider, such as AzureDevOps.</param>
+/// <param name="ServiceUrl">Base URL of the provider.</param>
+/// <param name="RecordedAtUtc">When the item was last linked, in UTC. Its title is the title of that moment.</param>
+public sealed record RecordedWorkItem(string Provider, Uri ServiceUrl, DateTimeOffset RecordedAtUtc);
 
 /// <summary>
 /// Groups links returned for one scenario or requirement.

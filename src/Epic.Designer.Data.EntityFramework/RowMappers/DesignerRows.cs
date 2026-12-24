@@ -62,7 +62,11 @@ internal static class DesignerRows
     /// Maps a Git source row to a Git repository source with its provider and repository identity.
     /// </summary>
     internal static GitRepositorySource ToSource(GitSourceRow row) => new(row.Id, row.WorkspaceId, row.ProviderConnectionId,
-        row.Provider, row.ProviderOrganization, row.NativeRepositoryId, row.RepositoryLocator, row.RepositoryName);
+        row.Provider, row.ProviderOrganization, row.NativeRepositoryId, row.RepositoryLocator, row.RepositoryName)
+    {
+        ServiceUrl = row.ServiceUrl,
+        RecordedAtUtc = row.RecordedAtUtc
+    };
 
     /// <summary>
     /// Updates one tracked row or adds it when the key is new.
