@@ -19,6 +19,50 @@ public static class HostedServiceAddress
     public static bool IsCleanHttps([NotNullWhen(true)] Uri? address) =>
         address is { IsAbsoluteUri: true, Scheme: "https", Host.Length: > 0, UserInfo.Length: 0, Query.Length: 0, Fragment.Length: 0 };
 
+    private const string GitHubHost = "github.com";
+    private const string AzureDevOpsHost = "dev.azure.com";
+    private const string AzureDevOpsLegacySuffix = ".visualstudio.com";
+
+    /// <summary>
+    /// Gives the one address of a provider service that Epic can read: GitHub at github.com, or an organization of
+    /// Azure DevOps Services at dev.azure.com or at its older visualstudio.com address.
+    /// </summary>
+    /// <param name="provider">The name of the provider connection: GitHub or AzureDevOps.</param>
+    /// <param name="address">The address to judge.</param>
+    /// <returns>
+    /// <c>https://github.com/</c> or <c>https://dev.azure.com/{organization}/</c>, with the organization in lower case,
+    /// or <see langword="null"/> when the provider has no service at that address. A self-hosted service has none.
+    /// </returns>
+    [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase",
+        Justification = "The address is stored in lower case. Changing its case would orphan what was stored under it.")]
+    public static Uri? Normalize(string? provider, Uri? address)
+    {
+        if (!IsCleanHttps(address) || !address.IsDefaultPort)
+        {
+            return null;
+        }
+
+        return provider switch
+        {
+            "GitHub" => address.Host == GitHubHost && address.AbsolutePath == "/" ? new Uri("https://" + GitHubHost + "/") : null,
+            "AzureDevOps" => AzureDevOpsOrganization(address) is { Length: > 0 } name
+                && name.All(character => char.IsAsciiLetterOrDigit(character) || character == '-')
+                    ? new Uri("https://" + AzureDevOpsHost + "/" + name.ToLowerInvariant() + "/") : null,
+            _ => null
+        };
+    }
+
+    private static string? AzureDevOpsOrganization(Uri address)
+    {
+        if (address.Host.Equals(AzureDevOpsHost, StringComparison.OrdinalIgnoreCase))
+        {
+            return address.AbsolutePath.Trim('/');
+        }
+
+        return address.AbsolutePath == "/" && address.Host.EndsWith(AzureDevOpsLegacySuffix, StringComparison.OrdinalIgnoreCase)
+            ? address.Host[..^AzureDevOpsLegacySuffix.Length] : null;
+    }
+
     /// <summary>
     /// Requires a clean HTTPS candidate under the directory of a service endpoint, including its final path segment.
     /// </summary>

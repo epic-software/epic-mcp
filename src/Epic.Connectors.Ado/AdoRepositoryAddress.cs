@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Epic.Connectors.Ado.Transport;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.Ado;
 
@@ -54,7 +55,7 @@ public sealed record AdoRepositoryAddress
     /// <summary>
     /// Resolves an approved organization endpoint to the canonical base URI for hosted API calls.
     /// </summary>
-    public static Uri? NormalizeOrganizationEndpoint(Uri? address) => AdoOrganizationUrl.NormalizeHostedEndpoint(address);
+    public static Uri? NormalizeOrganizationEndpoint(Uri? address) => HostedServiceAddress.Normalize("AzureDevOps", address);
 
     /// <summary>
     /// Reads an Azure DevOps HTTPS or SSH clone URL without accepting lookalike hosts.
