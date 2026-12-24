@@ -1,5 +1,8 @@
+import assert from "node:assert/strict"
 import { test } from "node:test"
-import { backlogConformance, type ConformanceCall, type ConformanceFailure, type ConformanceServer } from "@epic/web-features/backlog/conformance"
+import { GatewayError } from "@epic/web-features/errors"
+import { backlogConformance, type ConformanceCall, type ConformanceFailure, type ConformanceServer, type ConformanceTarget } from "@epic/web-features/backlog/conformance"
+import type { BacklogGateway } from "@epic/web-features/backlog/gateway"
 import { mcpBacklogGateway } from "../src/features/backlog/gateway.ts"
 import type { ToolBridge, ToolResult } from "../src/tools/tool-client.ts"
 
@@ -26,3 +29,66 @@ function bridge(server: ConformanceServer): ToolBridge {
 
 for (const { name, run } of backlogConformance({ connect: server => mcpBacklogGateway(bridge(server)), hosted: true }))
   test("@requirement:backlog-gateway the MCP adapter conforms: " + name, run)
+
+const standard: ConformanceTarget = { connect: server => mcpBacklogGateway(bridge(server)), hosted: true }
+const writes = ["change", "decide", "saveRequirement"]
+const names = (target: ConformanceTarget) => backlogConformance(target).map(({ name }) => name)
+
+/** The names of the cases that this target fails. */
+async function failures(target: ConformanceTarget) {
+  const failed: string[] = []
+  for (const { name, run } of backlogConformance(target)) await run().catch(() => failed.push(name))
+  return failed
+}
+
+/** The MCP adapter with every failure or some calls changed on the way to the caller. */
+function adapted(change: (gateway: BacklogGateway) => Partial<BacklogGateway>): ConformanceTarget {
+  return { ...standard, connect(server) {
+    const gateway = standard.connect(server)
+    return { ...gateway, ...change(gateway) }
+  } }
+}
+
+test("@requirement:backlog-gateway the conformance options default to every case", () => {
+  assert.equal(names(standard).length, 46)
+  assert.deepEqual(names({ ...standard, writes: true, wording: true, paged: true }), names(standard))
+})
+
+test("@requirement:backlog-gateway a read-only adapter skips the write cases and has to refuse every write itself", async () => {
+  const refuse = async () => { throw new GatewayError("write-rejected", "Backlog is read-only here.", { writeOutcome: "NotCommitted" }) }
+  const readOnly = adapted(() => ({ change: refuse, decide: refuse, saveRequirement: refuse }))
+  assert.deepEqual(names({ ...readOnly, writes: false }).sort(), [
+    ...names(standard).filter(name => !writes.some(write => name.startsWith(write + " "))),
+    ...writes.map(write => write + " is refused without a request")].sort())
+  assert.deepEqual(await failures({ ...readOnly, writes: false }), [])
+  // The option is a claim that the suite checks: an adapter that does send its writes fails it, and so does one that leaves the outcome open.
+  assert.deepEqual(await failures({ ...standard, writes: false }), writes.map(write => write + " is refused without a request"))
+  const unclear = async () => { throw new GatewayError("rejected", "Backlog is read-only here.") }
+  assert.deepEqual(await failures({ ...readOnly, ...adapted(() => ({ change: unclear, decide: refuse, saveRequirement: refuse })), writes: false }),
+    ["change is refused without a request"])
+})
+
+test("@requirement:backlog-gateway a transport without the words of its server still has to report the kind, the code and the outcome", async () => {
+  function through(translate: (failure: GatewayError) => GatewayError) {
+    return adapted(gateway => Object.fromEntries(Object.entries(gateway).map(([name, call]) => [name, (...args: unknown[]) =>
+      (call as (...args: unknown[]) => Promise<unknown>)(...args).catch((failure: unknown) => {
+        throw failure instanceof GatewayError ? translate(failure) : failure
+      })])))
+  }
+  const silent = through(({ kind, code, writeOutcome }) => new GatewayError(kind, "The request failed.", { code, writeOutcome }))
+  const reports = names(standard).filter(name => / reports /.test(name))
+  assert.deepEqual(names({ ...silent, wording: false }), names(standard))
+  assert.deepEqual(await failures(silent), reports)
+  assert.deepEqual(await failures({ ...silent, wording: false }), [])
+  // Without the code or the outcome the same cases that carry one fail again.
+  const vague = through(({ kind }) => new GatewayError(kind, "The request failed."))
+  assert.deepEqual(await failures({ ...vague, wording: false }), reports.filter(name => /kind rejected|write outcome/.test(name)))
+  const mistaken = through(({ code, writeOutcome }) => new GatewayError("invalid-response", "The request failed.", { code, writeOutcome }))
+  assert.deepEqual(await failures({ ...mistaken, wording: false }), reports)
+})
+
+test("@requirement:backlog-gateway a server that joins the pages itself skips that one case", async () => {
+  const joined = "read joins the pages of a large review"
+  assert.deepEqual(names({ ...standard, paged: false }), names(standard).filter(name => name !== joined))
+  assert.deepEqual(await failures({ ...standard, paged: false }), [])
+})

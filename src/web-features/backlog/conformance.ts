@@ -31,6 +31,12 @@ export interface ConformanceTarget {
   connect(server: ConformanceServer): BacklogGateway
   /** Whether an application stands between the view and the server. Without one, nothing can refuse a call on the way. */
   hosted: boolean
+  /** Whether the adapter sends writes. One that does not refuses each of them itself, as not committed. Yes by default. */
+  writes?: boolean
+  /** Whether a failure carries the words of its source. Without them the kind, the code and the outcome still have to arrive. Yes by default. */
+  wording?: boolean
+  /** Whether the server sends a large review in pages for the adapter to join. A server can also join them itself. Yes by default. */
+  paged?: boolean
 }
 
 export interface ConformanceCase {
@@ -66,14 +72,20 @@ const requests: Record<BacklogOperation, (gateway: BacklogGateway, options?: Cal
 }
 const operations = Object.keys(requests) as BacklogOperation[]
 const writes = ["change", "decide", "saveRequirement"] as const satisfies readonly BacklogOperation[]
+const isWrite = (operation: BacklogOperation) => writes.some(write => write === operation)
 
 /**
  * What every adapter of `BacklogGateway` has to do, whatever its transport is. The cases belong to no test runner:
  * register each one under its name and await `run`, which rejects with the first difference.
  */
-export function backlogConformance({ connect, hosted }: ConformanceTarget): ConformanceCase[] {
+export function backlogConformance({ connect, hosted, writes: sendsWrites = true, wording: carriesWording = true, paged: joinsPages = true }: ConformanceTarget): ConformanceCase[] {
   const cases: ConformanceCase[] = []
   function check(name: string, run: () => Promise<void>) { cases.push({ name, run }) }
+
+  /** Compares a failure of the source. Its words count only for a transport that passes them on. */
+  function reported(outcome: PromiseSettledResult<unknown>, failure: ConformanceFailure) {
+    refusal(outcome, carriesWording ? failure : { ...failure, message: undefined })
+  }
 
   /** Runs one request against one answer, and tells how often the adapter sent it. */
   async function attempt(operation: BacklogOperation, answer: ConformanceAnswer) {
@@ -87,7 +99,7 @@ export function backlogConformance({ connect, hosted }: ConformanceTarget): Conf
     return outcome
   }
 
-  for (const operation of operations) {
+  for (const operation of operations.filter(name => sendsWrites || !isWrite(name))) {
     check(operation + " returns the value of its envelope", async () => {
       const outcome = await attempt(operation, { envelope: backlogFixtures[operation] })
       if (outcome.status === "rejected") throw outcome.reason
@@ -107,7 +119,7 @@ export function backlogConformance({ connect, hosted }: ConformanceTarget): Conf
     ]
     for (const failure of failures) {
       check(operation + " reports a failure of the kind " + failure.kind, async () => {
-        refusal(await attempt(operation, { failure }), failure)
+        reported(await attempt(operation, { failure }), failure)
       })
     }
 
@@ -137,18 +149,30 @@ export function backlogConformance({ connect, hosted }: ConformanceTarget): Conf
     })
   }
 
-  for (const operation of writes) {
+  if (!sendsWrites) for (const operation of writes) {
+    check(operation + " is refused without a request", async () => {
+      let sent = 0
+      const gateway = connect(async () => {
+        sent++
+        return { envelope: clone(backlogFixtures[operation]) }
+      })
+      refusal(await settle(requests[operation](gateway)), { writeOutcome: "NotCommitted" })
+      equal(sent, 0, "the number of requests")
+    })
+  }
+
+  if (sendsWrites) for (const operation of writes) {
     for (const writeOutcome of ["Rejected", "NotCommitted", "Unknown"] as const) {
       check(operation + " reports the write outcome " + writeOutcome + " and does not send again", async () => {
         // Only a server that is sure about it says that the write did not happen.
         const kind = writeOutcome === "Unknown" ? "rejected" : "write-rejected"
         const failure: ConformanceFailure = { kind, message: "The edit was not saved.", code: "MOD409", writeOutcome }
-        refusal(await attempt(operation, { failure }), failure)
+        reported(await attempt(operation, { failure }), failure)
       })
     }
   }
 
-  check("read joins the pages of a large review", async () => {
+  if (joinsPages) check("read joins the pages of a large review", async () => {
     const { gateway, cursors } = paged()
     equal(await requests.read(gateway), { ...answers.read, page: undefined }, "the joined review")
     equal(cursors, [undefined, "review.1.0"], "the cursors that were sent")
@@ -186,12 +210,13 @@ async function settle(pending: Promise<unknown>) {
   return outcome
 }
 
-function refusal(outcome: PromiseSettledResult<unknown>, expected: { kind: FailureKind; message?: string; code?: string; writeOutcome?: WriteOutcome }) {
-  if (outcome.status === "fulfilled") throw new Error("The call succeeded instead of failing as " + expected.kind + ".")
+function refusal(outcome: PromiseSettledResult<unknown>, expected: { kind?: FailureKind; message?: string; code?: string; writeOutcome?: WriteOutcome }) {
+  if (outcome.status === "fulfilled") throw new Error("The call succeeded instead of failing as " + (expected.kind ?? expected.writeOutcome) + ".")
   const failure: unknown = outcome.reason
   if (!(failure instanceof GatewayError)) throw new Error("The call did not reject with a GatewayError.", { cause: failure })
-  equal({ kind: failure.kind, code: failure.code, writeOutcome: failure.writeOutcome },
-    { kind: expected.kind, code: expected.code, writeOutcome: expected.writeOutcome }, "the failure")
+  // An adapter that refuses by itself may choose the kind and the code. The outcome tells its caller that nothing was saved.
+  const { kind = failure.kind, code = expected.kind ? undefined : failure.code, writeOutcome } = expected
+  equal({ kind: failure.kind, code: failure.code, writeOutcome: failure.writeOutcome }, { kind, code, writeOutcome }, "the failure")
   if (!failure.message.includes(expected.message ?? "")) throw new Error("The failure lost the words of its source: " + failure.message)
 }
 
