@@ -32,9 +32,12 @@ test("the findings of a workspace come page by page, and one opens with its hist
   await expect(sheet.locator(".local-code [data-selected=true]")).toContainText("order.Paid")
   const history = sheet.getByRole("list", { name: "Workspace history" }).getByRole("listitem")
   await expect(history).toHaveCount(2)
+  // The author of the oldest loaded entry is not the person who began the finding, so nobody is named until the first entry is here.
+  await expect(sheet.getByText("Initiated by")).toHaveCount(0)
   await sheet.getByRole("button", { name: "Load older history" }).click()
   await expect(history).toHaveCount(3)
   await expect(history.first()).toContainText("A. Reviewer")
+  await expect(sheet.locator("dl > div").filter({ hasText: "Initiated by" }).locator("dd")).toHaveText("A. Reviewer")
   await expect(sheet.getByRole("button", { name: "Load older history" })).toHaveCount(0)
   await page.keyboard.press("Escape")
   await expect(opener).toBeFocused()
@@ -48,11 +51,78 @@ test("a shell without a checkout and without the identity of the author says so"
   const sheet = page.getByRole("dialog")
   await expect(sheet.getByText("The code was not read here.")).toBeVisible()
   await expect(sheet.getByText("Open Epic on a PC with the checkout to see the code.")).toBeVisible()
-  await expect(sheet.locator("dt")).toHaveText(["Repository", "Source", "Branch", "HEAD", "Investigator", "Initiated by"])
+  await expect(sheet.locator("dt")).toHaveText(["Repository", "Source", "Branch", "HEAD", "Investigator"])
   await expect(sheet.locator("dd").first()).toHaveText("orders-api")
-  await expect(sheet.locator("dd").last()).toHaveText("Workspace member")
   await expect(sheet.getByText("All fields sent to Epic")).toHaveCount(0)
   expect(await calls(page, "excerpt")).toEqual([])
+})
+
+test("a finding whose first entry names nobody was initiated by a workspace member", async ({ page }) => {
+  await page.goto(address())
+  await page.getByRole("button", { name: "Load more findings" }).click()
+  await page.getByRole("button", { name: /An expired session/ }).click()
+  await expect(page.getByRole("dialog").locator("dl > div").last()).toHaveText("Initiated byWorkspace member")
+})
+
+test("a shell with addresses opens the finding of its address, and Back and Forward follow it", async ({ page }) => {
+  await page.goto(address("addressed"))
+  const sheet = page.getByRole("dialog", { name: "Workspace Finding" })
+  await page.getByRole("button", { name: refund }).click()
+  await expect(sheet).toBeVisible()
+  const opened = page.url()
+  expect(new URL(opened).searchParams.get("finding")).toMatch(/^[^/]+\/[^/]+$/)
+  await page.goBack()
+  await expect(sheet).toHaveCount(0)
+  await page.goForward()
+  await expect(sheet.getByRole("heading", { name: refund })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(sheet).toHaveCount(0)
+  expect(new URL(page.url()).searchParams.has("finding")).toBe(false)
+
+  await page.goto(opened)
+  await expect(sheet.getByRole("heading", { name: refund })).toBeVisible()
+  await expect(page.getByText("2 findings shown", { exact: true })).toBeAttached()
+  expect(await calls(page, "finding")).toHaveLength(1)
+  await sheet.getByRole("button", { name: "Workspace findings" }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(page.getByRole("button", { name: refund })).toBeVisible()
+})
+
+test("an address of a finding that is not there keeps the list and says so until the address changes", async ({ page }) => {
+  await page.goto(address("addressed", "finding=no/where"))
+  await expect(page.getByRole("alert")).toHaveText("The finding is unavailable.")
+  await expect(page.getByText("2 findings shown", { exact: true })).toBeVisible()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  await page.getByRole("button", { name: "Refresh" }).click()
+  await expect.poll(async () => (await calls(page, "finding")).length).toBe(2)
+  await expect(page.getByRole("alert")).toHaveText("The finding is unavailable.")
+  await page.getByRole("button", { name: refund }).click()
+  await expect(page.getByRole("dialog", { name: "Workspace Finding" })).toBeVisible()
+  await expect(page.getByRole("alert")).toHaveCount(0)
+})
+
+for (const option of ["", "addressed"]) {
+  test("a finding that failed to open opens at the next click" + (option && " in a shell with addresses"), async ({ page }) => {
+    await page.goto(address(option))
+    await expect(page.getByText("2 findings shown", { exact: true })).toBeVisible()
+    await fail(page, "finding", "The connection was lost.")
+    await page.getByRole("button", { name: refund }).click()
+    await expect(page.getByRole("alert")).toHaveText("The connection was lost.")
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    await page.getByRole("button", { name: refund }).click()
+    await expect(page.getByRole("dialog", { name: "Workspace Finding" })).toBeVisible()
+    await expect(page.getByRole("alert")).toHaveCount(0)
+  })
+}
+
+test("a list that cannot be read shows its error apart from the heading and no empty box", async ({ page }) => {
+  await page.goto(address("refused"))
+  const alert = page.getByRole("alert")
+  const heading = page.getByRole("heading", { name: "Workspace findings" })
+  await expect(alert).toHaveText("The server refused the list.")
+  const [box, title] = [await alert.boundingBox(), await heading.boundingBox()]
+  expect(title!.y - box!.y - box!.height).toBeGreaterThanOrEqual(12)
+  await expect(page.locator(".queue-list")).toHaveCount(0)
 })
 
 test("a repository without a name is not shown", async ({ page }) => {

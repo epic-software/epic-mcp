@@ -133,11 +133,13 @@ export function LocalExcerpt({ gateway, workspaceId, finding, showLocation = tru
  * The approved text of a finding, with its history when the caller has one. Without `publishedAt` it is the preview of what a
  * person is about to approve.
  */
-export function Projection({ finding, workspace, publishedAt, own = false, history, preview, excerpt }: {
+export function Projection({ finding, workspace, publishedAt, own = false, history, begun = true, preview, excerpt }: {
   finding: ReviewFinding; workspace: string; publishedAt?: string
   /** The reader approved this finding. */
   own?: boolean
   history?: FindingReceipt[] | null
+  /** The history starts with the first entry of the finding. Without it nobody can tell who initiated the finding, and no one is named. */
+  begun?: boolean
   /** The state that the person is about to approve. */
   preview?: { state: string; level: string; branch: string; head: string } | null
   /** What stands in the place of the code, for a published finding. */
@@ -156,7 +158,7 @@ export function Projection({ finding, workspace, publishedAt, own = false, histo
       ["Branch", <Branch key="Branch" name={finding.branch} />],
       ["HEAD", <code key="HEAD" className="commit-sha">{finding.head}</code>],
       ["Investigator", finding.investigator],
-      ["Initiated by", history?.[0]?.author || nameless],
+      ...(begun ? [["Initiated by", history?.[0]?.author || nameless] satisfies [string, ReactNode]] : []),
     ]} />
     {update && <div className="review-state"><strong>{stateLabel(update.state)}</strong>
       <span>{update.level} · {update.branch} · <code>{update.head.slice(0, 8)}</code></span>
