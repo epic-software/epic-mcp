@@ -429,14 +429,14 @@ public sealed class LiveReviewTests
     }
 
     /// <summary>
-    /// A customer host answers its catalog with the one account that Reviews serves, so the PC reviews in that workspace and
+    /// A host of one account answers its catalog with the one account that Reviews serves, so the PC reviews in that workspace and
     /// not in the local one. Without an enrollment of the person, device and repository it refuses the queue: the PC sends it
     /// once, asks for no enrollment, runs no model and keeps no scan.
     /// </summary>
     /// <param name="cancellationToken">Ends the test at its time limit.</param>
     [Test]
     [EpicRequirement("connected-review-execution")]
-    public async Task CustomerHost_QueueWithoutEnrollment_IsRefusedAndKeepsNoScan(CancellationToken cancellationToken)
+    public async Task SingleAccountHost_QueueWithoutEnrollment_IsRefusedAndKeepsNoScan(CancellationToken cancellationToken)
     {
         // Arrange
         using var temp = new TemporaryDirectory();
@@ -452,7 +452,7 @@ public sealed class LiveReviewTests
         await using ServiceProvider services = new ServiceCollection().AddReviewsPersistence(database).BuildServiceProvider();
         var local = Guid.NewGuid();
         var repository = Guid.NewGuid();
-        var api = new CustomerHostWithoutEnrollment(Guid.NewGuid());
+        var api = new SingleAccountHostWithoutEnrollment(Guid.NewGuid());
         using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
         using var device = new ReviewDevice(ECDsa.Create(ECCurve.NamedCurves.nistP256));
         var model = new Responses(null);
@@ -470,7 +470,7 @@ public sealed class LiveReviewTests
         LiveResult after = await live.ExecuteAsync(local, new("read"), cancellationToken);
 
         // Assert
-        await Assert.That(preview.Account).IsEqualTo(new ReviewAccount(api.Workspace, CustomerHostWithoutEnrollment.Owner));
+        await Assert.That(preview.Account).IsEqualTo(new ReviewAccount(api.Workspace, SingleAccountHostWithoutEnrollment.Owner));
         await Assert.That(refusal!.Message).Contains("the device and repository enrollment shown in the preview");
         await Assert.That(api.Requests.Where(static request => request.StartsWith("POST", StringComparison.Ordinal)))
             .IsEquivalentTo([$"POST /api/reviews/v1/workspaces/{api.Workspace:D}/scans"]);
@@ -1097,11 +1097,11 @@ public sealed class LiveReviewTests
     }
 
     /// <summary>
-    /// Answers as a customer host does for a person whose PC is not enrolled: one account in the catalog, an empty 403 for a
+    /// Answers as a host of one account does for a person whose PC is not enrolled: one account in the catalog, an empty 403 for a
     /// queue, and no route for a request or a list of enrollments, which gives an empty 413 for a body and 404 for a read.
     /// </summary>
     /// <param name="workspace">The one workspace in which the host serves Reviews.</param>
-    private sealed class CustomerHostWithoutEnrollment(Guid workspace) : HttpMessageHandler
+    private sealed class SingleAccountHostWithoutEnrollment(Guid workspace) : HttpMessageHandler
     {
         /// <summary>The subject of the signed-in person.</summary>
         internal const string Owner = "person-one";
