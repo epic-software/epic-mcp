@@ -11,7 +11,7 @@
 | `dotnet test` | Projects in the root `Epic.slnx` | Default discovery cannot enter the process stage. |
 | `./epic.ps1 test` | The default .NET solution | One contributor entry point for normal checks and per-module TRX reports. |
 | `./epic.ps1 test -Suite dotnet` | The default .NET solution | Explicit selection of the same normal checks. |
-| `./epic.ps1 test -Suite integration` | Prepare packages and run `Epic.Process.Tests` | Verify the published executables and require a successful capture for every wire fixture. |
+| `./epic.ps1 test -Suite integration` | Prepare packages, run `Epic.Process.Tests` and the classes of `Epic.ContractTests` and `Epic.UnitTests` that record a wire fixture | Verify the published executables and require a successful capture for every wire fixture. The `dotnet` suite runs the other tests of those two projects. |
 | `./epic.ps1 test -Suite all` | Default .NET, integration, frontend, browser and installer suites | Full repository verification remains an explicit choice. |
 | `./epic.ps1 test -Suite web` | Frontend lint, unused-code checks, tests and production build | Verify frontend changes without publishing hosts. |
 | `./epic.ps1 test -Suite browser` | Browser workflows | Verify rendered interaction through Playwright. |

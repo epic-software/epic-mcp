@@ -35,6 +35,15 @@ function Invoke-Logged([string]$Label, [string]$File, [string[]]$Arguments) {
     }
   }
 }
+# The dotnet suite runs every test of these projects. This stage needs only the test classes that record a wire fixture, named by their
+# files. A class that this misses leaves its fixture without a capture, and the comparison below then fails.
+function Get-CaptureArguments([string]$Project) {
+  $classes = @(Get-ChildItem -LiteralPath (Split-Path $Project -Parent) -Recurse -Filter '*.cs' -File |
+    Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' -and (Select-String -LiteralPath $_.FullName -Pattern 'WebPayload\.(Match|Capture)Async' -Quiet) } |
+    Sort-Object BaseName | ForEach-Object { "($($_.BaseName))" })
+  if (-not $classes.Count) { throw "No test class in $Project records a wire fixture." }
+  @('test', '--project', $Project, '-c', $Configuration, '--treenode-filter', ('/*/*/' + ($classes -join '|') + '/*'))
+}
 Push-Location $repository
 try {
   Write-Host "Integration run: $runRoot"
@@ -59,10 +68,8 @@ try {
   [void][IO.Directory]::CreateDirectory($env:EPIC_WEB_PAYLOAD_CAPTURE_DIR)
   Invoke-Logged 'execution' 'dotnet' @('test', '--project', $project, '-c', $Configuration, '--no-build',
     '--report-trx', '--results-directory', $resultRoot, '--results-directory-layout', 'per-module')
-  Invoke-Logged 'wire-contract-captures' 'dotnet' @('test', '--project', 'tests/Epic.ContractTests/Epic.ContractTests.csproj',
-    '-c', $Configuration)
-  Invoke-Logged 'wire-unit-captures' 'dotnet' @('test', '--project', 'tests/Epic.UnitTests/Epic.UnitTests.csproj',
-    '-c', $Configuration)
+  Invoke-Logged 'wire-contract-captures' 'dotnet' (Get-CaptureArguments 'tests/Epic.ContractTests/Epic.ContractTests.csproj')
+  Invoke-Logged 'wire-unit-captures' 'dotnet' (Get-CaptureArguments 'tests/Epic.UnitTests/Epic.UnitTests.csproj')
   $fixtureRoot = Join-Path $repository 'tests/Payloads'
   $fixtures = @(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -Filter '*.json' -File | ForEach-Object {
     [IO.Path]::GetRelativePath($fixtureRoot, $_.FullName).Replace('\', '/')
