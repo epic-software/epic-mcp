@@ -1,4 +1,4 @@
-/* The values of the MCP Apps widget. */
+/* The values of the MCP Apps widget. A page loads exactly one value layer: a second one mixes the palettes silently. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {

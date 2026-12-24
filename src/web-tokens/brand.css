@@ -1,4 +1,4 @@
-/* The values of the web applications under the Epic brand. */
+/* The values of the web applications under the Epic brand. A page loads exactly one value layer: a second one mixes the palettes silently. */
 @custom-variant dark (&:where(.dark, .dark *, .theme-dark, .theme-dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 :root, .theme-light, [data-theme="light"], html:not(.theme-light):has([data-native-theme-switch]:checked) {
@@ -18,7 +18,7 @@
   --card: #ffffff;
   --card-foreground: #111113;
   --popover: #ffffff;
-  --popover-foreground: #111113;
+  --popover-foreground: #111827;
   --surface: #f8fafc;
   --navigation-panel: #f1f5f9;
   --surface-foreground: #111113;
@@ -26,8 +26,8 @@
   --muted-foreground: #626873;
   --primary: #0369a1;
   --primary-foreground: #ffffff;
-  --action: #111113;
-  --action-foreground: #f8fafc;
+  --action: #ffffff;
+  --action-foreground: oklch(12.9% 0.042 264.695);
   --accent: #e0f2fe;
   --accent-foreground: #1e293b;
   --destructive: #b91c1c;
@@ -119,8 +119,8 @@
   --foreground: #fafafa;
   --card: #171718;
   --card-foreground: #fafafa;
-  --popover: #171718;
-  --popover-foreground: #fafafa;
+  --popover: #101a26;
+  --popover-foreground: #f2f5fa;
   --surface: #0a0a0b;
   --navigation-panel: #0a0a0b;
   --surface-foreground: #fafafa;
@@ -128,8 +128,8 @@
   --muted-foreground: #a1a1aa;
   --primary: #f4f4f5;
   --primary-foreground: #18181b;
-  --action: #fafafa;
-  --action-foreground: #0a0a0b;
+  --action: #ffffff;
+  --action-foreground: oklch(12.9% 0.042 264.695);
   --accent: #262628;
   --accent-foreground: #fafafa;
   --destructive: #fca5a5;
