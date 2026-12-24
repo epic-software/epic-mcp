@@ -391,8 +391,10 @@ for (const [kind, code, retry] of [
   ["transport", undefined, true], ["invalid-response", undefined, true],
   // The server is out of reach, the plan changed between two pages, or too many requests arrived.
   ["rejected", "MOD101", true], ["rejected", "MOD105", true], ["rejected", "MOD107", true],
-  // Invalid input, no such plan, no right, a refusal without a known code, and the application around the view.
-  ["rejected", "MOD103", false], ["rejected", "MOD104", false], ["rejected", "MOD106", false], ["rejected", undefined, false],
+  // No access: the person signs in or is given access outside the view, and reads again.
+  ["rejected", "MOD106", true],
+  // Invalid input, no such plan, a refusal without a known code, and the application around the view.
+  ["rejected", "MOD103", false], ["rejected", "MOD104", false], ["rejected", undefined, false],
   ["host-refused", undefined, false],
 ] as const)
   for (const read of ["catalog", "read"])
