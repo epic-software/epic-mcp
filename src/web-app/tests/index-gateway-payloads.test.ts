@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { dossierDraftForSave, newDossier } from "../src/features/index/dossier-model.ts"
-import { saveDossier } from "../src/features/index/dossier-save.ts"
-import { createIndexGateway } from "../src/features/index/gateway.ts"
+import { dossierDraftForSave, newDossier } from "@epic/web-features/knowledge-index/dossier-model"
+import { saveDossier } from "../../web-features/knowledge-index/dossier-save.ts"
+import { mcpIndexGateway } from "../src/features/index/gateway.ts"
 
 // Complete results as the server sends them: null members are written, never left out.
 const entry = { id: "dossier", revisionId: "revision", title: "Design", description: "" }
@@ -50,31 +50,34 @@ const dossierScope = { ...indexScope, dossierId: "dossier" }
 const uploadFields = { folderId: "folder", fileName: "Evidence.md", contentBase64: Buffer.from("Evidence").toString("base64"), title: null }
 const summaryRequest = { ...indexScope, documentId: "abcdefgh", suggestTitle: false }
 
-type Gateway = ReturnType<typeof createIndexGateway>
+type Gateway = ReturnType<typeof mcpIndexGateway>
 const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
-  index_catalog: gateway => gateway.call("catalog", {}),
-  index_sources: gateway => gateway.call("sources", { workspaceId: "workspace", shortKey: "KB" }),
-  index_document_read: gateway => gateway.call("read", { ...indexScope, documentId: "abcdefgh" }),
-  index_dossier_list: gateway => gateway.call("dossiers", indexScope),
-  index_dossier_read: gateway => gateway.call("dossier", dossierScope),
-  index_dossier_activity: gateway => gateway.call("dossierActivity", dossierScope),
-  index_dossier_page_read: gateway => gateway.call("dossierPage", { ...dossierScope, revisionId: "revision", pageId: "page" }),
-  index_dossier_source_read: gateway => gateway.call("dossierSource", { ...dossierScope, revisionId: "revision", documentId: "abcdefgh" }),
-  index_dossier_draft_read: gateway => gateway.call("dossierEdit", dossierScope),
-  index_dossier_save: gateway => gateway.call("dossierSave", { ...indexScope, draft: newDossier() }),
-  index_dossier_upload: gateway => gateway.call("dossierUpload", { ...dossierScope, ...uploadFields, uploadRevisionId: "revision", executiveSummary: null }),
-  index_create: gateway => gateway.call("create", { ...indexScope, title: "Knowledge", description: "" }),
-  index_folder_create: gateway => gateway.call("createFolder", { ...indexScope, name: "Sources" }),
-  index_upload: gateway => gateway.call("upload", { ...indexScope, ...uploadFields, uploadId: "upload", description: "" }),
-  index_document_summary_request: gateway => gateway.call("requestSummary", summaryRequest),
-  index_document_summary_status: gateway => gateway.call("summaryStatus", { requestId: "request-42" }),
+  index_catalog: gateway => gateway.catalog(),
+  index_sources: gateway => gateway.sources({ workspaceId: "workspace", shortKey: "KB" }),
+  index_document_read: gateway => gateway.document({ ...indexScope, documentId: "abcdefgh" }),
+  index_dossier_list: gateway => gateway.dossiers(indexScope),
+  index_dossier_read: gateway => gateway.dossier(dossierScope),
+  index_dossier_activity: gateway => gateway.dossierActivity(dossierScope),
+  index_dossier_page_read: gateway => gateway.dossierPage({ ...dossierScope, revisionId: "revision", pageId: "page" }),
+  index_dossier_source_read: gateway => gateway.dossierSource({ ...dossierScope, revisionId: "revision", documentId: "abcdefgh" }),
+  index_dossier_draft_read: gateway => gateway.dossierEditing.draft(dossierScope),
+  index_dossier_save: gateway => gateway.dossierEditing.save({ ...indexScope, draft: { ...newDossier(), dossierId: "dossier", revisionId: "revision" } }),
+  index_dossier_upload: gateway => gateway.dossierEditing.uploadSource({ ...dossierScope, ...uploadFields, uploadRevisionId: "revision", executiveSummary: null }),
+  index_create: gateway => gateway.createIndex({ operationId: "attempt", ...indexScope, title: "Knowledge", description: "" }),
+  index_folder_create: gateway => gateway.createFolder({ operationId: "attempt", ...indexScope, name: "Sources" }),
+  index_upload: gateway => gateway.upload({ ...indexScope, ...uploadFields, uploadId: "upload", description: "" }),
+  index_document_summary_request: gateway => gateway.summaries!.request(summaryRequest),
+  index_document_summary_status: gateway => gateway.summaries!.status({ requestId: "request-42" }),
 }
 
-function gatewayReturning(results: Record<string, unknown>, conversation = false) {
-  return createIndexGateway({
-    getHostCapabilities: () => conversation ? { message: { text: {} } } : {},
-    async openLink() { assert.fail("Opened a link during an Index request.") },
+/** Takes a summary request, for the operations that need a conversation to be offered at all. */
+const conversation = { getHostCapabilities: () => ({ message: { text: {} } }), sendMessage: async () => ({}) }
+
+function gatewayReturning(results: Record<string, unknown>, host: Partial<typeof conversation> = {}) {
+  return mcpIndexGateway({
+    getHostCapabilities: () => ({ message: { text: {} } }),
     async sendMessage() { assert.fail("Sent a message during an Index request.") },
+    ...host,
     async callServerTool(request) {
       if (!(request.name in results)) throw new Error("Unexpected tool " + request.name)
       return { content: [], structuredContent: results[request.name] as Record<string, unknown> }
@@ -94,17 +97,18 @@ function damaged(tool: string, path: string, value: unknown) {
 }
 
 test("every Index result the server sends today is accepted unchanged, including members the app does not declare", async () => {
-  const gateway = gatewayReturning(valid)
+  const gateway = gatewayReturning(valid, conversation)
+  // A reserved summary is told to the conversation, and the page hears how that went.
+  const answers = { ...valid, index_document_summary_request: { requestId: "request-42", delivery: "accepted" } }
   assert.deepEqual(Object.keys(operations), Object.keys(valid))
-  for (const [tool, read] of Object.entries(operations)) assert.deepEqual(await read(gateway), valid[tool], tool)
+  for (const [tool, read] of Object.entries(operations)) assert.deepEqual(await read(gateway), answers[tool as keyof typeof answers], tool)
 })
 
 test("a draft is read with the notice of the server in front of it and saved without it", async () => {
   const draft = valid.index_dossier_draft_read as Record<string, unknown>
   const sent: unknown[] = []
-  const gateway = createIndexGateway({
+  const gateway = mcpIndexGateway({
     getHostCapabilities: () => ({}),
-    async openLink() { assert.fail("Opened a link during an Index request.") },
     async sendMessage() { assert.fail("Sent a message during an Index request.") },
     async callServerTool({ name, arguments: args }) {
       if (name === "index_dossier_save") sent.push(args?.draft)
@@ -113,11 +117,11 @@ test("a draft is read with the notice of the server in front of it and saved wit
     },
   })
 
-  const read = await gateway.call("dossierEdit", dossierScope)
+  const read = await gateway.dossierEditing.draft(dossierScope)
   assert.deepEqual(read, draft)
-  await saveDossier(gateway, indexScope, dossierDraftForSave(read, [{ page: read.mainPage }, ...read.subpages], read.sourceIds))
+  await saveDossier(gateway.dossierEditing, indexScope, dossierDraftForSave(read, [{ page: read.mainPage }, ...read.subpages], read.sourceIds))
   assert.deepEqual(sent, [draft])
-  await assert.rejects(gatewayReturning({ index_dossier_draft_read: { ...draft, dataNotice: 7 } }).call("dossierEdit", dossierScope), /dataNotice must be text, received 7/)
+  await assert.rejects(gatewayReturning({ index_dossier_draft_read: { ...draft, dataNotice: 7 } }).dossierEditing.draft(dossierScope), /dataNotice must be text, received 7/)
 })
 
 const mismatches: [tool: string, path: string, value: unknown, message: RegExp][] = [
@@ -173,13 +177,13 @@ test("an unreadable result of an Index write is an error, never a saved dossier,
     await assert.rejects(operations[tool](gatewayReturning({ [tool]: { accepted: true } })),
       { name: "ToolError", kind: "invalid-response", message: /^The Epic server returned unexpected data for / }, tool)
   }
-  await assert.rejects(saveDossier(gatewayReturning({ index_dossier_save: { saved: true } }), index, newDossier()),
+  await assert.rejects(saveDossier(gatewayReturning({ index_dossier_save: { saved: true } }).dossierEditing, index, newDossier()),
     /index_dossier_save: id must be text, received nothing/)
 })
 
 test("an unreadable summary reservation sends nothing to the conversation", async () => {
-  const gateway = gatewayReturning({ index_document_summary_request: { requestId: 42, suggestTitle: true } }, true)
-  await assert.rejects(gateway.requestSummary(summaryRequest), /index_document_summary_request: requestId must be text, received 42/)
+  const gateway = gatewayReturning({ index_document_summary_request: { requestId: 42, suggestTitle: true } })
+  await assert.rejects(gateway.summaries!.request(summaryRequest), /index_document_summary_request: requestId must be text, received 42/)
 })
 
 test("an unreadable result still shows that the request reached Epic", async () => {
@@ -187,13 +191,12 @@ test("an unreadable result still shows that the request reached Epic", async () 
     () => ({ content: [], structuredContent: { workspaces: [] } }),
     () => { throw Object.assign(new Error("Unknown tool"), { code: -32602 }) },
   ]
-  const gateway = createIndexGateway({
+  const gateway = mcpIndexGateway({
     getHostCapabilities: () => ({}),
-    async openLink() { assert.fail("Opened a link during an Index request.") },
     async sendMessage() { assert.fail("Sent a message during an Index request.") },
     async callServerTool() { return answers.shift()!() as never },
   })
 
-  await assert.rejects(gateway.call("catalog", {}), /index_catalog: indexes must be a list, received nothing/)
-  await assert.rejects(gateway.call("dossiers", { workspaceId: "workspace", shortKey: "KB" }), { name: "ToolError", kind: "host-refused", message: "The client did not complete this Epic request. Client message: Unknown tool" })
+  await assert.rejects(gateway.catalog(), /index_catalog: indexes must be a list, received nothing/)
+  await assert.rejects(gateway.dossiers({ workspaceId: "workspace", shortKey: "KB" }), { name: "ToolError", kind: "host-refused", message: "The client did not complete this Epic request. Client message: Unknown tool" })
 })

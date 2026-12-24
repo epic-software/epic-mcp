@@ -6,19 +6,7 @@ export type IndexScope = Pick<KnowledgeIndex, "workspaceId" | "shortKey">
 export type IndexCatalog = { workspaces: Workspace[]; indexes: KnowledgeIndex[] }
 export type IndexSources = { folders: IndexFolder[]; documents: IndexDocument[] }
 
-/**
- * The storage a page names in its address. A page that names none shows the installation's own storage: the host of
- * a connected installation, the database on this PC otherwise.
- */
-export type IndexStorage = "local"
-
-/**
- * The storage a call names, as the Index tools take it in their storage argument. A page of a connected installation
- * names one in every call, because the server refuses a write there that names none.
- */
-export type NamedStorage = "connected" | IndexStorage
-
-/** Index detail hashes keep their owner so an old link cannot open a different index. */
+/** A place keeps the owner of its index, so an old link cannot open a different index. */
 export type IndexLocation =
   | { view: "home" }
   | { view: "index"; workspaceId: string; shortKey: string }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { routeView } from "@epic/web-ui/router"
-import { indexDestination, indexDocuments, indexView, sourceView, type IndexCatalog, type IndexLocation } from "../src/features/index/index-navigation.ts"
+import { indexDestination, indexDocuments, indexView, sourceView, type IndexCatalog, type IndexLocation } from "@epic/web-features/knowledge-index/navigation"
 import { connectedIndexPages, indexHref, indexPages, indexStorage } from "../src/features/index/routes.ts"
 import { pageNavigation, resolvePage, type EpicView } from "../src/shell/routes.ts"
 

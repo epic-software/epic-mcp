@@ -1,5 +1,5 @@
 import { ToolError } from "../../../tools/tool-client.ts"
-import type { IndexScope } from "../index-navigation.ts"
+import type { IndexScope } from "@epic/web-features/knowledge-index/navigation"
 
 // An index on the host and the index on this PC with the same workspace ID and short key are one index in two
 // places. The server compares the two, brings what is only on the host and sends what is only on this PC.

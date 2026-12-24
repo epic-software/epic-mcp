@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from "react"
 import { Textarea } from "@epic/web-ui/components/textarea"
-import { applyMarkdownEdit, markdownForTextarea, resolveTextareaEdit, type TextSelection, type TextareaInput } from "./markdown-edit"
+import { applyMarkdownEdit, markdownForTextarea, resolveTextareaEdit, type TextSelection, type TextareaInput } from "./markdown-edit.ts"
 
 type Pin = { key: number; offset: number }
 type Props = Omit<ComponentProps<typeof Textarea>, "value" | "defaultValue" | "onChange"> & {

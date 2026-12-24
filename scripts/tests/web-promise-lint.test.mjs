@@ -22,13 +22,13 @@ test("web lint rejects discarded Promises from the app and shared UI", async (t)
     {
       directory: "src/web-app/src",
       lines: [
-        'import { encodeFile } from "./features/index/gateway.ts"',
+        'import { openExternalLink } from "./tools/tool-client.ts"',
         'import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"',
-        "declare const app: Parameters<typeof createMermaidRenderer>[0]",
+        "declare const app: Parameters<typeof createMermaidRenderer>[0] & Parameters<typeof openExternalLink>[0]",
         "const render = createMermaidRenderer(app)",
-        'encodeFile(new File([], "probe"))',
+        'openExternalLink(app, "https://example.com/probe")',
         'render("graph TD", "dark")',
-        'await encodeFile(new File([], "handled"))',
+        'await openExternalLink(app, "https://example.com/handled")',
         'await render("graph TD", "dark")',
       ],
       discarded: [5, 6],

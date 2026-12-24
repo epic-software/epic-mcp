@@ -1,4 +1,4 @@
-import { ToolError } from "../../tools/tool-client.ts"
+import { GatewayError } from "../errors.ts"
 
 export type UploadCommand = {
   workspaceId: string
@@ -51,7 +51,7 @@ export async function attemptUpload<Request, Result>(
     return { status: "saved", request, result: await send(request) }
   } catch (error) {
     // A refusal of this send can only release a replay if the server checked for a prior commit.
-    const outcome = error instanceof ToolError ? error.writeOutcome : undefined
+    const outcome = error instanceof GatewayError ? error.writeOutcome : undefined
     const release = outcome === "NotCommitted" || (outcome === "Rejected" && !pending)
     return { status: "failed", error, request: release ? undefined : request }
   }

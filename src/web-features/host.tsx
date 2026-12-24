@@ -1,6 +1,9 @@
 import { createContext, useContext, useEffect } from "react"
 import type { Appearance, RenderDiagram } from "@epic/web-ui/diagram-renderer"
 import type { ModelContextPart, ModelContextSlot } from "@epic/web-ui/model-context"
+import type { LiveReads, LocalCopySlots } from "./knowledge-index/host-parts.ts"
+
+export type { LiveReads, LocalCopyMarkProps, LocalCopyPageProps, LocalCopySlots } from "./knowledge-index/host-parts.ts"
 
 /**
  * The writes that a shell can allow or refuse one by one, by feature. Another feature adds its own line.
@@ -10,11 +13,14 @@ export interface FeatureWrites {
   backlog: "change" | "renameBacklog" | "createBacklog" | "decide" | "saveRequirement"
   /** A new scenario, an edited one and a new process flow are one save for the server. The other names are those of the gateway. */
   designer: "createScenario" | "saveScenario" | "createFlow" | "reorderScenarios" | "saveFlow" | "linkWorkItem" | "unlinkWorkItem"
+  /** `saveDossier` covers a new dossier and an edited one. `uploadSource` adds a document to a dossier. */
+  index: "createIndex" | "createFolder" | "upload" | "saveDossier" | "uploadSource"
 }
 
 /** The parts of a feature that a shell may be unable to serve. */
 export interface FeatureParts {
   designer: "implementation" | "workItems"
+  index: "localCopies" | "summaries"
 }
 
 /** One short statement for the reader per part, in the words of the shell. */
@@ -55,6 +61,8 @@ export interface HostCapabilities {
    * is allowed. A view offers no control for a write that is `false`. With `readOnly` nothing here counts.
    */
   writes?: { readonly [Feature in keyof FeatureWrites]?: { readonly [Write in FeatureWrites[Feature]]?: boolean } }
+  /** What a shell brings to the pages of Index. Without it they have no local copy and follow the server on Refresh alone. */
+  index?: { readonly localCopies?: LocalCopySlots; readonly liveReads?: LiveReads }
 }
 
 const Capabilities = createContext<HostCapabilities>({})

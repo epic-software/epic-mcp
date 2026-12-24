@@ -1,9 +1,7 @@
 import { useState } from "react"
 import { Upload } from "lucide-react"
-import { marked } from "marked"
 import { Button } from "@epic/web-ui/components/button"
-
-import { encodeFile } from "./gateway"
+import { firstHeading } from "@epic/web-ui/markdown-heading"
 
 export function cleanMarkdown(markdown: string) {
   return markdown.replace(/\uE200cite(?:\uE202[\w.-]+)+\uE201/g, "")
@@ -14,24 +12,42 @@ export function documentTitle(markdown: string) {
   const title = frontMatter?.[1].match(/^title:[ \t]*(.+)$/m)?.[1].trim()
   if (title) return title.replace(/^(["'])(.*)\1$/, "$2")
   const body = frontMatter ? markdown.slice(frontMatter[0].length) : markdown
-  for (const token of marked.lexer(body)) {
-    if (token.type === "heading" && token.depth === 1 && token.text.trim()) return token.text.trim()
-  }
+  return firstHeading(body)
 }
 
-function validateFile(file: File) {
+/** The largest file that the server takes, as a person reads it. */
+export function uploadLimit(maximumBytes: number) {
+  const mebibyte = 1024 * 1024
+  return maximumBytes >= mebibyte ? Math.floor(maximumBytes / mebibyte * 10) / 10 + " MiB" : Math.floor(maximumBytes / 1024) + " KiB"
+}
+
+function validateFile(file: File, maximumBytes: number | undefined) {
   if (!file.name.toLowerCase().endsWith(".md")) throw new Error("Choose a Markdown file ending in .md.")
-  if (file.size > 10 * 1024 * 1024) throw new Error("Markdown uploads are limited to 10 MiB.")
+  if (maximumBytes !== undefined && file.size > maximumBytes) throw new Error("Markdown uploads are limited to " + uploadLimit(maximumBytes) + ".")
 }
 
-export async function prepareMarkdownUpload(file: File) {
-  validateFile(file)
+function encodeFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result === "string") resolve(reader.result.slice(reader.result.indexOf(",") + 1))
+      else reject(new Error("The selected file could not be read."))
+    }
+    reader.onerror = () => reject(new Error("The selected file could not be read."))
+    reader.readAsDataURL(file)
+  })
+}
+
+export async function prepareMarkdownUpload(file: File, maximumBytes: number | undefined) {
+  validateFile(file, maximumBytes)
   const markdown = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer())
   const title = documentTitle(cleanMarkdown(markdown))
   return { fileName: file.name, title: title ?? null, contentBase64: await encodeFile(file) }
 }
 
-export function MarkdownDropzone({ multiple = false, disabled = false, onChoose }: {
+export function MarkdownDropzone({ multiple = false, disabled = false, maximumBytes, onChoose }: {
+  /** The largest file that the server takes. */
+  maximumBytes: number | undefined
   multiple?: boolean
   disabled?: boolean
   onChoose: (files: File[]) => void
@@ -62,7 +78,7 @@ export function MarkdownDropzone({ multiple = false, disabled = false, onChoose 
           if (!files.length) return
           if (!multiple) {
             if (files.length !== 1) throw new Error("Drop one Markdown file at a time.")
-            validateFile(files[0])
+            validateFile(files[0], maximumBytes)
           }
           setError("")
           onChoose(files)
@@ -74,7 +90,7 @@ export function MarkdownDropzone({ multiple = false, disabled = false, onChoose 
       <span className="pointer-events-none">{multiple
         ? "Drop Markdown files here or click to browse"
         : "Drop a Markdown file here or click to browse"}</span>
-      <span className="pointer-events-none text-xs font-normal text-muted-foreground">.md files up to 10 MiB each</span>
+      <span className="pointer-events-none text-xs font-normal text-muted-foreground">.md files{maximumBytes !== undefined && " up to " + uploadLimit(maximumBytes) + " each"}</span>
     </Button>
     {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
   </>

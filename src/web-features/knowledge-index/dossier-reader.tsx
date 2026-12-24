@@ -1,18 +1,19 @@
-import { useToolRead } from "@epic/web-features/tool-read"
+import { useToolRead } from "../tool-read.ts"
 import { useMemo, useState, type ReactNode } from "react"
 import { FileText, Pencil } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
 
-import { DossierActivity } from "./dossier-activity"
-import { dossierPagesByParent, type DossierLink, type DossierPage, type DossierRead, type DossierScope, type DossierSource } from "./dossier-model"
-import { DossierNavigation, type DossierSection } from "./dossier-navigation"
-import { DossierUpload, type DossierUploadDraft } from "./dossier-upload"
-import type { IndexGateway } from "./gateway"
-import { NotRead, useHostAccessEnded } from "./host-ended"
-import type { IndexDocument, IndexFolder } from "./index-navigation"
-import { IndexLayout } from "./index-layout"
-import { IndexMarkdown as Markdown, UploadedMarkdown } from "./index-markdown"
+import { DossierActivity } from "./dossier-activity.tsx"
+import { dossierPagesByParent, type DossierLink, type DossierPage, type DossierRead, type DossierScope, type DossierSource } from "./dossier-model.ts"
+import { DossierNavigation, type DossierSection } from "./dossier-navigation.tsx"
+import { DossierUpload, type DossierUploadDraft } from "./dossier-upload.tsx"
+import type { IndexGateway } from "./gateway.ts"
+import { NotRead, useHostAccessEnded } from "./host-ended.tsx"
+import type { IndexDocument, IndexFolder } from "./navigation.ts"
+import { useIndexWrites } from "./write-access.ts"
+import { IndexLayout } from "./index-layout.tsx"
+import { IndexMarkdown as Markdown, UploadedMarkdown } from "./index-markdown.tsx"
 
 type ContentTarget = { kind: "page"; link: DossierLink } | { kind: "source"; source: DossierSource }
 type Target = ContentTarget | { kind: "activity" | "uploads" }
@@ -37,6 +38,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
 }) {
   const [target, setTarget] = useState<Target>()
   const accessEnded = useHostAccessEnded()
+  const { saveDossier: maySave, uploadSource: mayUpload } = useIndexWrites(gateway)
   const pageGroups = useMemo(() => dossierPagesByParent(view.subpages), [view.subpages])
   const navigationBusy = busy || Boolean(upload?.uploading)
   const selectedPage = target?.kind === "page" ? target.link.pageId : undefined
@@ -55,19 +57,20 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
     setTarget({ kind: "page", link })
   }
 
-  const sidebar = <DossierNavigation pages={view.subpages} selectedSection={selectedSection} selectedPage={selectedPage}
+  const sidebar = <DossierNavigation pages={view.subpages} uploads={mayUpload} selectedSection={selectedSection} selectedPage={selectedPage}
     disabled={navigationBusy} onSection={(section) => setTarget(section === "overview" ? undefined : { kind: section })}
-    onPage={openPage} onNewPage={() => onNewPage(selectedPage ?? null)} />
-  const uploadBox = <div>
+    onPage={openPage} onNewPage={maySave ? () => onNewPage(selectedPage ?? null) : undefined} />
+  // Files that a person chose stay on screen when the right to add them ends.
+  const uploadBox = (mayUpload || upload) && <div>
     <div hidden={Boolean(sourceFeedback && !upload)}>
       <DossierUpload scope={scope} folders={folders} gateway={gateway} needsSummary={!view.executiveSummary.trim()}
-        disabled={busy} pending={upload} onPendingChange={onUploadChange} onUploaded={onUploaded} uploadSignal={uploadSignal} />
+        disabled={busy || !mayUpload} pending={upload} onPendingChange={onUploadChange} onUploaded={onUploaded} uploadSignal={uploadSignal} />
     </div>
   </div>
 
   return <IndexLayout sidebar={sidebar}
     crumbs={[{ title: indexTitle, onSelect: onBack, disabled: navigationBusy }, { title: view.dossier.title }]}
-    actions={<Button type="button" variant="outline" size="sm" disabled={navigationBusy} onClick={onEdit}>
+    actions={maySave && <Button type="button" variant="outline" size="sm" disabled={navigationBusy} onClick={onEdit}>
       <Pencil aria-hidden /><span className="sr-only sm:not-sr-only">Edit dossier</span>
     </Button>}>
     <div className="@container mx-auto w-full max-w-6xl space-y-6 px-5 py-6 sm:px-6">
@@ -76,8 +79,8 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
       {sourceFeedback}
       {selectedSection === "activity" ? <DossierActivity scope={scope} gateway={gateway} />
         : selectedSection === "uploads" ? <section aria-labelledby="dossier-uploads-heading" className="space-y-4">
-          <h2 id="dossier-uploads-heading" className="text-xl font-semibold">Uploads &amp; sources</h2>
-          <div className="grid items-start gap-5 @xl:grid-cols-[minmax(0,1fr)_18rem]">
+          <h2 id="dossier-uploads-heading" className="text-xl font-semibold">{mayUpload ? "Uploads & sources" : "Sources"}</h2>
+          <div className={uploadBox ? "grid items-start gap-5 @xl:grid-cols-[minmax(0,1fr)_18rem]" : undefined}>
             <section aria-labelledby="dossier-attached-sources-heading" className="min-w-0 space-y-3 rounded-xl border bg-card p-4 text-card-foreground">
               <h3 id="dossier-attached-sources-heading" className="font-semibold">Attached sources</h3>
               {view.sources.length > 0 ? <ul className="space-y-1">{view.sources.map((source) => <li key={source.id}>
@@ -113,7 +116,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
             onSource={openSource} hideTitle={folderPage} />}
         </>
         : <>
-          <div className="grid items-start gap-5 @xl:grid-cols-[18rem_minmax(0,1fr)]">
+          <div className={uploadBox ? "grid items-start gap-5 @xl:grid-cols-[18rem_minmax(0,1fr)]" : undefined}>
             {uploadBox}
             <section aria-label="Dossier overview" className="min-w-0 space-y-4 rounded-xl border bg-card p-4 text-card-foreground sm:p-5">
               <div className="space-y-2">
@@ -122,7 +125,9 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
               </div>
               <div className="space-y-2 border-t pt-4">
                 <h2 className="font-semibold">Executive summary</h2>
-                <Markdown markdown={view.executiveSummary} emptyMessage="Add the required executive summary when editing this dossier or uploading its first source." />
+                <Markdown markdown={view.executiveSummary} emptyMessage={maySave || mayUpload
+                  ? "Add the required executive summary when editing this dossier or uploading its first source."
+                  : "No executive summary provided."} />
               </div>
             </section>
           </div>
@@ -220,14 +225,13 @@ function DossierTarget({ target, scope, revisionId, gateway, onSource, hideTitle
   hideTitle?: boolean
 }) {
   const { workspaceId, shortKey, dossierId } = scope
-  const { call } = gateway
   const pageId = target.kind === "page" ? target.link.pageId : undefined
   const documentId = target.kind === "source" ? target.source.id : undefined
   const { data, error, reload } = useToolRead(["dossierContent", workspaceId, shortKey, dossierId, revisionId, pageId, documentId],
     async signal => {
       const args = { workspaceId, shortKey, dossierId, revisionId }
-      if (target.kind === "page") return { page: await call("dossierPage", { ...args, pageId: target.link.pageId }, signal) }
-      const result = await call("dossierSource", { ...args, documentId: target.source.id }, signal)
+      if (target.kind === "page") return { page: await gateway.dossierPage({ ...args, pageId: target.link.pageId }, { signal }) }
+      const result = await gateway.dossierSource({ ...args, documentId: target.source.id }, { signal })
       return { markdown: result.markdown }
     })
   const { page, markdown } = data ?? {}

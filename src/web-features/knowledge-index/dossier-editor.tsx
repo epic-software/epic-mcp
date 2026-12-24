@@ -8,19 +8,21 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { dossierDraftForSave, makeMainPage, newPage, pageParentOptions, removeDossierPage, siblingPosition, type DossierDraft, type DossierEntry, type PageLinkDraft } from "./dossier-model"
-import { DossierWriteRejected } from "./gateway"
-import { MarkdownTextarea } from "./markdown-textarea"
-import type { IndexDocument } from "./index-navigation"
+import { dossierDraftForSave, makeMainPage, newPage, pageParentOptions, removeDossierPage, siblingPosition, type DossierDraft, type DossierEntry, type PageLinkDraft } from "./dossier-model.ts"
+import { refused } from "../write.ts"
+import { MarkdownTextarea } from "./markdown-textarea.tsx"
+import type { IndexDocument } from "./navigation.ts"
 
 type ClaimEmbed = PageLinkDraft["page"]["embeds"][number]
 export type DossierReloadResult = "loaded" | "absent" | "unchanged" | { loadSaved: () => Promise<void> }
 
-export function DossierEditor({ initial, focusPageId, documents, sourcesAvailable = true, onSave, onSaved, onCancel, onReload }: {
+export function DossierEditor({ initial, focusPageId, documents, sourcesAvailable = true, allowed = true, onSave, onSaved, onCancel, onReload }: {
   initial: DossierDraft
   focusPageId?: string
   documents: IndexDocument[]
   sourcesAvailable?: boolean
+  /** Whether the person may still save. A right can end while an edit is open. */
+  allowed?: boolean
   onSave: (draft: DossierDraft) => Promise<DossierEntry>
   onSaved: (receipt: DossierEntry) => void
   onCancel: () => void
@@ -72,7 +74,7 @@ export function DossierEditor({ initial, focusPageId, documents, sourcesAvailabl
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving || receipt) return
+    if (saving || receipt || !allowed) return
     if (!executiveSummary.trim()) {
       setError("An executive summary is required.")
       return
@@ -89,7 +91,7 @@ export function DossierEditor({ initial, focusPageId, documents, sourcesAvailabl
       saved = await onSave(attempt.current)
     } catch (failure) {
       const reason = failure instanceof Error ? failure.message : "Could not save the dossier."
-      if (failure instanceof DossierWriteRejected && !unconfirmed) {
+      if (refused(failure) && !unconfirmed) {
         attempt.current = null
         setError(reason)
       } else {
@@ -240,8 +242,9 @@ export function DossierEditor({ initial, focusPageId, documents, sourcesAvailabl
         <Button type="button" variant="outline" disabled={saving} onClick={() => void discardAndReload()}>Discard draft and load saved revision</Button>
       </div>
     </Alert>}
+    {!allowed && <p role="status" className="text-sm">You can no longer save here. Copy what you need before you close.</p>}
     <div className="flex flex-wrap gap-2">
-      <Button variant="contrast" type="submit" disabled={saving}>{saving ? "Saving…" : unconfirmed ? "Retry exact save" : "Save dossier"}</Button>
+      <Button variant="contrast" type="submit" disabled={saving || !allowed}>{saving ? "Saving…" : unconfirmed ? "Retry exact save" : "Save dossier"}</Button>
       {unconfirmed && onReload && <Button type="button" variant="outline" disabled={saving} onClick={() => void reload()}>Reload saved dossier</Button>}
       <Button type="button" variant="outline" onClick={onCancel} disabled={saving || unconfirmed}>Cancel</Button>
     </div>

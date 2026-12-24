@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ToolError } from "../src/tools/tool-client.ts"
-import { attemptUpload, createUploadRequest, type UploadCommand } from "../src/features/index/upload-attempt.ts"
+import { attemptUpload, createUploadRequest, type UploadCommand } from "@epic/web-features/knowledge-index/upload-attempt"
 
 const command: UploadCommand = {
   workspaceId: "11111111-1111-1111-1111-111111111111", shortKey: "research",
@@ -13,9 +13,9 @@ test("identical uploads retain their operation identity across intervening attem
   const first = await createUploadRequest(command)
   await createUploadRequest({ ...command, fileName: "Other.md" })
   assert.equal((await createUploadRequest({ ...command })).uploadId, first.uploadId)
-  const moduleUrl = new URL("../src/features/index/upload-attempt.ts", import.meta.url)
+  const moduleUrl = new URL(import.meta.resolve("@epic/web-features/knowledge-index/upload-attempt"))
   moduleUrl.searchParams.set("reload", "true")
-  const reloaded: typeof import("../src/features/index/upload-attempt.ts") = await import(moduleUrl.href)
+  const reloaded: typeof import("@epic/web-features/knowledge-index/upload-attempt") = await import(moduleUrl.href)
   assert.equal((await reloaded.createUploadRequest(command)).uploadId, first.uploadId)
   assert.match(first.uploadId, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
 })

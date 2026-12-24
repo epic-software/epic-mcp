@@ -1,12 +1,12 @@
-import { useToolRead } from "@epic/web-features/tool-read"
+import { useToolRead } from "../tool-read.ts"
 import { useEffect, useState } from "react"
 import { History } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
 
-import type { DossierActivityPage, DossierChange, DossierScope } from "./dossier-model"
-import type { IndexGateway } from "./gateway"
-import { NotRead, useHostAccessEnded } from "./host-ended"
+import type { DossierActivityPage, DossierChange, DossierScope } from "./dossier-model.ts"
+import type { IndexGateway } from "./gateway.ts"
+import { NotRead, useHostAccessEnded } from "./host-ended.tsx"
 
 const changeLabels: Record<DossierChange["kind"], string> = {
   dossierCreated: "Created dossier",
@@ -30,13 +30,12 @@ const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", time
 
 export function DossierActivity({ scope, gateway }: { scope: DossierScope; gateway: IndexGateway }) {
   const { workspaceId, shortKey, dossierId } = scope
-  const { call } = gateway
   const accessEnded = useHostAccessEnded()
   const [page, setPage] = useState<DossierActivityPage>()
   const [request, setRequest] = useState<{ beforeSequence: number | null }>({ beforeSequence: null })
   const { data, status, error, reload } = useToolRead(
-    ["index_dossier_activity", workspaceId, shortKey, dossierId, request.beforeSequence],
-    signal => call("dossierActivity", { workspaceId, shortKey, dossierId, beforeSequence: request.beforeSequence }, signal),
+    ["dossierActivity", workspaceId, shortKey, dossierId, request.beforeSequence],
+    signal => gateway.dossierActivity({ workspaceId, shortKey, dossierId, beforeSequence: request.beforeSequence }, { signal }),
   )
   const loading = status === "idle" || status === "loading"
   useEffect(() => {

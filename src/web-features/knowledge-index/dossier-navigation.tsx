@@ -4,7 +4,7 @@ import { Button } from "@epic/web-ui/components/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@epic/web-ui/components/collapsible"
 import { Input } from "@epic/web-ui/components/input"
 
-import { dossierPagesByParent, filterDossierPages, type DossierLink } from "./dossier-model"
+import { dossierPagesByParent, filterDossierPages, type DossierLink } from "./dossier-model.ts"
 
 export type DossierSection = "overview" | "uploads" | "activity"
 
@@ -71,21 +71,25 @@ function DossierPageList(props: PageListProps) {
   </ul>
 }
 
-export function DossierNavigation({ pages, selectedSection, selectedPage, disabled, onSection, onPage, onNewPage }: {
+export function DossierNavigation({ pages, uploads, selectedSection, selectedPage, disabled, onSection, onPage, onNewPage }: {
   pages: DossierLink[]
+  /** Whether the section of the sources also takes files. */
+  uploads: boolean
   selectedSection?: DossierSection
   selectedPage?: string
   disabled: boolean
   onSection: (section: DossierSection) => void
   onPage: (page: DossierLink) => void
-  onNewPage: () => void
+  /** Absent: nobody adds a page here. */
+  onNewPage?: () => void
 }) {
   const [query, setQuery] = useState("")
   const [collapsed, setCollapsed] = useState(() => new Set<string>())
   const [collapsedSearch, setCollapsedSearch] = useState(() => new Set<string>())
   const term = query.trim().toLowerCase()
   const pageGroups = useMemo(() => filterDossierPages(dossierPagesByParent(pages), term), [pages, term])
-  const visibleSections = sections.filter(({ title }) => title.toLowerCase().includes(term))
+  const visibleSections = sections.map(section => section.id === "uploads" && !uploads ? { ...section, title: "Sources", icon: FileText } : section)
+    .filter(({ title }) => title.toLowerCase().includes(term))
 
   function togglePage(pageId: string, open: boolean) {
     const update = term ? setCollapsedSearch : setCollapsed
@@ -120,7 +124,7 @@ export function DossierNavigation({ pages, selectedSection, selectedPage, disabl
         <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Topics</h2>
         <DossierPageList pages={pageGroups} selectedPage={selectedPage} disabled={disabled}
           collapsed={term ? collapsedSearch : collapsed} onToggle={togglePage} onSelect={onPage} />
-        {!term && <Button type="button" variant="outline" size="sm" className={`${menuTextSize} w-full justify-start px-2`}
+        {!term && onNewPage && <Button type="button" variant="outline" size="sm" className={`${menuTextSize} w-full justify-start px-2`}
           disabled={disabled} onClick={onNewPage}><Plus aria-hidden /> Create page</Button>}
       </div>}
       {term && visibleSections.length === 0 && !pageGroups.has(null) &&

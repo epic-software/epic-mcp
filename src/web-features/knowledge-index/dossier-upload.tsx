@@ -7,14 +7,13 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import type { DossierScope } from "./dossier-model"
-import type { IndexGateway, IndexRequests } from "./gateway"
-import type { IndexFolder } from "./index-navigation"
-import { MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
-import { attemptUpload } from "./upload-attempt"
+import type { DossierScope } from "./dossier-model.ts"
+import type { IndexGateway, UploadSourceRequest } from "./gateway.ts"
+import type { IndexFolder } from "./navigation.ts"
+import { MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload.tsx"
+import { attemptUpload } from "./upload-attempt.ts"
 
-type UploadRequest = IndexRequests["dossierUpload"]
-type QueuedFile = { file: File; revision: string; request?: UploadRequest }
+type QueuedFile = { file: File; revision: string; request?: UploadSourceRequest }
 export type DossierUploadDraft = {
   mode: "drop" | "browse"
   remaining: QueuedFile[]
@@ -48,7 +47,8 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
 
   async function uploadBatch(batch: DossierUploadDraft) {
     const summary = batch.summary.trim() || null
-    if (disabled || inFlight.current || batch.uploading || !batch.remaining.length
+    const editing = gateway.dossierEditing
+    if (!editing || disabled || inFlight.current || batch.uploading || !batch.remaining.length
       || (needsSummary && !summary && !batch.remaining[0].request)) return
 
     inFlight.current = true
@@ -61,11 +61,11 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
         setStatus("Uploading " + item.file.name + "…")
         const remaining = batch.remaining.slice(position + 1)
         const attempt = await attemptUpload(item.request, async () => {
-          const upload = await prepareMarkdownUpload(item.file)
+          const upload = await prepareMarkdownUpload(item.file, gateway.maximumUploadBytes)
           return { ...scope, ...upload, uploadRevisionId: item.revision, folderId: batch.folderId, executiveSummary: summary }
         }, request => {
           uploadSignal?.throwIfAborted()
-          return gateway.call("dossierUpload", request, uploadSignal)
+          return editing.uploadSource(request, { signal: uploadSignal })
         })
         if (uploadSignal?.aborted) return
         if (attempt.status === "failed") {
@@ -170,7 +170,7 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
   return <section aria-label="Upload dossier sources" className="self-start space-y-3 rounded-xl border bg-card p-4 text-card-foreground">
     <h2 className="font-semibold">Upload documents</h2>
     <p className="text-sm text-muted-foreground">Drop Markdown files to upload to Dossier sources.</p>
-    <MarkdownDropzone multiple disabled={disabled || Boolean(pending)} onChoose={choose} />
+    <MarkdownDropzone multiple maximumBytes={gateway.maximumUploadBytes} disabled={disabled || Boolean(pending)} onChoose={choose} />
     {status && <p role="status" className="wrap-anywhere text-sm text-muted-foreground">{status}</p>}
     {pending?.mode === "drop" && !uploading && form}
     {pending?.mode === "browse" && !browseOpen && <>
@@ -178,7 +178,7 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
       <Button type="button" variant="outline" disabled={disabled || uploading} onClick={() => setBrowseOpen(true)}>Resume upload</Button>
     </>}
     <Dialog open={pending?.mode === "browse" && browseOpen} onOpenChange={(open) => { if (!open) dismiss() }}>
-      <DialogContent className="index-dialog-content" showCloseButton={!uploading}>
+      <DialogContent className="knowledge-index-dialog-content" showCloseButton={!uploading}>
         <DialogHeader>
           <DialogTitle>Upload dossier documents</DialogTitle>
           <DialogDescription>Each Markdown file is saved and attached as a source when its upload completes.</DialogDescription>

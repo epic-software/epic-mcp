@@ -116,11 +116,43 @@
     "./designer/fixtures/*.json": {
       "epic-source": "./designer/fixtures/*.json",
       "default": "./dist/designer/fixtures/*.json"
-    }
+    },
+    "./knowledge-index": {
+      "epic-source": "./knowledge-index/knowledge-index.tsx",
+      "types": "./dist/knowledge-index/knowledge-index.d.ts",
+      "default": "./dist/knowledge-index/knowledge-index.js"
+    },
+    "./knowledge-index/gateway": {
+      "epic-source": "./knowledge-index/gateway.ts",
+      "types": "./dist/knowledge-index/gateway.d.ts",
+      "default": "./dist/knowledge-index/gateway.js"
+    },
+    "./knowledge-index/payloads": {
+      "epic-source": "./knowledge-index/payloads.ts",
+      "types": "./dist/knowledge-index/payloads.d.ts",
+      "default": "./dist/knowledge-index/payloads.js"
+    },
+    "./knowledge-index/navigation": {
+      "epic-source": "./knowledge-index/navigation.ts",
+      "types": "./dist/knowledge-index/navigation.d.ts",
+      "default": "./dist/knowledge-index/navigation.js"
+    },
+    "./knowledge-index/dossier-model": {
+      "epic-source": "./knowledge-index/dossier-model.ts",
+      "types": "./dist/knowledge-index/dossier-model.d.ts",
+      "default": "./dist/knowledge-index/dossier-model.js"
+    },
+    "./knowledge-index/upload-attempt": {
+      "epic-source": "./knowledge-index/upload-attempt.ts",
+      "types": "./dist/knowledge-index/upload-attempt.d.ts",
+      "default": "./dist/knowledge-index/upload-attempt.js"
+    },
+    "./knowledge-index/index-styles.css": "./knowledge-index/index-styles.css"
   },
   "files": [
     "dist",
-    "backlog/typography.css"
+    "backlog/typography.css",
+    "knowledge-index/index-styles.css"
   ],
   "devDependencies": {
     "@types/react": "^19.3.4",

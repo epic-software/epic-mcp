@@ -1,5 +1,5 @@
-import { useModelContext } from "@epic/web-ui/components/model-context"
-import { dossierContext } from "./model-context"
+import { useHostCapabilities, useOpenItems } from "../host.tsx"
+import { dossierContext } from "./model-context.ts"
 import { useEffect, useState, type ReactNode } from "react"
 import type { AppBreadcrumb } from "@epic/web-ui/components/app-breadcrumbs"
 import { FileText, FolderOpen, Plus, Search } from "lucide-react"
@@ -7,17 +7,17 @@ import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 
-import { saveDossier } from "./dossier-save"
-import { DossierEditor, type DossierReloadResult } from "./dossier-editor"
-import { DossierReader } from "./dossier-reader"
-import { NotRead, useHostAccessEnded } from "./host-ended"
-import type { DossierUploadDraft } from "./dossier-upload"
-import { IndexLayout } from "./index-layout"
-import type { IndexDossiers } from "./index-dossiers"
-import { newDossier, newPage, type DossierDraft, type DossierEntry, type DossierRead, type DossierScope } from "./dossier-model"
-import type { IndexGateway } from "./gateway"
-import { LocalCopyMark } from "./local-copy/local-copy-mark"
-import { indexDocuments, indexKey, type IndexScope, type IndexSources, type KnowledgeIndex, type Workspace } from "./index-navigation"
+import { saveDossier } from "./dossier-save.ts"
+import { DossierEditor, type DossierReloadResult } from "./dossier-editor.tsx"
+import { DossierReader } from "./dossier-reader.tsx"
+import { NotRead, useHostAccessEnded } from "./host-ended.tsx"
+import type { DossierUploadDraft } from "./dossier-upload.tsx"
+import { IndexLayout } from "./index-layout.tsx"
+import type { IndexDossiers } from "./index-dossiers.ts"
+import { newDossier, newPage, type DossierDraft, type DossierEntry, type DossierRead, type DossierScope } from "./dossier-model.ts"
+import type { IndexDossierEditing, IndexGateway } from "./gateway.ts"
+import { useIndexWrites } from "./write-access.ts"
+import { indexDocuments, indexKey, type IndexScope, type IndexSources, type KnowledgeIndex, type Workspace } from "./navigation.ts"
 
 function message(failure: unknown) {
   return failure instanceof Error ? failure.message : "Could not complete the dossier operation."
@@ -27,13 +27,20 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
   return { workspaceId: index.workspaceId, shortKey: index.shortKey, dossierId }
 }
 
-export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, workspace, fallback, indexes, groups, readGroup, rememberEntry, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange }: {
+/** Dossier edits are offered only for a gateway that has them. */
+function editingOf({ dossierEditing }: IndexGateway): IndexDossierEditing {
+  if (!dossierEditing) throw new Error("Dossiers cannot be changed here.")
+  return dossierEditing
+}
+
+export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, workspace, fallback, emptyGuidance, indexes, groups, readGroup, rememberEntry, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange }: {
   sidebar: ReactNode
   actions?: ReactNode
   catalogFeedback?: ReactNode
   crumbs: AppBreadcrumb[]
   workspace?: Workspace
   fallback: ReactNode
+  emptyGuidance?: ReactNode
   indexes: KnowledgeIndex[]
   groups: ReadonlyMap<string, IndexDossiers>
   readGroup: (index: IndexScope) => void
@@ -50,7 +57,8 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
   onOpenChange?: (open: boolean) => void
   onEditingChange?: (editing: boolean) => void
 }) {
-  const { call } = gateway
+  const LocalCopyMark = useHostCapabilities().index?.localCopies?.Mark
+  const maySave = useIndexWrites(gateway).saveDossier
   const [opened, setOpened] = useState<{ index: KnowledgeIndex; view: DossierRead }>()
   const [draft, setDraft] = useState<{ index: KnowledgeIndex; value: DossierDraft; focusPageId?: string }>()
   const [editorVersion, setEditorVersion] = useState(0)
@@ -60,12 +68,12 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
   const accessEnded = useHostAccessEnded()
 
   const editing = Boolean(draft)
-  useModelContext("detail", dossierContext(draft ? {
+  useOpenItems("detail", dossierContext(draft ? {
     index: draft.index, editing: true,
     dossier: draft.value.expectedRevisionId ? {
       id: draft.value.dossierId, revisionId: draft.value.expectedRevisionId, title: draft.value.title,
     } : undefined,
-  } : opened && { index: opened.index, dossier: opened.view.dossier }, gateway.named))
+  } : opened && { index: opened.index, dossier: opened.view.dossier }))
   const hasOpenDossier = Boolean(opened || draft || busy)
   useEffect(() => { onOpenChange?.(hasOpenDossier); return () => onOpenChange?.(false) }, [hasOpenDossier, onOpenChange])
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
@@ -94,7 +102,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     try {
       if (!sources.has(indexKey(index))) void readSources(index)
       // The list can still show the previous revision while a post-save refresh is in flight.
-      const view = await call("dossier", scope(index, entry.id))
+      const view = await gateway.dossier(scope(index, entry.id))
       if (view.dossier.id !== entry.id) throw new Error("Epic returned a different dossier. Try opening it again.")
       setOpened({ index, view })
     } catch (failure) {
@@ -109,7 +117,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     setBusy(true)
     try {
       void readSources(index)
-      const value = await call("dossierEdit", scope(index, entry.id))
+      const value = await editingOf(gateway).draft(scope(index, entry.id))
       const page = newPageParent !== undefined ? newPage() : undefined
       setDraft(page
         ? { index, value: { ...value, subpages: [...value.subpages, { page, parentPageId: newPageParent }] }, focusPageId: page.id }
@@ -125,7 +133,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     setBusy(true)
     setError("")
     try {
-      return await saveDossier(gateway, { workspaceId: index.workspaceId, shortKey: index.shortKey }, next)
+      return await saveDossier(editingOf(gateway), { workspaceId: index.workspaceId, shortKey: index.shortKey }, next)
     } finally {
       setBusy(false)
     }
@@ -140,7 +148,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
   async function readSaved(index: KnowledgeIndex, receipt: DossierEntry) {
     setBusy(true)
     try {
-      const view = await call("dossier", scope(index, receipt.id))
+      const view = await gateway.dossier(scope(index, receipt.id))
       if (view.dossier.id !== receipt.id) throw new Error("Epic returned a different dossier. Try opening it again.")
       remember(index, view)
     } catch (failure) {
@@ -160,7 +168,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     setError("")
     void readSources(index)
     try {
-      remember(index, await call("dossier", scope(index, dossierId)))
+      remember(index, await gateway.dossier(scope(index, dossierId)))
     } catch (failure) {
       setError(message(failure))
     }
@@ -168,11 +176,11 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
 
   async function reloadDraft(index: KnowledgeIndex, attempt: DossierDraft): Promise<DossierReloadResult> {
     if (attempt.expectedRevisionId === null) {
-      const { dossiers } = await call("dossiers", { workspaceId: index.workspaceId, shortKey: index.shortKey })
+      const { dossiers } = await gateway.dossiers({ workspaceId: index.workspaceId, shortKey: index.shortKey })
       if (!dossiers.some(dossier => dossier.id === attempt.dossierId)) return "absent" as const
     }
     const target = scope(index, attempt.dossierId)
-    const value = await call("dossierEdit", target)
+    const value = await editingOf(gateway).draft(target)
     if (value.dossierId !== target.dossierId) throw new Error("Epic returned a different dossier. Try loading it again.")
     if (value.revisionId === attempt.expectedRevisionId) return "unchanged"
     if (value.revisionId !== attempt.revisionId) return { loadSaved: () => loadCurrentDraft(index, target) }
@@ -181,8 +189,8 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
   }
 
   async function loadCurrentDraft(index: KnowledgeIndex, target: DossierScope, knownDraft?: DossierDraft) {
-    const value = knownDraft ?? await call("dossierEdit", target)
-    const view = await call("dossier", target)
+    const value = knownDraft ?? await editingOf(gateway).draft(target)
+    const view = await gateway.dossier(target)
     if (value.dossierId !== target.dossierId || view.dossier.id !== target.dossierId || view.dossier.revisionId !== value.revisionId)
       throw new Error("The current dossier revision changed. Try loading it again.")
     remember(index, view)
@@ -196,7 +204,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     <section className="mx-auto max-w-4xl space-y-4 px-5 py-6">
       {sourceFeedback(draft.index)}
       <DossierEditor key={editorVersion} initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(sources.get(indexKey(draft.index)), draft.index).documents}
-        sourcesAvailable={sources.has(indexKey(draft.index))} onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)}
+        sourcesAvailable={sources.has(indexKey(draft.index))} allowed={maySave} onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)}
         onReload={(attempt) => reloadDraft(draft.index, attempt)} />
     </section>
   </IndexLayout>
@@ -241,7 +249,10 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     {catalogFeedback}
     {workspace ? <section aria-label={workspace.name + " dossiers"}>
       {failure && <div className="px-5 pt-4">{failure}</div>}
-      {indexes.length === 0 ? <p className="px-5 py-6 text-sm text-muted-foreground">This workspace has no indexes yet.</p> : <>
+      {indexes.length === 0 ? <div className="space-y-1 px-5 py-6 text-sm text-muted-foreground">
+        <p>This workspace has no indexes yet.</p>
+        {emptyGuidance && <div>{emptyGuidance}</div>}
+      </div> : <>
         <div className="flex items-center gap-3 border-b px-5 py-3">
           <div className="relative min-w-0 max-w-md flex-1">
             <Search className="pointer-events-none absolute inset-s-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
@@ -258,13 +269,13 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
           return <section key={indexKey(index)} aria-label={index.title}>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-5 py-2">
               <h2 className="wrap-anywhere text-sm font-medium">{index.title}</h2>
-              <LocalCopyMark kind="index" index={index} />
+              {LocalCopyMark && <LocalCopyMark kind="index" index={index} />}
               <div className="flex flex-wrap items-center gap-1">
                 <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onSources(index)}>
                   <FolderOpen aria-hidden /> Sources
                 </Button>
-                <Button type="button" size="sm" variant="outline" disabled={busy || group?.state !== "ready"}
-                  onClick={() => create(index)}><Plus aria-hidden /> Create dossier</Button>
+                {maySave && <Button type="button" size="sm" variant="outline" disabled={busy || group?.state !== "ready"}
+                  onClick={() => create(index)}><Plus aria-hidden /> Create dossier</Button>}
               </div>
             </div>
             {accessEnded && group?.state !== "ready" && group?.state !== "unavailable" ? <NotRead className="px-5 py-4 text-sm text-muted-foreground" />
@@ -281,7 +292,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
                 <span className="min-w-0 space-y-1">
                   <span className="block wrap-anywhere font-semibold">{entry.title}</span>
                   {entry.description && <span className="block wrap-anywhere text-xs font-normal text-muted-foreground">{entry.description}</span>}
-                  <LocalCopyMark kind="dossier" index={index} id={entry.id} />
+                  {LocalCopyMark && <LocalCopyMark kind="dossier" index={index} id={entry.id} />}
                 </span>
               </Button>
             </li>)}</ul> : <p className="border-b px-5 py-5 text-sm text-muted-foreground">

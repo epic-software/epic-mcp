@@ -1,7 +1,7 @@
 import { useContext } from "react"
 import { CloudDownload, CloudOff, CloudUpload, GitCompareArrows, TriangleAlert, type LucideIcon } from "lucide-react"
 import { Badge } from "@epic/web-ui/components/badge"
-import { indexKey, type IndexScope } from "../index-navigation"
+import { indexKey, type IndexScope } from "@epic/web-features/knowledge-index/navigation"
 import { guidKey, type LocalCopyMark as Mark, type PairedState } from "./local-copy"
 import { LocalCopyPageContext } from "./local-copy-page"
 

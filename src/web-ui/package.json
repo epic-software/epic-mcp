@@ -48,6 +48,11 @@
       "types": "./dist/links.d.ts",
       "default": "./dist/links.js"
     },
+    "./markdown-heading": {
+      "epic-source": "./markdown-heading.ts",
+      "types": "./dist/markdown-heading.d.ts",
+      "default": "./dist/markdown-heading.js"
+    },
     "./model-context": {
       "epic-source": "./model-context.ts",
       "types": "./dist/model-context.d.ts",

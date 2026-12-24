@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { applyMarkdownEdit, markdownForTextarea, resolveTextareaEdit } from "../src/features/index/markdown-edit.ts"
+import { applyMarkdownEdit, markdownForTextarea, resolveTextareaEdit } from "../../web-features/knowledge-index/markdown-edit.ts"
 
 test("deleting either adjacent mixed line ending preserves the actual remaining break", () => {
   const previous = "A\r\n\nB"

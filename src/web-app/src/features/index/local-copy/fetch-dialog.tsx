@@ -24,7 +24,7 @@ export function FetchDialog({ title, description, workspaceName, canJoin, flow, 
   const joining = state.phase === "join" && state.busy
   const busy = state.phase === "fetching" || joining
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}>
-    <DialogContent className="index-dialog-content" showCloseButton={!busy}>
+    <DialogContent className="knowledge-index-dialog-content" showCloseButton={!busy}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>

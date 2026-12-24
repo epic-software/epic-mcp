@@ -1,22 +1,22 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
-import type { DossierEntry } from "./dossier-model"
+import type { DossierEntry } from "./dossier-model.ts"
 import { createDossierOffer } from "./dossier-offer.ts"
-import type { IndexGateway } from "./gateway"
-import { indexKey, type IndexScope } from "./index-navigation.ts"
+import type { IndexGateway } from "./gateway.ts"
+import { indexKey, type IndexScope } from "./navigation.ts"
 
 /** `unavailable` holds the message of a host that offers no dossiers. The page shows it once, not for each index. */
 export type IndexDossiers = { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; dossiers: DossierEntry[] }
   | { state: "unavailable"; message: string }
 
 /**
- * Keeps visible lists and committed edits consistent when reads overlap. With `askOnce`, for a storage that may not
- * offer dossiers, the first list is read alone, and after the refusal that says so no list is read again.
+ * Keeps visible lists and committed edits consistent when reads overlap. A server may not offer dossiers, so the first
+ * list is read alone, and after the refusal that says so no list is read again.
  */
-export function useIndexDossiers(call: IndexGateway["call"], askOnce = false) {
+export function useIndexDossiers(gateway: Pick<IndexGateway, "dossiers">) {
   const [groups, setGroups] = useState<ReadonlyMap<string, IndexDossiers>>(() => new Map())
   const reads = useRef(new Map<string, AbortController>())
-  // biome-ignore lint/correctness/useExhaustiveDependencies(call): What a storage offers is known for the gateway that was asked.
-  const offer = useMemo(() => askOnce ? createDossierOffer() : undefined, [askOnce, call])
+  // biome-ignore lint/correctness/useExhaustiveDependencies(gateway): What a server offers is known for the gateway that was asked.
+  const offer = useMemo(() => createDossierOffer(), [gateway])
   const shown = useRef(groups)
   useLayoutEffect(() => { shown.current = groups })
   /** The state of the list of the index as shown, or undefined when it was never asked for. */
@@ -34,7 +34,7 @@ export function useIndexDossiers(call: IndexGateway["call"], askOnce = false) {
     if (scope.aborted) return
     const key = indexKey(index)
     const unavailable = (message: string) => setGroups(current => new Map(current).set(key, { state: "unavailable", message }))
-    if (offer?.refusal !== undefined) return unavailable(offer.refusal)
+    if (offer.refusal !== undefined) return unavailable(offer.refusal)
     if (quiet && reads.current.has(key)) return
     const keep = quiet && shown.current.get(key)?.state === "ready"
     if (keep && !latest()) return
@@ -48,18 +48,17 @@ export function useIndexDossiers(call: IndexGateway["call"], askOnce = false) {
       if (!signal.aborted && (!keep || latest())) setGroups(current => new Map(current).set(key, result))
     }
     try {
-      const list = () => call("dossiers", { workspaceId: index.workspaceId, shortKey: index.shortKey }, signal)
-      const answer = offer ? await offer.ask(list, signal) : { asked: true as const, value: await list() }
+      const answer = await offer.ask(() => gateway.dossiers({ workspaceId: index.workspaceId, shortKey: index.shortKey }, { signal }), signal)
       if (answer.asked) settle({ state: "ready", dossiers: answer.value.dossiers })
-      else if (offer?.refusal !== undefined) unavailable(offer.refusal)
+      else if (offer.refusal !== undefined) unavailable(offer.refusal)
     } catch (failure) {
-      if (offer?.refusal !== undefined) unavailable(offer.refusal)
+      if (offer.refusal !== undefined) unavailable(offer.refusal)
       else if (!keep) settle({ state: "failed", error: failure instanceof Error ? failure.message : "Could not load dossiers." })
       return failure
     } finally {
       if (reads.current.get(key) === request) reads.current.delete(key)
     }
-  }, [call, offer])
+  }, [gateway, offer])
 
   const remember = useCallback((index: IndexScope, saved: DossierEntry) => {
     const key = indexKey(index)

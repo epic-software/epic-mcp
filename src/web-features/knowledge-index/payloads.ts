@@ -1,45 +1,60 @@
+import type { GatewayError } from "../errors.ts"
 import { PayloadMismatch, flag, list, nullable, number, oneOf, optional, shape, text, type Parser } from "@epic/web-ui/payload"
 import {
   dossierChangeKinds, type DossierActivityPage, type DossierChange, type DossierDraft, type DossierEntry, type DossierLink,
   type DossierPage, type DossierRead, type DossierRevision, type DossierSource, type DossierStatement, type PageDraft,
   type PageLinkDraft, type SourceReference,
 } from "./dossier-model.ts"
-import type { IndexCatalog, IndexDocument, IndexFolder, IndexSources, KnowledgeIndex, Workspace } from "./index-navigation.ts"
+import type { DossierList, SummaryStatus } from "./gateway.ts"
+import type { IndexCatalog, IndexDocument, IndexFolder, IndexSources, KnowledgeIndex, Workspace } from "./navigation.ts"
 import type { UploadReceipt, UploadResult } from "./upload-attempt.ts"
 
-// Parsers for the Index tool results. Each one mirrors a type of the Index app, which mirrors the C# record
-// the tool returns: a member the server can leave empty is written as null, never left out.
+// Parsers for the Index answers. Each one mirrors a type of the views, which mirrors the record that the server
+// returns: a member the server can leave empty is written as null, never left out.
 
-type Markdown = { markdown: string; window?: { nextOffset: number | null } }
-type SummaryReservation = { requestId: string; suggestTitle: boolean }
-type SummaryStatus = { completed: boolean; title: string; description: string }
+/** Where a part of a text ends. Null: this part is the last one. */
+export interface TextWindow {
+  nextOffset: number | null
+}
 
-/** What each Index operation returns. */
-export type IndexResults = {
+/** One part of a Markdown text as a server sends it. Without a window the text is whole. */
+export interface TextPart {
+  markdown: string
+  window?: TextWindow
+}
+
+export interface SummaryReservation {
+  requestId: string
+  suggestTitle: boolean
+}
+
+/** What a server sends for each operation, before an adapter has joined its parts. */
+export interface IndexPayloads {
   catalog: IndexCatalog
   sources: IndexSources
-  read: Markdown
-  dossiers: { dossiers: DossierEntry[] }
+  document: TextPart
+  dossiers: DossierList
   dossier: DossierRead
-  dossierActivity: DossierActivityPage
   dossierPage: DossierPage
-  dossierSource: Markdown
-  dossierEdit: DossierDraft
-  dossierSave: DossierEntry
-  dossierUpload: DossierEntry
-  create: KnowledgeIndex
+  dossierSource: TextPart
+  dossierActivity: DossierActivityPage
+  createIndex: KnowledgeIndex
   createFolder: IndexFolder
   upload: UploadResult
+  dossierDraft: DossierDraft
+  saveDossier: DossierEntry
+  uploadSource: DossierEntry
   requestSummary: SummaryReservation
   summaryStatus: SummaryStatus
 }
+export type IndexOperation = keyof IndexPayloads
 
-const window = optional(shape({ nextOffset: nullable(number) }))
-const markdown = shape<Markdown>({ markdown: text, window })
+const window = optional(shape<TextWindow>({ nextOffset: nullable(number) }))
+export const textPart = shape<TextPart>({ markdown: text, window })
 
 const knowledgeIndex = shape<KnowledgeIndex>({ workspaceId: text, shortKey: text, title: text, description: text })
 const folder = shape<IndexFolder>({ id: text, workspaceId: text, indexKey: text, name: text })
-const catalog = shape<IndexResults["catalog"]>({
+const catalog = shape<IndexCatalog>({
   workspaces: list(shape<Workspace>({ id: text, name: text, code: text })),
   indexes: list(knowledgeIndex),
 })
@@ -129,21 +144,47 @@ const upload = shape<UploadResult>({
 })
 
 /** One parser per Index operation. An operation without a parser does not compile. */
-export const indexParsers: { [K in keyof IndexResults]: Parser<IndexResults[K]> } = {
+export const indexParsers: { [K in IndexOperation]: Parser<IndexPayloads[K]> } = {
   catalog,
   sources,
-  read: markdown,
-  dossiers: shape<IndexResults["dossiers"]>({ dossiers: list(dossierEntry) }),
+  document: textPart,
+  dossiers: shape<DossierList>({ dossiers: list(dossierEntry) }),
   dossier,
-  dossierActivity,
   dossierPage: page,
-  dossierSource: markdown,
-  dossierEdit: dossierDraft,
-  dossierSave: dossierEntry,
-  dossierUpload: dossierEntry,
-  create: knowledgeIndex,
+  dossierSource: textPart,
+  dossierActivity,
+  createIndex: knowledgeIndex,
   createFolder: folder,
   upload,
+  dossierDraft,
+  saveDossier: dossierEntry,
+  uploadSource: dossierEntry,
   requestSummary: shape<SummaryReservation>({ requestId: text, suggestTitle: flag }),
   summaryStatus: shape<SummaryStatus>({ completed: flag, title: text, description: text }),
+}
+
+/**
+ * Reads the parts of a text until the server names no next one, and answers with the first part, its text whole and its
+ * window left out. A next offset that is not the end of the text read so far is refused: a text is never shown with a gap.
+ */
+export async function wholeText<Part extends TextPart>(first: Part, next: (offset: number) => Promise<TextPart>,
+  invalid: () => GatewayError): Promise<Omit<Part, "window">> {
+  const { window, ...record } = first
+  let markdown = first.markdown
+  let offset = window?.nextOffset ?? null
+  while (offset !== null) {
+    if (offset === 0 || offset !== markdown.length) throw invalid()
+    const part = await next(offset)
+    const after = part.window?.nextOffset ?? null
+    markdown += part.markdown
+    if (after !== null && after <= offset) throw invalid()
+    offset = after
+  }
+  return { ...record, markdown }
+}
+
+/** Refuses a list that its server says is one page of more. */
+export function wholeList<List extends object>(list: List, invalid: () => GatewayError): List {
+  if ("next" in list && list.next !== null) throw invalid()
+  return list
 }

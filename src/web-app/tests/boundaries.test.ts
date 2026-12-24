@@ -149,6 +149,14 @@ test("only the adapter names the Designer tools it calls", () => {
   assert.deepEqual(callers, [adapter])
 })
 
+test("only the adapter, the reads of a host view and the parts of a local copy name the Index tools", () => {
+  const index = join(features, "index")
+  const sources = [app, ...packages].flatMap(files).filter(file => /\.[cm]?tsx?$/.test(file))
+  const callers = sources.filter(file => /["'`]index_\w+["'`]|\bindex_\w+\s*:/.test(readFileSync(file, "utf8")))
+  assert.ok(callers.includes(join(index, "gateway.ts")))
+  assert.deepEqual(callers.filter(file => ![join(index, "gateway.ts"), join(index, "host-reads.ts")].includes(file) && !inside(file, join(index, "local-copy"))), [])
+})
+
 test("no text of a shared package names a tool, because another shell has none", () => {
   for (const { name, root } of shared) for (const file of files(root).filter(file => /\.[cm]?tsx?$/.test(file)))
     assert.doesNotMatch(readFileSync(file, "utf8"), /\b(?:backlog|designer|index|reviews|workspace|platform)_[a-z]\w*/, name + " " + relative(root, file))
@@ -156,7 +164,7 @@ test("no text of a shared package names a tool, because another shell has none",
 
 test("each shared feature is under the rules of the shared packages", () => {
   const covered = new Set(files(shared[1].root).filter(file => /\.tsx?$/.test(file)).map(file => relative(shared[1].root, file).split(sep)[0]))
-  for (const feature of ["backlog", "designer"]) assert.ok(covered.has(feature), feature)
+  for (const feature of ["backlog", "designer", "knowledge-index"]) assert.ok(covered.has(feature), feature)
 })
 
 test("feature CSS scopes selectors to its own DOM and never reaches into body", () => {

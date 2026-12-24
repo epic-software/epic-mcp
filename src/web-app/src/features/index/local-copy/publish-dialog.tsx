@@ -16,7 +16,7 @@ export function PublishDialog({ title, flow, onClose }: { title: string; flow: P
   const notice = publishNotice(state)
   const listed = state.phase === "review" || state.phase === "asking" || state.phase === "publishing" ? state.comparison : undefined
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}>
-    <DialogContent className="index-dialog-content" showCloseButton={!busy}>
+    <DialogContent className="knowledge-index-dialog-content" showCloseButton={!busy}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{state.phase === "done" ? "What happened to each thing of this index."

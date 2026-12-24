@@ -1,7 +1,15 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { buildModelContext } from "@epic/web-ui/model-context"
-import { dossierContext, indexPageContext } from "../src/features/index/model-context.ts"
+import { dossierContext as openDossier, indexPageContext as openPage } from "../../web-features/knowledge-index/model-context.ts"
+import type { NamedStorage } from "../src/features/index/index-storage.ts"
+import { storedPart } from "../src/features/index/model-context.ts"
+
+// The view tells what is open, and the widget adds the storage of the page where it reports the part.
+function indexPageContext({ storage, ...open }: Parameters<typeof openPage>[0] & { storage?: NamedStorage }) {
+  return storedPart("page", openPage(open), storage)!
+}
+const dossierContext = (open: Parameters<typeof openDossier>[0], storage?: NamedStorage) => storedPart("detail", openDossier(open), storage)
 
 const workspace = { id: "team", name: "Team" }
 const research = { workspaceId: "team", shortKey: "research", title: "Research", description: "" }

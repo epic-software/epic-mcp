@@ -1,4 +1,4 @@
-import { indexKey, type IndexDocument, type IndexFolder, type IndexScope, type IndexSources } from "./index-navigation.ts"
+import { indexKey, type IndexDocument, type IndexFolder, type IndexScope, type IndexSources } from "./navigation.ts"
 import type { UploadResult } from "./upload-attempt.ts"
 
 type PendingUpload = { result: UploadResult; suggestTitle: boolean }

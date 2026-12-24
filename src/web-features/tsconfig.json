@@ -29,6 +29,7 @@
     "*.ts",
     "*.tsx",
     "backlog",
-    "designer"
+    "designer",
+    "knowledge-index"
   ]
 }

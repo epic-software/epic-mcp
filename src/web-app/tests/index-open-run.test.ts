@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { IndexScope, NamedStorage } from "../src/features/index/index-navigation.ts"
+import type { IndexScope } from "@epic/web-features/knowledge-index/navigation"
+import type { NamedStorage } from "../src/features/index/index-storage.ts"
 import { createFetchFlow, type FetchFlow } from "../src/features/index/local-copy/fetch-flow.ts"
 import type { IndexTransfer } from "../src/features/index/local-copy/local-copy.ts"
 import { createOpenRun, type OpenRunStore } from "../src/features/index/local-copy/open-run.ts"

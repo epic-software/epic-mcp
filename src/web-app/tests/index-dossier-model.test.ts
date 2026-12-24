@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { dossierDraftForSave, dossierPagesByParent, filterDossierPages, makeMainPage, newDossier, newPage, pageParentOptions, removeDossierPage, siblingPosition } from "../src/features/index/dossier-model.ts"
+import { dossierDraftForSave, dossierPagesByParent, filterDossierPages, makeMainPage, newDossier, newPage, pageParentOptions, removeDossierPage, siblingPosition } from "@epic/web-features/knowledge-index/dossier-model"
 
 test("dossier drafts preserve the selected main page and subpage order and retain only used claim revisions", () => {
   const initial = newDossier()

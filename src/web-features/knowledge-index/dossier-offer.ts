@@ -1,8 +1,8 @@
-import { ToolError } from "../../tools/tool-client.ts"
+import { GatewayError } from "../errors.ts"
 
-/** Local Epic names a refusal of an operation that the host does not offer. The words of the message decide nothing. */
-function dossiersNotOffered(failure: unknown): failure is ToolError {
-  return failure instanceof ToolError && failure.member === "operation" && failure.code === "MOD103"
+/** The server names a refusal of an operation that it does not offer. The words of the message decide nothing. */
+function dossiersNotOffered(failure: unknown): failure is GatewayError {
+  return failure instanceof GatewayError && failure.member === "operation" && failure.code === "MOD103"
 }
 
 type OfferedRead<T> = { asked: true; value: T } | { asked: false }

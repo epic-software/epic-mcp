@@ -1,3 +1,4 @@
+import type { LiveReads } from "@epic/web-features/host"
 import type { HostView } from "../../tools/host-view.ts"
 import { ToolError, toolStandIn, type ToolBridge, type ToolResult, type ToolStandIn } from "../../tools/tool-client.ts"
 
@@ -12,10 +13,10 @@ import { ToolError, toolStandIn, type ToolBridge, type ToolResult, type ToolStan
 
 /** The failure code of a read after the ticket has ended: the host answered 401, or the time it was given for has passed. */
 export const hostViewEndedCode = "EPICVIEW401"
-export const hostViewEndedMessage = "Epic's access to the host has ended. Ask in the chat to open Epic again."
+const hostViewEndedMessage = "Epic's access to the host has ended. Ask in the chat to open Epic again."
 /** The failure code when the host has too many requests of the person, and when the host itself failed. Both pass; the last data stays useful. */
-export const hostViewThrottledCode = "EPICVIEW429"
-export const hostViewFailedCode = "EPICVIEW500"
+const hostViewThrottledCode = "EPICVIEW429"
+const hostViewFailedCode = "EPICVIEW500"
 const unreachableMessage = "Epic could not reach the host."
 const invalidMessage = "The host sent an answer that Epic cannot use."
 
@@ -415,6 +416,13 @@ export function createHostReads(view: HostView, { fetch: send = (input, init) =>
   }
   created.add(reads)
   return reads
+}
+
+const passing: ReadonlySet<string | undefined> = new Set([hostViewEndedCode, hostViewThrottledCode, hostViewFailedCode])
+
+/** The host reads as the Index view follows them. The last lists stay on screen after each failure that is about the access or the host. */
+export function hostLiveReads({ ended, onEnded }: Pick<HostReads, "ended" | "onEnded">): LiveReads {
+  return { ended, onEnded, endedMessage: hostViewEndedMessage, keepsLast: ({ code }) => passing.has(code) }
 }
 
 const created = new WeakSet<ToolStandIn>()

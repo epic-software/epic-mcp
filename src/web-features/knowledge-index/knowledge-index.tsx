@@ -1,9 +1,11 @@
-import { useModelContext } from "@epic/web-ui/components/model-context"
-import { indexPageContext } from "./model-context"
-import { createToolRead, useToolRead } from "@epic/web-features/tool-read"
-import { ToolError } from "../../tools/tool-client.ts"
+import { useHostCapabilities, useOpenItems } from "../host.tsx"
+import { indexPageContext } from "./model-context.ts"
+import { createToolRead, useToolRead } from "../tool-read.ts"
+import { GatewayError } from "../errors.ts"
+import { createWriteAttempt } from "../write.ts"
+import type { Scope } from "@epic/web-ui/scope"
 import { DraftMarker, useDraftSignal, usePageHome, useReportedDraft, useViewOnScreen } from "@epic/web-ui/chrome/leave-guard"
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react"
 import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, RefreshCw, Upload } from "lucide-react"
 
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
@@ -15,26 +17,74 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { indexDestination, indexKey, indexView, indexWorkspace, sourceView, type IndexCatalog, type IndexDocument, type IndexLocation, type IndexScope } from "./index-navigation"
-import type { IndexGateway } from "./gateway"
-import { hostViewEndedCode, hostViewEndedMessage, hostViewFailedCode, hostViewThrottledCode, type HostReads } from "./host-reads"
-import { createLiveReads, inBatches, liveListTargets } from "./live-reads"
-import { HostAccessEnded, NotRead } from "./host-ended"
-import { createIndexSources } from "./index-sources"
-import { indexHref } from "./routes"
+import { indexDestination, indexKey, indexView, indexWorkspace, sourceView, type IndexCatalog, type IndexDocument, type IndexLocation, type IndexScope, type Workspace } from "./navigation.ts"
+import type { IndexGateway } from "./gateway.ts"
+import { createLiveReads, inBatches, liveListTargets } from "./live-reads.ts"
+import { HostAccessEnded, NotRead } from "./host-ended.tsx"
+import { createIndexSources } from "./index-sources.ts"
 import { useDeferredPage } from "@epic/web-ui/deferred-page"
-import { UploadedMarkdown } from "./index-markdown"
-import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
-import { attemptUpload, createUploadRequest, type UploadRequest } from "./upload-attempt"
-import { DossierPanel } from "./dossier-panel"
-import { useIndexDossiers } from "./index-dossiers"
-import type { DossierUploadDraft } from "./dossier-upload"
-import { LocalCopyAction } from "./local-copy/local-copy-action"
-import { LocalCopyMark } from "./local-copy/local-copy-mark"
-import { LocalCopyNotice } from "./local-copy/local-copy-notice"
-import { LocalCopy } from "./local-copy/local-copy-page"
+import { UploadedMarkdown } from "./index-markdown.tsx"
+import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload, uploadLimit } from "./markdown-upload.tsx"
+import { attemptUpload, createUploadRequest, type UploadRequest } from "./upload-attempt.ts"
+import { DossierPanel } from "./dossier-panel.tsx"
+import { useIndexDossiers } from "./index-dossiers.ts"
+import type { DossierUploadDraft } from "./dossier-upload.tsx"
+import { useIndexWrites } from "./write-access.ts"
+
+export type { IndexLocation } from "./navigation.ts"
+
+/** Which workspace the pages show, as the shell knows it. */
+export interface IndexWorkspaceChoice {
+  /** The workspace that the address or the shell names. It is shown or it is missing: no other one takes its place. */
+  requestedWorkspaceId?: string
+  /** The workspace that an open draft holds on screen. */
+  heldWorkspaceId?: string
+  /** Without a request the first workspace of the catalog is shown. */
+  discoverWorkspace?: boolean
+  /** Where that discovery starts when the catalog has this workspace. It is part of no visit: the loaded catalog decides what it gives. */
+  preferredWorkspaceId?: string
+  /** The workspace that the form of a new index starts with. */
+  preferredOwner?: string
+  /** That form offers no other workspace. */
+  fixedOwner?: boolean
+  /** The shell already knows that the workspace cannot be shown. */
+  unavailable?: boolean
+}
+
+/** What the view asks of the shell. The shell answers by passing another location. */
+export interface IndexNavigation {
+  open(to: IndexLocation): void
+  /** Opens an index in its own workspace. Absent: `open` does. */
+  openIndex?(to: IndexScope): void
+  /** The catalog was read or changed. For a shell that has a picker of workspaces. */
+  workspaces?(workspaces: readonly Workspace[]): void
+  /** An index was made in this workspace. */
+  createdIn?(workspaceId: string): void
+  draftChanged?(hasDraft: boolean): void
+}
+
+export interface KnowledgeIndexesProps {
+  gateway: IndexGateway
+  location: IndexLocation
+  workspace: IndexWorkspaceChoice
+  navigation: IndexNavigation
+  /** The scope of this workspace. The shell ends it with the workspace. */
+  workspaceScope: Scope
+  /** What a person can do about a workspace without indexes, in the words of the shell. */
+  emptyGuidance?: ReactNode
+}
 
 type Action = "index" | "folder" | "upload"
+
+/** The code of a read that the server behind live reads refused, because it has too many requests of the person. */
+const tooManyRequestsCode = "EPICVIEW429"
+
+/** Names a place, and so a visit. The members stand in one order, whatever object the shell passes. */
+function locationKey(location: IndexLocation) {
+  if (location.view === "home") return JSON.stringify({ view: location.view })
+  const { view, workspaceId, shortKey } = location
+  return JSON.stringify({ view, workspaceId, shortKey, documentId: location.view === "sources" ? location.documentId : undefined })
+}
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Epic could not complete the Index operation."
@@ -51,11 +101,12 @@ type ReadVisit = {
 type SourcesVisit = { key: string; abort: AbortController; started: boolean }
 
 function DocumentReader({ document, markdown, error, ended }: { document: IndexDocument; markdown?: string; error?: string; ended: boolean }) {
+  const LocalCopyMark = useHostCapabilities().index?.localCopies?.Mark
   return <article aria-label={document.title}>
     <header className="mb-7 border-b pb-4">
       <h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">{document.title}</h1>
       <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"><FileText className="size-4" aria-hidden />{document.originalFileName}</p>
-      <div className="mt-2 empty:hidden"><LocalCopyMark kind="document" id={document.id} /></div>
+      {LocalCopyMark && <div className="mt-2 empty:hidden"><LocalCopyMark kind="document" id={document.id} /></div>}
     </header>
     {ended && markdown === undefined ? <NotRead />
       : error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
@@ -64,57 +115,53 @@ function DocumentReader({ document, markdown, error, ended }: { document: IndexD
   </article>
 }
 
-export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId, discoverWorkspace, preferredWorkspaceId, preferredOwner, fixedOwner, workspaceUnavailable, route, hash, onRoute, onWorkspaces, onDraftChange, onCreatedWorkspace, onOpenIndex }: {
-  gateway: IndexGateway
-  /** The host reads that answer this storage's lists, when the client does not run the app's calls. The lists then follow the host. */
-  live?: Pick<HostReads, "ended" | "onEnded">
-  requestedWorkspaceId?: string
-  heldWorkspaceId?: string
-  discoverWorkspace: boolean
-  /** Where discovery starts when the catalog has this workspace. It is part of no visit: the loaded catalog decides what it gives. */
-  preferredWorkspaceId?: string
-  preferredOwner?: string
-  fixedOwner: boolean
-  workspaceUnavailable: boolean
-  route: IndexLocation
-  hash: string
-  onRoute: (route: IndexLocation) => void
-  onDraftChange: (hasDraft: boolean) => void
-  onWorkspaces: (workspaces: IndexCatalog["workspaces"]) => void
-  onCreatedWorkspace: (workspaceId: string) => void
-  /** Opens the page of an index of this storage, in the workspace of that index. */
-  onOpenIndex: (index: IndexScope) => void
-}) {
-  const { call: callIndex } = gateway
+/** What the shell cannot serve, in its own words, in the place of the button for it. */
+function Unavailable({ statement }: { statement: string }) {
+  return <p className="max-w-72 text-xs text-muted-foreground">{statement}</p>
+}
+
+/** The indexes of the workspaces: their dossiers, their sources and the documents in them. */
+export function KnowledgeIndexes({ gateway, location: route, navigation, emptyGuidance, workspace: {
+  requestedWorkspaceId, heldWorkspaceId, discoverWorkspace = false, preferredWorkspaceId, preferredOwner, fixedOwner = false,
+  unavailable: workspaceUnavailable = false,
+} }: KnowledgeIndexesProps) {
+  const { index: capabilities, unavailable } = useHostCapabilities()
+  const { localCopies, liveReads: live } = capabilities ?? {}
+  const may = useIndexWrites(gateway)
+  const { summaries } = gateway
+  const place = locationKey(route)
   const sourceState = useMemo(() => createIndexSources((index, signal) =>
-    callIndex("sources", { workspaceId: index.workspaceId, shortKey: index.shortKey }, signal)), [callIndex])
+    gateway.sources({ workspaceId: index.workspaceId, shortKey: index.shortKey }, { signal })), [gateway])
   const { byIndex, pendingUploads, errors: sourceErrors } = useSyncExternalStore(sourceState.subscribe, sourceState.getSnapshot)
   const readVisit = useRef<ReadVisit>(null)
   const sourcesVisit = useRef<SourcesVisit>(null)
   const [refreshing, setRefreshing] = useState(false)
-  // A host may not offer dossiers. Its pages find out with one read, and after a refusal they ask for no more lists.
-  const { groups, read: readDossiers, remember: rememberDossier, stateOf: dossierState, fail: failDossiers } = useIndexDossiers(callIndex, gateway.named === "connected")
+  // A server may not offer dossiers. The pages find out with one read, and after a refusal they ask for no more lists.
+  const { groups, read: readDossiers, remember: rememberDossier, stateOf: dossierState, fail: failDossiers } = useIndexDossiers(gateway)
 
   // Every read that the person or a navigation starts makes the answer of a background re-read from before it stale.
   const liveReads = useMemo(() => createLiveReads(), [])
-  const catalogRead = useToolRead(["index_catalog"], signal => callIndex("catalog", {}, signal), {
-    keepLastOn: error => error.kind === "transport" || error.code === "MOD101" || error.code === "MOD107"
-      || error.code === hostViewEndedCode || error.code === hostViewThrottledCode || error.code === hostViewFailedCode,
+  const catalogRead = useToolRead(["indexCatalog"], signal => gateway.catalog({ signal }), {
+    keepLastOn: error => error.kind === "transport" || error.code === "MOD101" || error.code === "MOD107" || live?.keepsLast(error) === true,
   })
   const { data: catalog, error: catalogError, update: updateRead } = catalogRead
   const loadError = catalogError?.message
-  useEffect(() => { if (catalog) onWorkspaces(catalog.workspaces) }, [catalog, onWorkspaces])
+  const tellWorkspaces = useEffectEvent((workspaces: readonly Workspace[]) => { navigation.workspaces?.(workspaces) })
+  useEffect(() => { if (catalog) tellWorkspaces(catalog.workspaces) }, [catalog])
   function updateCatalog(update: (current: IndexCatalog) => IndexCatalog) {
     updateRead(current => current ? update(current) : undefined)
   }
-  // The route is the only source of the Index location. `visit` remounts the dossier panel for each navigation.
-  const shownKey = JSON.stringify([requestedWorkspaceId, discoverWorkspace, hash])
+  // The shell is the only source of the Index location. `visit` remounts the dossier panel for each navigation.
+  const shownKey = JSON.stringify([requestedWorkspaceId, discoverWorkspace, place])
   const scopeId = catalog && indexWorkspace(catalog.workspaces, heldWorkspaceId ?? requestedWorkspaceId, discoverWorkspace, preferredWorkspaceId)?.id
   const [reopened, setReopened] = useState(0)
   const [action, setAction] = useState<Action>()
   const [editingDossier, setEditingDossier] = useState(false)
   const [dossierUploads, setDossierUploads] = useState<ReadonlyMap<string, DossierUploadDraft>>(() => new Map())
   const [uploadRetries, setUploadRetries] = useState<ReadonlyMap<string, UploadRequest>>(() => new Map())
+  // A new index and a new folder have no ID of their own, so the attempt keeps the one that an identical repeat carries.
+  const [indexAttempt] = useState(createWriteAttempt)
+  const [folderAttempt] = useState(createWriteAttempt)
 
   function changeDossierUpload(key: string, draft: DossierUploadDraft | undefined) {
     setDossierUploads(current => {
@@ -131,9 +178,10 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
   // Ends when the person discards this page. Every write of the page carries it: what was not sent by then is not sent.
   const pageSignal = useDraftSignal()
   const onScreen = useViewOnScreen()
-  const address = useRef(hash)
-  useLayoutEffect(() => { address.current = hash }, [hash])
-  useLayoutEffect(() => { onDraftChange(hasDraft) }, [hasDraft, onDraftChange])
+  const address = useRef(place)
+  useLayoutEffect(() => { address.current = place }, [place])
+  const tellDraft = useEffectEvent((open: boolean) => { navigation.draftChanged?.(open) })
+  useLayoutEffect(() => { tellDraft(hasDraft) }, [hasDraft])
   const { key: visibleKey, value: shown, visit } = useDeferredPage(shownKey, { location: route, heldWorkspaceId, requestedWorkspaceId, discoverWorkspace }, {
     hold: editingDossier || Boolean(action), preserve: editingDossier,
   })
@@ -171,7 +219,7 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
   )
   const indexSources = index && byIndex.get(indexKey(index))
   const { folders, documents, activeDocument, trail } = sourceView(index, location, indexSources)
-  useModelContext("page", indexPageContext({ location, workspace, index, document: activeDocument, storage: gateway.named }))
+  useOpenItems("page", indexPageContext({ location, workspace, index, document: activeDocument }))
   const activeSourceError = index && sourceErrors.get(indexKey(index))
   const sourcesIndex = location.view === "sources" ? index : undefined
   const sourcesKey = sourcesIndex && indexKey(sourcesIndex)
@@ -201,19 +249,20 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
   }
 
   const summarizeDocument = useCallback(async (targetIndex: IndexScope, document: IndexDocument, suggestTitle?: boolean) => {
+    if (!summaries) return
     setUploadNotice("")
     setSummarizing(true)
     try {
       const target = { workspaceId: targetIndex.workspaceId, shortKey: targetIndex.shortKey, documentId: document.id }
       if (suggestTitle === undefined && document.title === document.originalFileName.slice(0, -3)) {
-        const { markdown } = await callIndex("read", target)
+        const { markdown } = await gateway.document(target)
         suggestTitle = documentTitle(cleanMarkdown(markdown)) !== document.title
       }
-      const { requestId, delivery } = await gateway.requestSummary({ ...target, suggestTitle: suggestTitle ?? false })
+      const { requestId, delivery } = await summaries.request({ ...target, suggestTitle: suggestTitle ?? false })
       if (delivery === "rejected") throw new Error("The host declined the summary request.")
       setUploadNotice(delivery === "accepted" ? "Summary requested in the conversation." : "Summary delivery is uncertain. Check the conversation before retrying.")
       for (let attempt = 0; attempt < 40; attempt++) {
-        const status = await callIndex("summaryStatus", { requestId })
+        const status = await summaries.status({ requestId })
         if (status.completed) {
           sourceState.update(targetIndex, current => ({
             ...current,
@@ -231,7 +280,7 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
     } finally {
       setSummarizing(false)
     }
-  }, [callIndex, gateway, sourceState])
+  }, [gateway, sourceState, summaries])
 
   const refreshSources = useCallback(async (targetIndex: IndexScope, signal?: AbortSignal) => {
     const recovered = await sourceState.refresh(targetIndex, signal)
@@ -239,13 +288,13 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
     for (const upload of recovered) {
       const { receipt, created } = upload.result
       const key = receipt.destination.workspaceId + "/" + receipt.uploadId
-      if (created && gateway.canSummarize && !summarizedUploads.current.has(key)) {
+      if (created && summaries && !summarizedUploads.current.has(key)) {
         summarizedUploads.current.add(key)
         summaryQueue.current = summaryQueue.current.then(() =>
           summarizeDocument(receipt.destination, upload.document, upload.suggestTitle))
       }
     }
-  }, [gateway.canSummarize, sourceState, summarizeDocument])
+  }, [sourceState, summaries, summarizeDocument])
 
   async function readSourceView(target: IndexScope) {
     const scope = sourcesVisit.current
@@ -268,7 +317,7 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
       if (scope.abort.signal.aborted) return
       if (throttled !== undefined) return failDossiers(target, throttled)
       const failure = await readDossiers(target, scope.abort.signal)
-      if (failure instanceof ToolError && failure.code === hostViewThrottledCode) throttled = failure.message
+      if (failure instanceof GatewayError && failure.code === tooManyRequestsCode) throttled = failure.message
     })
   }, [failDossiers, live, liveReads, readDossiers])
 
@@ -276,10 +325,10 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
     if (scope.abort.signal.aborted || (!force && scope.documentId === document.id) || live?.ended()) return
     scope.documentId = document.id
     // No background re-read reads a document, so this read makes none of their answers stale.
-    return documentStore.load(signal => callIndex("read", {
+    return documentStore.load(signal => gateway.document({
       workspaceId: target.workspaceId, shortKey: target.shortKey, documentId: document.id,
-    }, signal), undefined, scope.abort.signal)
-  }, [callIndex, documentStore, live])
+    }, { signal }), undefined, scope.abort.signal)
+  }, [documentStore, gateway, live])
 
   const loadSources = useCallback(async (scope: ReadVisit, target: IndexScope, force: boolean) => {
     if (live?.ended()) return
@@ -323,8 +372,8 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
     void readDossiers(target, scope.abort.signal)
   }
 
-  // A fetch or a publish can change what this storage holds of an index. The first one makes the index there, and a
-  // catalog that was read before it does not have that index yet.
+  // A run of a local copy can change what is stored of an index. The first one makes the index, and a catalog that was
+  // read before it does not have that index yet.
   function rereadIndex(target: IndexScope) {
     if (!catalog?.indexes.some(item => indexKey(item) === indexKey(target))) {
       liveReads.foreground()
@@ -348,9 +397,8 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
     setEditingDossier(false)
     setUploadNotice("")
     if (next.view !== "home" && next.workspaceId !== scopeId) return
-    const moved = indexHref(next, gateway.storage) !== hash
-    // The same hash brings no route change, so reopen the view here.
-    if (moved) onRoute(next)
+    // The shell has nothing to answer to the place that is on screen, so reopen the view here.
+    if (locationKey(next) !== place) navigation.open(next)
     else setReopened(current => current + 1)
   }
 
@@ -396,7 +444,7 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
   // The host reads say when any read meets the end of the access, so the page says so at once, whichever read met it.
   useEffect(() => {
     if (!live) return
-    const end = () => setLiveEnded(hostViewEndedMessage)
+    const end = () => setLiveEnded(live.endedMessage)
     const stop = live.onEnded(end)
     if (live.ended()) end()
     return stop
@@ -406,7 +454,7 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
     const scope = readVisit.current
     if (!live || liveReading.current || !scope || scope.refreshing || toolbarBusy || catalogRead.status === "loading") return
     if (live.ended()) {
-      setLiveEnded(hostViewEndedMessage)
+      setLiveEnded(live.endedMessage)
       return
     }
     const started = liveReads.begin()
@@ -414,7 +462,7 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
     const latest = () => liveReads.latest(started) && !scope.abort.signal.aborted && !scope.refreshing
     liveReading.current = true
     try {
-      const data = await callIndex("catalog", {}, scope.abort.signal)
+      const data = await gateway.catalog({ signal: scope.abort.signal })
       if (!latest()) return
       updateRead(data)
       const owner = indexWorkspace(data.workspaces, shownRequest, shown.discoverWorkspace, preferredWorkspaceId)
@@ -470,32 +518,36 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
     <Alert variant="destructive" role="alert"><AlertDescription>{liveEnded || loadError}</AlertDescription></Alert>
   </div>
 
+  const allowed = action === "index" ? may.createIndex : action === "folder" ? may.createFolder : may.upload
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !action || (action === "index" && (!workspaceId || (lockedOwner && workspaceId !== lockedOwner)))) return
+    const { createIndex, createFolder, upload } = gateway
+    if (busy || !action || !allowed || (action === "index" && (!workspaceId || (lockedOwner && workspaceId !== lockedOwner)))) return
     const fields = new FormData(event.currentTarget)
     const field = (name: string) => String(fields.get(name) ?? "").trim()
     // An answer opens a page only for a person who is still where the write started. Back leads elsewhere meanwhile.
-    const stayed = () => onScreen() && address.current === hash
+    const stayed = () => onScreen() && address.current === place
     setBusy(true)
     setActionError("")
     try {
       if (action === "index") {
-        const saved = await callIndex("create", {
+        if (!createIndex) return
+        const saved = await indexAttempt.send({
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
-        }, pageSignal)
+        }, request => createIndex(request, { signal: pageSignal }))
         updateCatalog(current => ({ ...current, indexes: [...current.indexes.filter(item => indexKey(item) !== indexKey(saved)), saved] }))
         setDraftActive(hasRetainedDraft)
         if (stayed()) {
-          onCreatedWorkspace(saved.workspaceId)
+          navigation.createdIn?.(saved.workspaceId)
           if (saved.workspaceId === scopeId) navigate({ view: "home" })
         }
       } else if (index && action === "folder") {
-        const saved = await callIndex("createFolder", {
+        if (!createFolder) return
+        const saved = await folderAttempt.send({
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
-        }, pageSignal)
+        }, request => createFolder(request, { signal: pageSignal }))
         sourceState.rememberFolder(index, saved)
-      } else if (index) {
+      } else if (index && upload) {
         const key = indexKey(index)
         const attempt = await attemptUpload(uploadRetry, async () => {
           const picked = fields.get("file")
@@ -503,9 +555,9 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
           if (!file) throw new Error("Choose a Markdown file.")
           return createUploadRequest({
             workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: uploadFolder,
-            ...await prepareMarkdownUpload(file), description: "",
+            ...await prepareMarkdownUpload(file, gateway.maximumUploadBytes), description: "",
           })
-        }, request => callIndex("upload", request, pageSignal))
+        }, request => upload(request, { signal: pageSignal }))
         // Reading the file takes time, and the person can discard the upload meanwhile. The call then refuses to start.
         if (pageSignal?.aborted) return
         const retry = attempt.status === "failed" ? attempt.request : undefined
@@ -553,7 +605,7 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
               aria-current={item.id === activeDocument?.id ? "page" : undefined}
               disabled={toolbarBusy} onClick={() => navigate({ view: "sources", workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: item.id })}>
               <FileText aria-hidden /><span className="truncate">{item.originalFileName}</span>
-              <LocalCopyMark kind="document" id={item.id} compact />
+              {localCopies && <localCopies.Mark kind="document" id={item.id} compact />}
             </Button>)}
           {!documents.some((item) => item.folderId === folder.id) &&
             <p className="px-2 py-1 text-xs text-muted-foreground">No Markdown files</p>}
@@ -563,8 +615,8 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
 
   const indexRail = <aside aria-label="Epic Indexes" className="min-w-0">
       <div className="space-y-4 p-3">
-        <Button type="button" className="w-full justify-start" disabled={toolbarBusy || !catalog?.workspaces.length}
-          onClick={() => openAction("index")}><Plus aria-hidden /> Create index</Button>
+        {may.createIndex && <Button type="button" className="w-full justify-start" disabled={toolbarBusy || !catalog?.workspaces.length}
+          onClick={() => openAction("index")}><Plus aria-hidden /> Create index</Button>}
         <nav aria-label="Indexes" className="space-y-2">
           <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Indexes</h2>
           <ul className="space-y-1">
@@ -596,18 +648,18 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
 
   const actions = <>
         {refreshAction}
-        <LocalCopyAction />
+        {unavailable?.index?.localCopies ? <Unavailable statement={unavailable.index.localCopies} /> : localCopies && <localCopies.Action />}
         {sourcesIndex && index && <>
-          <Button variant="outline" size="sm" disabled={toolbarBusy || !indexSources} onClick={() => openAction("folder")}>
+          {may.createFolder && <Button variant="outline" size="sm" disabled={toolbarBusy || !indexSources} onClick={() => openAction("folder")}>
             <FolderPlus aria-hidden /><span className="sr-only sm:not-sr-only">New folder</span>
-          </Button>
-          <Button size="sm" disabled={toolbarBusy || (!folders.length && !uploadRetry)} onClick={() => openAction("upload")}>
+          </Button>}
+          {may.upload && <Button size="sm" disabled={toolbarBusy || (!folders.length && !uploadRetry)} onClick={() => openAction("upload")}>
             <Upload aria-hidden /><span className="sr-only sm:not-sr-only">{uploadRetry ? "Resume upload" : "Upload"}</span>
-          </Button>
-          {activeDocument && gateway.canSummarize && <Button variant="outline" size="sm" disabled={toolbarBusy}
+          </Button>}
+          {activeDocument && (unavailable?.index?.summaries ? <Unavailable statement={unavailable.index.summaries} /> : may.summarize && <Button variant="outline" size="sm" disabled={toolbarBusy}
             onClick={() => void summarizeDocument(index, activeDocument)}>
             <ListChecks aria-hidden /><span className="sr-only sm:not-sr-only">{summarizing ? "Summarizing…" : "Summarize"}</span>
-          </Button>}
+          </Button>)}
         </>}
       </>
 
@@ -631,9 +683,11 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
               : <section>
                 <h1 className="text-lg font-semibold">Sources</h1>
                 {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}
-                {folders.length > 0 ? <div className="mt-5">
-                  <MarkdownDropzone disabled={toolbarBusy || Boolean(uploadRetry)} onChoose={([file]) => openAction("upload", file)} />
-                </div> : indexSources && <p className="mt-2 text-sm text-muted-foreground">Create a folder to start uploading Markdown.</p>}
+                {folders.length > 0 && may.upload ? <div className="mt-5">
+                  <MarkdownDropzone maximumBytes={gateway.maximumUploadBytes} disabled={toolbarBusy || Boolean(uploadRetry)} onChoose={([file]) => openAction("upload", file)} />
+                </div> : indexSources && <p className="mt-2 text-sm text-muted-foreground">{folders.length > 0
+                  ? documents.length > 0 ? "Choose a document to read it." : "This index has no documents yet."
+                  : may.createFolder && may.upload ? "Create a folder to start uploading Markdown." : "This index has no documents yet."}</p>}
               </section>}
           </div>
         </> : missing ? <div className="p-5">
@@ -642,16 +696,15 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
         </div> : <div className="p-5">
           <h1 className="text-lg font-semibold">Workspaces</h1>
           <p role={workspaceUnavailable ? "alert" : undefined} className="mt-1 text-sm text-muted-foreground">{workspaceUnavailable
-            ? "The requested workspace is unavailable." : catalog.workspaces.length ? "Select a workspace." : "Register an Epic workspace before creating an index."}</p>
+            ? "The requested workspace is unavailable." : catalog.workspaces.length ? "Select a workspace."
+              : may.createIndex ? "Register an Epic workspace before creating an index." : "There is no workspace to show."}</p>
         </div>
 
   const indexDossiers = index && groups.get(indexKey(index))
-  return <HostAccessEnded value={Boolean(liveEnded)}><LocalCopy storage={gateway.named} location={location} index={index} workspace={workspace} sources={indexSources}
-    dossiers={indexDossiers?.state === "ready" ? indexDossiers.dossiers : undefined} busy={toolbarBusy} onChanged={rereadIndex}
-    onOpenIndex={onOpenIndex}>
+  const pages = <>
     <DraftMarker label="Index" dirty={hasDraft} />
     <DossierPanel key={visit + reopened}
-      sidebar={indexRail} workspace={listWorkspace} crumbs={crumbs} actions={actions} catalogFeedback={<>{catalogFeedback}<LocalCopyNotice /></>} fallback={fallback}
+      sidebar={indexRail} workspace={listWorkspace} crumbs={crumbs} actions={actions} catalogFeedback={<>{catalogFeedback}{localCopies && <localCopies.Notice />}</>} fallback={fallback} emptyGuidance={emptyGuidance}
       indexes={dossierIndexes} groups={groups} readGroup={retryDossiers} rememberEntry={rememberDossier}
       sources={byIndex} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen}
       uploads={dossierUploads} onUploadChange={changeDossierUpload} uploadSignal={pageSignal}
@@ -659,13 +712,13 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
       refreshSources={refreshSources} sourceErrors={sourceErrors}
       onSources={(item) => navigate(indexDestination("upload", item))} />
     <Dialog open={Boolean(action)} onOpenChange={(open) => { if (!open && !busy) setAction(undefined) }}>
-      <DialogContent className="index-dialog-content" showCloseButton={!busy}>
+      <DialogContent className="knowledge-index-dialog-content" showCloseButton={!busy}>
         <DialogHeader>
           <DialogTitle>{actionTitle}</DialogTitle>
           <DialogDescription>{action === "index" ? "Choose the workspace that will own this index."
             : action === "folder" ? "Add a folder to the current index."
               : uploadRetry ? "Epic has yet to confirm this upload. Retry to check the original request."
-                : "Choose a folder and a UTF-8 Markdown file up to 10 MiB."}</DialogDescription>
+                : "Choose a folder and a UTF-8 Markdown file" + (gateway.maximumUploadBytes === undefined ? "." : " up to " + uploadLimit(gateway.maximumUploadBytes) + ".")}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           {action === "index" && <>
@@ -699,17 +752,25 @@ export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId,
             <div className="space-y-2"><Label htmlFor="document-description">Description (optional)</Label>
               <Textarea id="document-description" name="description" disabled={busy} /></div>
           </>}
+          {!allowed && action && <p role="status" className="text-sm">You can no longer save here. Copy what you need before you close.</p>}
           {actionError && <Alert variant="destructive" role="alert"><AlertDescription>{actionError}</AlertDescription></Alert>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setAction(undefined)}>
               {action === "upload" && uploadRetry ? "Pause upload" : "Cancel"}
             </Button>
-            <Button variant="contrast" type="submit" disabled={busy || (action === "index" && !workspaceId)}>
+            <Button variant="contrast" type="submit" disabled={busy || !allowed || (action === "index" && !workspaceId)}>
               {busy ? "Saving…" : action === "upload" && uploadRetry ? "Retry upload" : actionTitle}
             </Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
-  </LocalCopy></HostAccessEnded>
+  </>
+  return <HostAccessEnded value={Boolean(liveEnded)}>
+    {localCopies ? <localCopies.Page location={location} index={index} workspace={workspace} sources={indexSources}
+      dossiers={indexDossiers?.state === "ready" ? indexDossiers.dossiers : undefined} busy={toolbarBusy} onChanged={rereadIndex}
+      onOpenIndex={navigation.openIndex ?? (target => navigation.open({ view: "index", workspaceId: target.workspaceId, shortKey: target.shortKey }))}>
+      {pages}
+    </localCopies.Page> : pages}
+  </HostAccessEnded>
 }

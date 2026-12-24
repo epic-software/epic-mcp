@@ -1,8 +1,9 @@
 import { useState } from "react"
-import { indexHref } from "../../src/features/index/routes"
-import { IndexApp } from "../../src/features/index/index-app.tsx"
-import { createIndexGateway, type IndexGateway, type IndexRequests } from "../../src/features/index/gateway.ts"
-import type { IndexLocation } from "../../src/features/index/index-navigation.ts"
+import { createScope } from "@epic/web-ui/scope"
+import { KnowledgeIndexes } from "@epic/web-features/knowledge-index"
+import type { IndexGateway } from "@epic/web-features/knowledge-index/gateway"
+import { mcpIndexGateway } from "../../src/features/index/gateway.ts"
+import type { IndexLocation } from "@epic/web-features/knowledge-index/navigation"
 import { catalog, index, workspace } from "./index-data"
 
 export interface UploadOptions {
@@ -27,17 +28,16 @@ const uploadCatalog = { ...catalog, indexes: [index, otherIndex] }
 function createUploadFixture(options: UploadOptions) {
   let catalogReads = 0
   let primaryReads = 0
-  const sourceReads: Record<string, unknown>[] = []
+  const sourceReads: object[] = []
   let uploadWrites = 0
   let summaryRequests = 0
   let lastUploadId = ""
   let releaseEarlierRead: (() => void) | undefined
   const primaryDocuments = [uploaded]
-  const requests: Record<string, unknown>[] = []
-  const transport = createIndexGateway({
+  const requests: object[] = []
+  const transport = mcpIndexGateway({
     getHostCapabilities: () => ({}),
     async sendMessage() { throw new Error("Unexpected message") },
-    async openLink() { throw new Error("Unexpected navigation") },
     async callServerTool({ arguments: args = {} }) {
       requests.push(structuredClone(args))
       lastUploadId = String(args.uploadId)
@@ -53,47 +53,54 @@ function createUploadFixture(options: UploadOptions) {
       }, created: false } }
     },
   })
-  const uploadGateway = {
-    async call(operation: string, args: Record<string, unknown> = {}) {
-      if (operation === "catalog") {
-        catalogReads++
-        return structuredClone(uploadCatalog)
-      }
-      if (operation === "sources") {
-        sourceReads.push(args)
-        if (args.workspaceId !== workspace.id) throw new Error("Missing source workspace")
-        if (args.shortKey === otherIndex.shortKey) return { folders: [otherFolder], documents: [foreign] }
-        if (args.shortKey !== index.shortKey) throw new Error("Missing source index")
-        primaryReads++
-        const snapshot = structuredClone({ folders: [primaryFolder], documents: primaryDocuments })
-        if (primaryReads === 3 && options.overlapReads) {
-          return new Promise<typeof snapshot>(resolve => { releaseEarlierRead = () => resolve(snapshot) })
-        }
-        if ((primaryReads === 2 && (options.failRead || options.overlapReads)) || (primaryReads === 4 && options.overlapReads)) {
-          throw new Error("Sources unavailable")
-        }
-        return snapshot
-      }
-      if (operation === "dossiers") return { dossiers: [] }
-      if (operation === "read") return { markdown: args.shortKey === otherIndex.shortKey ? "Foreign bytes" : "Source bytes" }
-      if (operation === "upload") {
-        uploadWrites++
-        if (options.replay) return transport.call("upload", args as IndexRequests["upload"])
-        requests.push(structuredClone(args))
-        lastUploadId = String(args.uploadId)
-        const saved = options.overlapReads
-          ? { ...uploaded, id: "upload-" + uploadWrites, title: String(args.fileName), originalFileName: String(args.fileName) }
-          : uploaded
-        if (options.overlapReads) primaryDocuments.push(saved)
-        return { receipt: { uploadId: args.uploadId, destination: { workspaceId: workspace.id, shortKey: index.shortKey },
-          documentId: saved.id, folderId: primaryFolder.id, originalFileName: saved.originalFileName, size: atob(String(args.contentBase64)).length }, created: false }
-      }
-      throw new Error("Unexpected upload operation " + operation)
+  const unexpected = async () => { throw new Error("Unexpected Index operation") }
+  const uploadGateway: IndexGateway = {
+    maximumUploadBytes: transport.maximumUploadBytes,
+    async catalog() {
+      catalogReads++
+      return structuredClone(uploadCatalog)
     },
-    canSummarize: true,
-    async requestSummary() { summaryRequests++; throw new Error("Replay must not reserve a summary") },
-    async openExternalLink() {},
-  } as unknown as IndexGateway
+    async sources(request) {
+      sourceReads.push(request)
+      if (request.workspaceId !== workspace.id) throw new Error("Missing source workspace")
+      if (request.shortKey === otherIndex.shortKey) return { folders: [otherFolder], documents: [foreign] }
+      if (request.shortKey !== index.shortKey) throw new Error("Missing source index")
+      primaryReads++
+      const snapshot = structuredClone({ folders: [primaryFolder], documents: primaryDocuments })
+      if (primaryReads === 3 && options.overlapReads) {
+        return new Promise<typeof snapshot>(resolve => { releaseEarlierRead = () => resolve(snapshot) })
+      }
+      if ((primaryReads === 2 && (options.failRead || options.overlapReads)) || (primaryReads === 4 && options.overlapReads)) {
+        throw new Error("Sources unavailable")
+      }
+      return snapshot
+    },
+    dossiers: async () => ({ dossiers: [] }),
+    document: async ({ shortKey }) => ({ markdown: shortKey === otherIndex.shortKey ? "Foreign bytes" : "Source bytes" }),
+    async upload(request) {
+      uploadWrites++
+      if (options.replay) return transport.upload(request)
+      requests.push(structuredClone(request))
+      lastUploadId = request.uploadId
+      const saved = options.overlapReads
+        ? { ...uploaded, id: "upload-" + uploadWrites, title: request.fileName, originalFileName: request.fileName }
+        : uploaded
+      if (options.overlapReads) primaryDocuments.push(saved)
+      return { receipt: { uploadId: request.uploadId, destination: { workspaceId: workspace.id, shortKey: index.shortKey },
+        documentId: saved.id, folderId: primaryFolder.id, originalFileName: saved.originalFileName, size: atob(request.contentBase64).length }, created: false }
+    },
+    createIndex: unexpected,
+    createFolder: unexpected,
+    dossier: unexpected,
+    dossierPage: unexpected,
+    dossierSource: unexpected,
+    dossierActivity: unexpected,
+    dossierEditing: { draft: unexpected, save: unexpected, uploadSource: unexpected },
+    summaries: {
+      async request() { summaryRequests++; throw new Error("Replay must not reserve a summary") },
+      status: unexpected,
+    },
+  }
   return {
     uploadGateway, operations: () => ({ writes: uploadWrites, summaries: summaryRequests, uploadId: lastUploadId, catalogReads, sourceReads, requests }),
     releaseEarlierRead: () => releaseEarlierRead?.(),
@@ -103,9 +110,9 @@ function createUploadFixture(options: UploadOptions) {
 export function Upload({ options }: { options: UploadOptions }) {
   const [{ uploadGateway, operations, releaseEarlierRead }] = useState(() => createUploadFixture(options))
   const [route, setRoute] = useState<IndexLocation>({ view: "home" })
-  return <><IndexApp gateway={uploadGateway} requestedWorkspaceId={workspace.id} discoverWorkspace={false}
-    preferredOwner={workspace.id} fixedOwner workspaceUnavailable={false}
-    onDraftChange={() => {}} onWorkspaces={() => {}} onCreatedWorkspace={() => {}} onOpenIndex={() => {}} route={route} hash={indexHref(route)} onRoute={setRoute} /><button type="button" onClick={() =>
+  const [workspaceScope] = useState(createScope)
+  return <><KnowledgeIndexes gateway={uploadGateway} workspace={{ requestedWorkspaceId: workspace.id, preferredOwner: workspace.id, fixedOwner: true }}
+    workspaceScope={workspaceScope} location={route} navigation={{ open: setRoute }} /><button type="button" onClick={() =>
     document.querySelector("output")!.textContent = JSON.stringify(operations())}>Inspect uploads</button>
     <output aria-label="Upload operations" />
     {options.overlapReads && <button type="button" onClick={releaseEarlierRead}>Release earlier source read</button>}</>
