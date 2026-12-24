@@ -9,8 +9,12 @@ const features = join(app, "features")
 const shell = join(app, "shell")
 const toolClient = join(app, "tools", "tool-client.ts")
 
+const shared = ["web-ui", "web-features"].map(name => ({ name, root: fileURLToPath(new URL(`../../${name}/`, import.meta.url)) }))
+const packages = shared.map(({ root }) => root)
+
 function files(root: string): string[] {
   return readdirSync(root, { withFileTypes: true })
+    .filter(item => !packages.includes(root) || (item.name !== "dist" && item.name !== "node_modules"))
     .flatMap(item => item.isDirectory() ? files(join(root, item.name)) : [join(root, item.name)])
 }
 
@@ -89,10 +93,60 @@ test("only the shell composes features, and shared code imports neither a featur
   }
 })
 
+// What a shared package may load, apart from its own files. A new package is a decision about every shell, so it is added here on purpose.
+const libraries: Record<string, RegExp> = {
+  "web-ui": /^(?:react|react-dom|react\/jsx-runtime|radix-ui|lucide-react|class-variance-authority|clsx|tailwind-merge|highlight\.js|lowlight|marked|mermaid|dompurify)(?:\/|$)/,
+  "web-features": /^(?:react|lucide-react|@epic\/web-ui)(?:\/|$)/,
+}
+
+/** The imports that a shared package may not have, with the reason. */
+function forbiddenImports(name: string, root: string, file: string, source: string) {
+  return importedModules(source).flatMap(specifier => {
+    if (/^@modelcontextprotocol\//.test(specifier)) return [specifier + " is an MCP package"]
+    if (/(?:^|[/-])router(?:[/.-]|$)/.test(specifier)) return [specifier + " is a router"]
+    if (/^(?:axios|ky|got|ofetch|undici|node-fetch|cross-fetch|superagent|node:https?|https?|@tanstack\/.*query.*|swr)(?:\/|$)/.test(specifier))
+      return [specifier + " is an HTTP client"]
+    if (/^(?:epic-app|.*web-app)(?:\/|$)/.test(specifier)) return [specifier + " is the widget"]
+    if (specifier.startsWith(".")) return inside(resolve(file, "..", specifier), resolve(root)) ? [] : [specifier + " is outside the package"]
+    return libraries[name].test(specifier) ? [] : [specifier + " is not a library of this package"]
+  })
+}
+
+test("the shared packages know no MCP package, router, widget shell or HTTP client", () => {
+  for (const { name, root } of shared) {
+    for (const file of files(root).filter(file => /\.[cm]?tsx?$/.test(file))) {
+      const source = readFileSync(file, "utf8")
+      assert.deepEqual(forbiddenImports(name, root, file, source), [], relative(root, file))
+      assert.doesNotMatch(source, /\bfetch\s*\(|\bXMLHttpRequest\b|\bEventSource\b|\bWebSocket\b/, relative(root, file))
+      if (name === "web-features") assert.doesNotMatch(source, /\bwindow\.(?:location|history)\b|\bhistory\.(?:push|replace)State\b/, relative(root, file))
+    }
+    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as Record<string, Record<string, string> | undefined>
+    for (const kind of ["dependencies", "peerDependencies", "optionalDependencies", "devDependencies"])
+      assert.deepEqual(Object.keys(manifest[kind] ?? {}).filter(dependency => /modelcontextprotocol|router|epic-app/.test(dependency)), [], `${name} ${kind}`)
+  }
+})
+
+test("the import rule of the shared packages refuses each forbidden kind and accepts the ones in use", () => {
+  const { name, root } = shared[1]
+  const file = join(root, "backlog", "probe.ts")
+  const check = (specifier: string) => forbiddenImports(name, root, file, `import x from "${specifier}"`)
+  for (const specifier of ["@modelcontextprotocol/client", "react-router", "@tanstack/react-router", "@epic/web-ui/router", "../../web-app/src/shell/routes.ts",
+    "../../web-ui/utils.ts", "axios", "@tanstack/react-query", "node:http", "left-pad"]) assert.equal(check(specifier).length, 1, specifier)
+  for (const specifier of ["react", "lucide-react", "@epic/web-ui/payload", "../errors.ts", "./rows.ts"]) assert.deepEqual(check(specifier), [], specifier)
+})
+
+test("only the adapter names the Backlog tools", () => {
+  const adapter = join(features, "backlog", "gateway.ts")
+  const sources = [app, ...packages].flatMap(files).filter(file => /\.[cm]?tsx?$/.test(file))
+  const callers = sources.filter(file => /["'`]backlog_\w+["'`]|\bbacklog_\w+\s*:/.test(readFileSync(file, "utf8")))
+  assert.deepEqual(callers, [adapter])
+})
+
 test("feature CSS scopes selectors to its own DOM and never reaches into body", () => {
-  for (const file of files(features).filter(file => file.endsWith(".css"))) {
+  const roots = [features, shared[1].root]
+  for (const [root, file] of roots.flatMap(root => files(root).filter(file => file.endsWith(".css")).map(file => [root, file]))) {
     const source = readFileSync(file, "utf8")
-    const owner = relative(features, file).split(sep)[0]
+    const owner = relative(root, file).split(sep)[0]
     assert.doesNotMatch(source, /\b(?:body|html):has\(/, file)
     for (const selector of cssSelectors(source))
       assert.ok(selector.startsWith(`.${owner}-`), `${file}: ${selector}`)
