@@ -68,6 +68,11 @@
       "types": "./dist/router/route.d.ts",
       "default": "./dist/router/route.js"
     },
+    "./page-drafts": {
+      "epic-source": "./page-drafts.ts",
+      "types": "./dist/page-drafts.d.ts",
+      "default": "./dist/page-drafts.js"
+    },
     "./scope": {
       "epic-source": "./scope.ts",
       "types": "./dist/scope.d.ts",

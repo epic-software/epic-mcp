@@ -11,7 +11,10 @@ import { Planner } from "./planner.tsx"
 import type { BacklogRecord } from "./rows.ts"
 import { saveMutation } from "./save.ts"
 
-/** Where the reader is. It is plain data, so a shell can keep it in memory or in an address. */
+/**
+ * Where the reader is. It is plain data, so a shell can keep it in memory or in an address. Another location drops an open edit, so
+ * a shell whose location also changes without the view, as on Back, asks first with `usePageDrafts` of the shared UI.
+ */
 export interface BacklogLocation {
   /** The ID under which the gateway of the shell addresses the workspace. Without it no workspace is selected. */
   workspaceId?: string

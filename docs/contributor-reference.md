@@ -24,6 +24,18 @@
 - The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
 - Both Node jobs block on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
 
+## What a shell with addresses asks first
+
+Backlog, Designer and Index report their unsaved input to the shell: a changed form, a save on its way and a save whose outcome is unknown. A shell with addresses has to ask for it before it accepts Back, Forward, a link or a reload. When it passes another location, Backlog drops an open edit together with the retry of the same request. Designer and Index keep an open editor on the old place, and the address then names another page than the view shows.
+
+1. Call `usePageDrafts(workspaceScope)` of `@epic/web-ui/page-drafts` in the component that passes the location. `workspaceScope` is the scope from `createScope` that lives as long as the workspace is open.
+2. Put the view inside `<Drafts.Provider value={view}>` of `@epic/web-ui/chrome/leave-guard` and give it `revision` as its key.
+3. Call `open()` when the address is about to change, or first thing in the `popstate` handler, before the shell stores the new location. It answers with the drafts at that moment, each with a `label` for the question, and with an empty list when the shell may leave. Skip it for `openCreatedBacklog`, `openRecord` and `showScenario`: the view has asked about those, or nothing is left.
+4. The person stays: keep the location, and put the address back when the browser has already moved. The view was never told, so the text, the uncertain save and its operation ID are still there.
+5. The person leaves: call `discard()`, and then pass the new location.
+
+The [Backlog example](../src/web-app/tests/browser/backlog-view.tsx) does this with the history of the browser. `open()` leaves out what the workspace scope holds, such as a step edit of Designer, because that outlives the page. Before the workspace itself changes, ask `workspaceScope.drafts.dirty()` as well. The Epic app keeps its own guard, with the same reports.
+
 ## Shared Designer
 
 The [Designer view](../src/web-features/designer/designer.tsx) works on any [DesignerGateway](../src/web-features/designer/gateway.ts). The [MCP adapter](../src/web-app/src/features/designer/gateway.ts) is the only place in the app that names a Designer tool the view calls.
@@ -61,7 +73,7 @@ The [Designer view](../src/web-features/designer/designer.tsx) works on any [Des
 2. Pass a `location` with the workspace and, when they are open, the context definition and the scenario. The IDs are free text, so encode them or carry them as query values.
 3. Answer the navigation. `openDomain` and `openScenario` are choices of the person. `showScenario` names what is already on screen, so replace the history entry and do not ask about a draft.
 4. Pass a `workspaceScope` from `createScope` that lives as long as the workspace is open. It holds an open step edit while the person is on another page. End it when the workspace changes.
-5. Render inside `ThemeProvider` and an element with `data-epic-ui`, and load the shared stylesheets. A shell that asks before it leaves a page with an open edit provides the `Drafts` context of `@epic/web-ui/chrome/leave-guard`, where the view reports its edits.
+5. Render inside `ThemeProvider` and an element with `data-epic-ui`, and load the shared stylesheets. A shell with addresses also [asks before it accepts another one](#what-a-shell-with-addresses-asks-first).
 6. Provide the [host capabilities](../src/web-features/host.tsx) that differ from the defaults. `unavailable.designer` states in a short sentence why `implementation` or `workItems` cannot be served, for example where that data is recorded. The view keeps their place, shows the sentence and calls nothing for them. `origin.designer` states what a reader has to know about records that are served, see [below](#evidence-and-work-items-that-a-host-recorded). `diagrams` draws Mermaid with the renderer of the shell, and without it the view shows the source. `openLink` opens a work item, and without it the view renders an ordinary link.
 7. Pass `emptyGuidance` with what a person can do about a workspace without context definitions.
 8. Report a body that is too large as `write-rejected` with the outcome `Rejected` and a sentence that says that nothing was saved. A narrative text or a step description can have 100,000 characters and a narrative list 200 entries. The view sends nothing over those limits, but an edit within them can still exceed a limit of the transport. The view shows the sentence and keeps the edit open.
@@ -112,7 +124,7 @@ The [Index view](../src/web-features/knowledge-index/knowledge-index.tsx) works 
 1. Implement `IndexGateway` over its own transport with the shared parsers, leave out what its server does not have, and pass `indexConformance`. Keep one gateway object as long as its server and its rights stay the same: a new one starts with no sources and no dossier lists.
 2. Pass a `location`: `home`, or `index` or `sources` with the workspace and the short key, and the document when one is open. The IDs of documents and the short keys are text and not GUIDs. An open dossier, its page and its section are state of the view and in no location.
 3. Pass the `workspace`. Most shells give `requestedWorkspaceId` alone. `discoverWorkspace` shows the first workspace of the catalog when none is requested. Pass a `workspaceScope` from `createScope` as for Designer. The view keeps nothing in it yet.
-4. Answer `navigation.open` by passing another location. `openIndex` opens an index in its own workspace, and without it `open` gets that place. `workspaces`, `createdIn` and `draftChanged` are for a shell that shows a picker or asks before it leaves a draft.
+4. Answer `navigation.open` by passing another location. `openIndex` opens an index in its own workspace, and without it `open` gets that place. `workspaces` and `createdIn` are for a shell that shows a picker, and `draftChanged` tells that one has to hold its workspace. A shell with addresses [asks before it accepts another one](#what-a-shell-with-addresses-asks-first).
 5. Render inside `ThemeProvider` and an element with `data-epic-ui`, and load the shared stylesheets and `@epic/web-features/knowledge-index/index-styles.css`. Let Tailwind read the features.
 6. Provide the [host capabilities](../src/web-features/host.tsx) that differ from the defaults. Without `openLink` a link of a document is an ordinary link that opens in a new tab. Without `diagrams` a diagram shows its source. `unavailable.index` says in a short sentence why `localCopies` or `summaries` cannot be served, in the place of their control. A shell that says nothing about local copies shows no trace of them.
 7. Pass `emptyGuidance` with what a person can do about a workspace without indexes.

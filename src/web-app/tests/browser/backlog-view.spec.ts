@@ -158,6 +158,55 @@ for (const idempotent of [false, true])
     expect(sent).toEqual(idempotent ? [sent[0], sent[0]] : [sent[0]])
   })
 
+/** Opens a requirement from the list, starts an edit and types into it. The list is then one entry back in the history. */
+async function editWording(page: Page) {
+  await page.goto("/backlog-view.html?idempotent")
+  await page.getByRole("tab", { name: /Requirements/ }).click()
+  await page.getByRole("tabpanel").locator("tbody button").first().click()
+  const sheet = page.getByRole("dialog").filter({ hasText: "requirement" }).last()
+  await sheet.getByRole("button", { name: "Edit", exact: true }).click()
+  await sheet.getByLabel("Requirement wording").fill("Keep all rows")
+}
+
+test("Back and Forward ask about an open edit, and Keep keeps its text and its address", async ({ page }) => {
+  await editWording(page)
+  const address = page.url()
+  const wording = page.getByLabel("Requirement wording")
+  const question = page.getByRole("dialog", { name: "Discard drafts?" })
+  await page.goBack()
+  await expect(question).toBeVisible()
+  await question.getByRole("button", { name: "Keep drafts" }).click()
+  await expect(question).toHaveCount(0)
+  await expect(wording).toHaveValue("Keep all rows")
+  expect(page.url()).toBe(address)
+
+  await page.goBack()
+  await question.getByRole("button", { name: "Discard drafts" }).click()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  expect(page.url()).not.toBe(address)
+  await page.goForward()
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Edit", exact: true })).toBeVisible()
+  expect(page.url()).toBe(address)
+  // An open record without input is left without a question.
+  await page.goBack()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+})
+
+test("Back asks about a save that may have been done, and Keep keeps the retry of the same request", async ({ page }) => {
+  await editWording(page)
+  await failNext(page, "saveRequirement", "transport", "The reply was lost.", undefined, true)
+  await failNext(page, "read", "transport", "The connection was lost.")
+  await page.getByRole("button", { name: "Save requirement" }).click()
+  const retry = page.getByRole("button", { name: "Retry same request" })
+  await expect(retry).toBeVisible()
+  await page.goBack()
+  await page.getByRole("dialog", { name: "Discard drafts?" }).getByRole("button", { name: "Keep drafts" }).click()
+  await retry.click()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
+  const sent = await calls(page, "saveRequirement")
+  expect(sent).toEqual([sent[0], sent[0]])
+})
+
 test("an unknown workspace asks for a choice instead of opening another one", async ({ page }) => {
   await page.goto("/backlog-view.html?workspace=elsewhere")
   await expect(page.getByText("Select an available workspace above.")).toBeVisible()

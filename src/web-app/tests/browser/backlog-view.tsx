@@ -1,11 +1,16 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Backlog, useBacklogCatalog, type BacklogLocation } from "@epic/web-features/backlog"
 import { isRecordKind } from "@epic/web-features/backlog/rows"
 import { createBacklogMemory } from "@epic/web-features/backlog/memory"
 import { GatewayError, type FailureKind } from "@epic/web-features/errors"
 import { HostCapabilitiesProvider, type HostCapabilities } from "@epic/web-features/host"
+import { Drafts } from "@epic/web-ui/chrome/leave-guard"
+import { Button } from "@epic/web-ui/components/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
+import { usePageDrafts } from "@epic/web-ui/page-drafts"
+import { createScope } from "@epic/web-ui/scope"
 import "../../src/index.css"
 
 // The shared view on the in-memory gateway: no widget shell, no host and no bridge.
@@ -47,29 +52,66 @@ function address(): BacklogLocation {
     record: isRecordKind(kind) && id ? { kind, id } : undefined }
 }
 
+const workspace = createScope()
+
+/** The place of the current entry in the history, so the shell can tell how far Back or Forward went. */
+const entry = () => (window.history.state as { entry?: number } | null)?.entry ?? 0
+
 function View() {
   const catalog = useBacklogCatalog(gateway)
   const [place, setPlace] = useState<BacklogLocation | undefined>(address)
+  const { view, open, discard, revision } = usePageDrafts(workspace)
+  const at = useRef(entry())
+  const [asked, setAsked] = useState<{ steps: number; labels: readonly string[] }>()
   useEffect(() => {
-    const follow = () => setPlace(address())
+    // The browser moves first and tells afterwards. With an open draft the shell goes back to the entry of the view and asks.
+    function follow() {
+      const steps = entry() - at.current
+      if (steps === 0) return
+      const drafts = open()
+      if (drafts.length) {
+        setAsked({ steps, labels: drafts.map(({ label }) => label) })
+        window.history.go(-steps)
+        return
+      }
+      at.current = entry()
+      setPlace(address())
+    }
     window.addEventListener("popstate", follow)
     return () => window.removeEventListener("popstate", follow)
-  }, [])
+  }, [open])
   function go(to: BacklogLocation) {
     const url = new URL(window.location.href)
     for (const [name, value] of Object.entries({ workspace: to.workspaceId, plan: to.backlogId, kind: to.record?.kind, id: to.record?.id }))
       if (value) url.searchParams.set(name, value)
       else url.searchParams.delete(name)
-    window.history.pushState(null, "", url)
+    window.history.pushState({ entry: ++at.current }, "", url)
     setPlace(to)
   }
   const first = catalog.data?.workspaces[0]?.id
-  const at = { ...place, workspaceId: place?.workspaceId ?? first }
-  return <Backlog gateway={gateway} catalog={catalog} location={at} navigation={{
+  const shown = { ...place, workspaceId: place?.workspaceId ?? first }
+  return <><Drafts.Provider value={view}><Backlog key={revision} gateway={gateway} catalog={catalog} location={shown} navigation={{
     openBacklog: to => { intents.push("open " + to.backlogId); if (!params.has("stay")) go(to) },
     openCreatedBacklog: to => { intents.push("created " + to.backlogId); go(to) },
     openRecord: to => { intents.push("record " + (to.record ? to.record.kind + " " + to.record.id : "none")); go(to) },
-  }} />
+  }} /></Drafts.Provider>
+    <Dialog open={asked !== undefined} onOpenChange={open => { if (!open) setAsked(undefined) }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Discard drafts?</DialogTitle>
+          <DialogDescription>Leaving this page discards the open draft in {asked?.labels.join(", ")}.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setAsked(undefined)}>Keep drafts</Button>
+          <Button variant="destructive" onClick={() => {
+            setAsked(undefined)
+            discard()
+            if (asked) window.history.go(asked.steps)
+          }}>Discard drafts</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>
 }
 
 /** A right can end while a person works, so the shell may change its mind. */
