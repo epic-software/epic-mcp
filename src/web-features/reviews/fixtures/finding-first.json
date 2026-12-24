@@ -1,0 +1,38 @@
+{
+  "finding": {
+    "workspaceId": "5eed0001-0000-0000-0000-000000000001",
+    "owner": "0b1d0000-0000-4000-8000-000000000001",
+    "scanId": "5ca00000-0000-4000-8000-000000000001",
+    "findingId": "f1d00000-0000-4000-8000-000000000001",
+    "repository": "554D39C3563C8FD2C1744B55FEABCA16AEE57E285D481380BB79BBB7C6FFBF75",
+    "branch": "main",
+    "head": "7c46762a3cc4ad23eb4431fe91d7c08aa3d3d736",
+    "digest": "1F79501F56F21520B65ED3DC4566AE5D59DD9B1D430DD3E824963F7D6EE0710B",
+    "title": "Cancelling a dispatched order refunds €12.50 to “Müller & Søn”",
+    "impact": "Support can cancel an order after dispatch: the customer's refund is issued while the parcel is <already> on its way.",
+    "location": "src/Orders/Rules.cs:42",
+    "investigator": "gpt-5.1-codex",
+    "verifier": "gpt-5.1-codex-max",
+    "verifiedAt": "2026-12-14T08:30:12.3456789+00:00",
+    "proofHash": "C1CDA26362828B69266512052B97CB3729E3B052E4ADE47C0A1E3383DEFE73C7"
+  },
+  "publishedAt": "2026-12-14T08:31:00+00:00",
+  "history": [
+    {
+      "version": 1,
+      "flagId": "decccb6f-1fba-8e79-1c39-86d8d5c037e1",
+      "revision": "2B214DDF3326016519AFCB268F63623B80B91A65265277668E4D020D87DD9078",
+      "state": "Open",
+      "head": "7c46762a3cc4ad23eb4431fe91d7c08aa3d3d736",
+      "branch": "main",
+      "model": "gpt-5.1-codex-max",
+      "level": "Reproduced",
+      "checkedAt": "2026-12-14T08:30:12.3456789+00:00",
+      "checkHash": "20F65C28671B40937C5BF23ACC7C6F37E5A5EC0622E347B57685725DF5BA9E50",
+      "verdict": "confirmed",
+      "at": "2026-12-14T08:31:00+00:00",
+      "author": "A. Reviewer"
+    }
+  ],
+  "before": null
+}

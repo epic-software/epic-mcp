@@ -187,6 +187,25 @@
       "types": "./dist/reviews/finding-parts.d.ts",
       "default": "./dist/reviews/finding-parts.js"
     },
+    "./reviews/fixtures": {
+      "epic-source": "./reviews/fixtures.ts",
+      "types": "./dist/reviews/fixtures.d.ts",
+      "default": "./dist/reviews/fixtures.js"
+    },
+    "./reviews/memory": {
+      "epic-source": "./reviews/memory.ts",
+      "types": "./dist/reviews/memory.d.ts",
+      "default": "./dist/reviews/memory.js"
+    },
+    "./reviews/conformance": {
+      "epic-source": "./reviews/conformance.ts",
+      "types": "./dist/reviews/conformance.d.ts",
+      "default": "./dist/reviews/conformance.js"
+    },
+    "./reviews/fixtures/*.json": {
+      "epic-source": "./reviews/fixtures/*.json",
+      "default": "./dist/reviews/fixtures/*.json"
+    },
     "./reviews/reviews-styles.css": "./reviews/reviews-styles.css"
   },
   "files": [

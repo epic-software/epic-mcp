@@ -27,6 +27,8 @@ import { Designer } from "@epic/web-features/designer"
 import { createDesignerMemory } from "@epic/web-features/designer/memory"
 import { KnowledgeIndexes } from "@epic/web-features/knowledge-index"
 import { createIndexMemory } from "@epic/web-features/knowledge-index/memory"
+import { WorkspaceFindings } from "@epic/web-features/reviews"
+import { createReviewMemory } from "@epic/web-features/reviews/memory"
 import { createScope } from "@epic/web-ui/scope"
 import { Button } from "@epic/web-ui/components/button"
 import "./page.css"
@@ -48,7 +50,8 @@ const model = <Designer gateway={models} location={{ workspaceId: "workspace" }}
 const texts = createIndexMemory()
 const knowledge = <KnowledgeIndexes gateway={texts} location={{ view: "home" }} workspace={{ discoverWorkspace: true }} workspaceScope={workspace}
   navigation={{ open() {} }} />
-createRoot(document.getElementById("root")!).render(<><Button variant="destructive">Packed</Button><Plan />{model}{knowledge}</>)
+const findings = <WorkspaceFindings gateway={createReviewMemory()} workspace={{ id: "workspace" }} />
+createRoot(document.getElementById("root")!).render(<><Button variant="destructive">Packed</Button><Plan />{model}{knowledge}{findings}</>)
 `
 const styles = `@import "tailwindcss" source(none);
 @import "@epic/web-tokens/fonts.css";
@@ -56,6 +59,7 @@ const styles = `@import "tailwindcss" source(none);
 @import "@epic/web-ui/theme.css";
 @import "@epic/web-features/backlog/typography.css";
 @import "@epic/web-features/knowledge-index/index-styles.css";
+@import "@epic/web-features/reviews/reviews-styles.css";
 @source "./node_modules/@epic/web-ui/dist";
 @source "./node_modules/@epic/web-features/dist";
 `
@@ -105,9 +109,10 @@ test("the packed web packages type check and build in an application without the
       "scenarios", "trace", "trace-recorded", "unlink-work-item", "work-item-providers", "work-items", "work-items-recorded", "workspaces"].map(name => `designer/fixtures/${name}.json`),
     ...["catalog", "create-folder", "create-index", "document", "dossier", "dossier-activity", "dossier-activity-last", "dossier-draft", "dossier-page",
       "dossier-source", "dossiers", "dossiers-empty", "request-summary", "save-dossier", "sources", "sources-empty", "summary-status", "text-whole",
-      "text-window-1", "text-window-2", "text-window-3", "upload", "upload-source"].map(name => `knowledge-index/fixtures/${name}.json`)]
+      "text-window-1", "text-window-2", "text-window-3", "upload", "upload-source"].map(name => `knowledge-index/fixtures/${name}.json`),
+    ...["excerpt", "finding", "finding-first", "findings", "findings-last"].map(name => `reviews/fixtures/${name}.json`)]
   assert.deepEqual(contents(features), [...compiled(featureSources), ...fixtures.map(path => "dist/" + path),
-    "backlog/typography.css", "knowledge-index/index-styles.css", "package.json"].sort())
+    "backlog/typography.css", "knowledge-index/index-styles.css", "reviews/reviews-styles.css", "package.json"].sort())
 
   const { packages } = JSON.parse(await readFile(join(root, "package-lock.json"), "utf8"))
   const manifests = await Promise.all(["web-tokens", "web-ui", "web-features"].map(async name => JSON.parse(await readFile(join(root, "src", name, "package.json"), "utf8"))))
@@ -163,5 +168,6 @@ test("the packed web packages type check and build in an application without the
   assert.match(css, /\.data-current\\:data-\\\[state\\=closed\\\]\\:text-signal/, "Tailwind scans the compiled Designer")
   assert.match(css, /\.backlog-copy:where\(\[data-epic-ui\]/, "the styles of the feature are in the page, for the shared views alone")
   assert.match(css, /\.knowledge-index-dialog-content:where\(\[data-epic-ui\]/, "the styles of Index are in the page, for the shared views alone")
+  assert.match(css, /\.reviews-drawer:where\(\[data-epic-ui\]/, "the styles of Reviews are in the page, for the shared views alone")
   assert.match(css, /--epic-landing-background:#080f17/, "the brand layer is in the page")
 })
