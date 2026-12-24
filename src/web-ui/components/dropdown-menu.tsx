@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { cn } from "../utils.ts"
+import { useAccent } from "./accent-scope.tsx"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
@@ -36,10 +37,12 @@ function DropdownMenuContent({
   collisionPadding = 8,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const accent = useAccent()
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
+        data-accent={accent}
         sideOffset={sideOffset}
         collisionPadding={collisionPadding}
         className={cn(
@@ -227,9 +230,11 @@ function DropdownMenuSubContent({
   className,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+  const accent = useAccent()
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
+      data-accent={accent}
       className={cn(
         "z-50 min-w-[8rem] overflow-hidden rounded-xl border bg-popover p-1.5 text-sm text-popover-foreground shadow-(--shadow-overlay)",
         className

@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises"
-import { expect, type Page } from "@playwright/test"
+import { expect, type Locator, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
 import { rolldown } from "rolldown"
 import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mts"
@@ -25,6 +25,30 @@ test("Epic takes light or dark from the host and none of its colours or fonts", 
     weight: getComputedStyle(element).getPropertyValue("--font-weight-semibold"),
   }))
   expect(root).toEqual({ names: [], font: expect.stringMatching(/^"Segoe UI", Arial/), weight: "600" })
+})
+
+test("Workspace pages and what they open take the organization accent, and Reviews keeps the default", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.goto("/epic-app.html?view=workspace&reviews&views=workspace,index&twoWorkspaces&initial=zulu&allSettings")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const accent = (locator: Locator) => locator.evaluate(element => {
+    const style = getComputedStyle(element)
+    return ["--primary", "--ring", "--border"].map(name => style.getPropertyValue(name))
+  })
+  await app.getByRole("link", { name: "Settings" }).click()
+  const settings = app.getByRole("region", { name: "Settings", exact: true })
+  await expect(settings).toBeVisible()
+  expect(await accent(settings)).toEqual(["#155dc4", "#155dc4", "#dae3ef"])
+  // The list mounts at the end of the body, outside the page that opens it.
+  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  expect(await accent(app.getByRole("listbox"))).toEqual(["#155dc4", "#155dc4", "#dae3ef"])
+  await page.keyboard.press("Escape")
+  await app.getByRole("button", { name: "Switch to dark theme" }).click()
+  expect(await accent(settings)).toEqual(["#88bdff", "#88bdff", "#303e53"])
+  await app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name: "Findings" }).click()
+  const findings = app.locator("[data-epic-page-content]:visible")
+  await expect(findings).toBeVisible()
+  expect(await accent(findings)).toEqual(["#50e2ef", "#50e2ef", "#26384b"])
 })
 
 for (const width of [375, 1100]) {

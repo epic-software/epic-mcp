@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { cn } from "../utils.ts"
+import { useAccent } from "./accent-scope.tsx"
 import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
@@ -80,12 +81,14 @@ function DialogContent({
     // An element that cannot take the focus now, such as a disabled button, leaves it to Radix.
     if (document.activeElement === element) event.preventDefault()
   }
+  const accent = useAccent()
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
         inert={locked}
         data-slot="dialog-content"
+        data-accent={accent}
         className={cn(
           "fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100svh-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-2xl border bg-card p-6 text-card-foreground outline-none sm:max-w-lg",
           // The panel of the portal: a violet tint at the top right and the deep shadow.

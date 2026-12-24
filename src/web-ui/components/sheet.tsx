@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { cn } from "../utils.ts"
+import { useAccent } from "./accent-scope.tsx"
 import { buttonVariants } from "./button.tsx"
 import { DraftInteractionLocked } from "../chrome/leave-guard.tsx"
 import { XIcon } from "lucide-react"
@@ -52,12 +53,14 @@ function SheetContent({
   overlayClassName?: string
 }) {
   const locked = React.useContext(DraftInteractionLocked)
+  const accent = useAccent()
   return (
     <SheetPortal>
       <SheetOverlay className={overlayClassName} />
       <SheetPrimitive.Content
         inert={locked}
         data-slot="sheet-content"
+        data-accent={accent}
         className={cn(
           "fixed z-50 flex flex-col gap-4 bg-card text-card-foreground shadow-2xl data-[state=open]:animate-in data-[state=open]:duration-200",
           side === "right" &&

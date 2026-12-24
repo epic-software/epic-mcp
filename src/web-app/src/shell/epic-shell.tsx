@@ -3,6 +3,7 @@ import type { EpicBridge, FeatureRequirement, PageContext } from "../contracts/e
 import { navigateHash, routeView, type ViewId } from "@epic/web-ui/router"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
 import { Drafts, DraftInteractionLocked, followPage, PageHome, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
+import { AccentScope } from "@epic/web-ui/components/accent-scope"
 import { WorkspaceNavigation } from "@epic/web-ui/components/app-breadcrumbs"
 import { WorkspaceUnavailable } from "../lib/workspace-unavailable"
 import { Page, PageHeaderControls, PageSidebarProvider } from "@epic/web-ui/chrome/page"
@@ -175,7 +176,9 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
       })}
     </EpicChrome>
     </PageHeaderControls.Provider>
-    <WorkspaceDialogs draftGuard={draftGuard} selection={selection} hasProject={Boolean(linkContext?.projectId)} />
+    <AccentScope accent="organization">
+      <WorkspaceDialogs draftGuard={draftGuard} selection={selection} hasProject={Boolean(linkContext?.projectId)} />
+    </AccentScope>
   </PageNavigation.Provider></WorkspaceNavigation.Provider>
   </PageHome.Provider></RegisterViewPicker.Provider>
 }

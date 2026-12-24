@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { cn } from "../utils.ts"
+import { useAccent } from "./accent-scope.tsx"
 import { Popover as PopoverPrimitive } from "radix-ui"
 
 function Popover({
@@ -22,10 +23,12 @@ function PopoverContent({
   sideOffset = 4,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+  const accent = useAccent()
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         data-slot="popover-content"
+        data-accent={accent}
         align={align}
         sideOffset={sideOffset}
         className={cn(
