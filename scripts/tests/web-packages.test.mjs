@@ -23,6 +23,9 @@ function run(cwd, ...args) {
 const page = `import { createRoot } from "react-dom/client"
 import { Backlog, useBacklogCatalog } from "@epic/web-features/backlog"
 import { createBacklogMemory } from "@epic/web-features/backlog/memory"
+import { Designer } from "@epic/web-features/designer"
+import { createDesignerMemory } from "@epic/web-features/designer/memory"
+import { createScope } from "@epic/web-ui/scope"
 import { Button } from "@epic/web-ui/components/button"
 import "./page.css"
 
@@ -36,7 +39,11 @@ function Plan() {
   return <Backlog gateway={gateway} catalog={catalog} location={{ workspaceId: catalog.data?.workspaces[0].id }}
     navigation={{ openBacklog() {}, openCreatedBacklog() {}, openRecord() {} }} />
 }
-createRoot(document.getElementById("root")!).render(<><Button variant="destructive">Packed</Button><Plan /></>)
+const models = createDesignerMemory()
+const workspace = createScope()
+const model = <Designer gateway={models} location={{ workspaceId: "workspace" }} workspaceScope={workspace}
+  navigation={{ openDomain() {}, openScenario() {}, showScenario() {} }} />
+createRoot(document.getElementById("root")!).render(<><Button variant="destructive">Packed</Button><Plan />{model}</>)
 `
 const styles = `@import "tailwindcss" source(none);
 @import "@epic/web-tokens/fonts.css";
@@ -87,7 +94,9 @@ test("the packed web packages type check and build in an application without the
   const featureSources = await modulesOf("src/web-features")
   assert.deepEqual(contents(ui), [...compiled(sources),
     "dist/assets/silkscreen-OFL.txt", "dist/assets/silkscreen-latin-400.woff2", "package.json", "theme.css"].sort())
-  const fixtures = ["catalog", "change", "decide", "read", "requirement-save"].map(name => `backlog/fixtures/${name}.json`)
+  const fixtures = [...["catalog", "change", "decide", "read", "requirement-save"].map(name => `backlog/fixtures/${name}.json`),
+    ...["domains", "flow", "implementation", "link-work-item", "reorder-scenarios", "save-flow", "save-scenario", "scenarios", "trace",
+      "unlink-work-item", "work-item-providers", "work-items", "workspaces"].map(name => `designer/fixtures/${name}.json`)]
   assert.deepEqual(contents(features), [...compiled(featureSources), ...fixtures.map(path => "dist/" + path),
     "backlog/typography.css", "package.json"].sort())
 
@@ -142,6 +151,7 @@ test("the packed web packages type check and build in an application without the
   const css = (await Promise.all((await readdir(output)).filter(name => name.endsWith(".css")).map(name => readFile(join(output, name), "utf8")))).join("")
   assert.match(css, /\.bg-destructive\{background-color:var\(--destructive\)\}/, "Tailwind scans the compiled package")
   assert.match(css, /\.max-w-\\\[1272px\\\]\{/, "Tailwind scans the compiled feature")
+  assert.match(css, /\.data-current\\:data-\\\[state\\=closed\\\]\\:text-signal/, "Tailwind scans the compiled Designer")
   assert.match(css, /\.backlog-copy\{/, "the styles of the feature are in the page")
   assert.match(css, /--epic-landing-background:#080f17/, "the brand layer is in the page")
 })

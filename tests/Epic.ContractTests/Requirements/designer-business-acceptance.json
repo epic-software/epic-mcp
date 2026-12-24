@@ -136,6 +136,10 @@
       "suite": "browser",
       "description": "Designer shares the Epic module selector and the Index breadcrumb layout. Its selector lists the active workspace's context definitions and selects the sole definition automatically. When no workspace is available, Designer explains how to create one in Workspace using the same database. When no context is available, Designer identifies the context creation tool and the refresh action. If a launch requests an unavailable workspace, Designer requires an explicit workspace selection before showing editable content."
     },
+    "designer-browser-shared-view": {
+      "suite": "browser",
+      "description": "The shared Designer view works on any gateway, without the shell of the Epic app. Choosing a context definition or a scenario is an intent, and the view follows the location it is given. A shell can refuse single writes, and the view then offers exactly the others. A refused save says why and stays editable. When the server keeps operation IDs, a save whose outcome is unknown offers only the same request again. Without such a server the edit stays open, and the refusal of a later attempt still says that an earlier one may have been saved. A shell without implementation evidence or work items states that in their place, and the view then offers nothing that would read or change them. Without a renderer the view shows the source of a diagram, and without a host an ordinary link opens a work item."
+    },
     "designer-browser-refresh-layout": {
       "suite": "browser",
       "description": "Refresh sits beside the theme control. It reloads Designer data and retains the current workspace, context, scenario and tab when available. The breadcrumb toggle collapses the full Designer sidebar and restores it on desktop and mobile. The main view uses the space freed by the collapsed sidebar. A temporary catalog outage reports the error and keeps the selected Process subtab and its workspace, context and scenario. A temporary context-definition outage also keeps the active editor and its draft. A successful retry removes the error."

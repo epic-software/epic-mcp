@@ -97,6 +97,25 @@
       "epic-source": "./designer/step-draft.ts",
       "types": "./dist/designer/step-draft.d.ts",
       "default": "./dist/designer/step-draft.js"
+    },
+    "./designer/fixtures": {
+      "epic-source": "./designer/fixtures.ts",
+      "types": "./dist/designer/fixtures.d.ts",
+      "default": "./dist/designer/fixtures.js"
+    },
+    "./designer/memory": {
+      "epic-source": "./designer/memory.ts",
+      "types": "./dist/designer/memory.d.ts",
+      "default": "./dist/designer/memory.js"
+    },
+    "./designer/conformance": {
+      "epic-source": "./designer/conformance.ts",
+      "types": "./dist/designer/conformance.d.ts",
+      "default": "./dist/designer/conformance.js"
+    },
+    "./designer/fixtures/*.json": {
+      "epic-source": "./designer/fixtures/*.json",
+      "default": "./dist/designer/fixtures/*.json"
     }
   },
   "files": [

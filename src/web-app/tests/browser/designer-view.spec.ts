@@ -1,0 +1,230 @@
+import { expect, test, type Page } from "@playwright/test"
+
+// The shared Designer view on the in-memory gateway, without a widget shell, a host or a bridge.
+const shared = { tag: "@requirement:designer-browser-shared-view" }
+const lost = ["transport", "The reply was lost.", undefined] as const
+const signedOut = ["write-rejected", "Sign in again.", "NotCommitted"] as const
+type Write = "saveScenario" | "reorderScenarios" | "saveFlow" | "linkWorkItem" | "unlinkWorkItem"
+type Failure = readonly [kind: "write-rejected" | "transport", message: string, writeOutcome: "Rejected" | "NotCommitted" | undefined]
+
+function calls(page: Page, operation: string) {
+  return page.evaluate(wanted => window.designerView.gateway.calls.filter(call => call.operation === wanted)
+    .map(call => call.request as { operationId: string; title?: string }), operation)
+}
+
+function failNext(page: Page, operation: Write, [kind, message, writeOutcome]: Failure, applied = false) {
+  return page.evaluate(([operation, kind, message, writeOutcome, applied]) => {
+    const { gateway, GatewayError } = window.designerView
+    gateway.failNext(operation, new GatewayError(kind, message, { writeOutcome }), { applied })
+  }, [operation, kind, message, writeOutcome, applied] as const)
+}
+
+const intents = (page: Page) => page.evaluate(() => window.designerView.intents)
+const heading = (page: Page, name: string) => page.getByRole("heading", { name, level: 1 })
+
+async function openSteps(page: Page) {
+  await page.getByRole("tab", { name: "Process", exact: true }).click()
+  await page.getByRole("tab", { name: "Steps" }).click()
+}
+
+test("Designer opens a scenario from any gateway, and choosing another is an intent", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?stay")
+  await expect(heading(page, "Settle")).toBeVisible()
+  await page.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "Orders", exact: true }).click()
+  expect(await intents(page)).toEqual(["open accept"])
+  // This shell keeps its location, as one does while it asks about a draft.
+  await expect(heading(page, "Settle")).toBeVisible()
+})
+
+test("Designer follows a location whose IDs are free text", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?contexts")
+  await page.getByRole("combobox", { name: "Context definition" }).click()
+  await page.getByRole("option", { name: "Orders" }).click()
+  await expect(heading(page, "Settle")).toBeVisible()
+  await page.goto("/designer-view.html?contexts&context=" + encodeURIComponent("Billing & tax/1"))
+  await expect(page.getByRole("combobox", { name: "Context definition" })).toHaveText("Billing")
+  await page.goto("/designer-view.html?scenario=" + encodeURIComponent("a/b?c"))
+  await expect(page.getByRole("alert")).toHaveText("The requested scenario is unavailable.")
+})
+
+test("Designer shows the guidance of its shell in a workspace without context definitions", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?empty")
+  await expect(page.getByText("No context definitions in this workspace. Ask a designer to add one.")).toBeVisible()
+})
+
+test("a reader sees everything in Designer and no control that writes", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?readOnly&scenario=accept")
+  await expect(heading(page, "Accept")).toBeVisible()
+  await expect(page.getByRole("button", { name: /Edit scenario|New process|Create process|Reorder|Move/ })).toHaveCount(0)
+  await openSteps(page)
+  await expect(page.getByRole("heading", { name: "Quote", exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: /Edit steps|Add steps/ })).toHaveCount(0)
+  await page.getByRole("tab", { name: "Work items" }).click()
+  await expect(page.getByRole("link", { name: /42/ })).toBeVisible()
+  await expect(page.getByRole("button", { name: /Unlink|Link work item/ })).toHaveCount(0)
+})
+
+for (const [write, control] of [
+  ["saveScenario", "Edit scenario"], ["saveFlow", "Edit steps"], ["linkWorkItem", "Link work item"], ["unlinkWorkItem", /^Unlink/],
+] as const)
+  test(`Designer leaves out exactly the control of ${write} when the shell refuses it`, shared, async ({ page }) => {
+    await page.goto("/designer-view.html?scenario=accept&writes=" + encodeURIComponent(JSON.stringify({ [write]: false })))
+    await expect(heading(page, "Accept")).toBeVisible()
+    const seen: Record<string, number> = { saveScenario: await page.getByRole("button", { name: "Edit scenario" }).count() }
+    await openSteps(page)
+    await expect(page.getByRole("heading", { name: "Quote", exact: true })).toBeVisible()
+    seen.saveFlow = await page.getByRole("button", { name: "Edit steps" }).count()
+    await page.getByRole("tab", { name: "Work items" }).click()
+    await expect(page.getByRole("link", { name: /42/ })).toBeVisible()
+    seen.linkWorkItem = await page.getByRole("button", { name: "Link work item" }).count()
+    seen.unlinkWorkItem = await page.getByRole("button", { name: /^Unlink/ }).count()
+    expect(seen).toEqual({ saveScenario: 1, saveFlow: 1, linkWorkItem: 1, unlinkWorkItem: 1, [write]: 0 })
+    await expect(page.getByRole("button", { name: control })).toHaveCount(0)
+  })
+
+for (const write of ["createScenario", "createFlow", "reorderScenarios"] as const)
+  test(`Designer leaves out exactly ${write} when the shell refuses it`, shared, async ({ page }) => {
+    await page.goto("/designer-view.html?scenario=settle&writes=" + encodeURIComponent(JSON.stringify({ [write]: false })))
+    await openSteps(page)
+    await expect(page.getByRole("heading", { name: "Process steps" })).toBeVisible()
+    const count = (allowed: boolean) => allowed ? 1 : 0
+    await expect(page.getByRole("button", { name: "New process in Intake" })).toHaveCount(count(write !== "createScenario"))
+    await expect(page.getByRole("button", { name: "Create flow" })).toHaveCount(count(write !== "createFlow"))
+    await expect(page.getByText("This scenario has no process flow.")).toHaveCount(count(write === "createFlow"))
+    await expect(page.getByText(/^Drag the scenario/)).toHaveCount(count(write !== "reorderScenarios"))
+    await expect(page.getByRole("button", { name: "Edit scenario" })).toBeVisible()
+  })
+
+test("a Designer order that was refused shows the reason and the order that the server holds", shared, async ({ page }) => {
+  await page.goto("/designer-view.html")
+  const settle = page.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "Settle", exact: true })
+  await expect(settle).toBeVisible()
+  await failNext(page, "reorderScenarios", ["write-rejected", "The scenarios changed.", "Rejected"])
+  await settle.press("Alt+ArrowDown")
+  await expect(page.getByText("The scenarios changed.")).toBeVisible()
+  await settle.press("Alt+ArrowDown")
+  await expect.poll(async () => (await calls(page, "reorderScenarios")).length).toBe(2)
+  await expect(page.getByText("The scenarios changed.")).toHaveCount(0)
+  // The person opened no scenario, so the view first names the one it shows. The new order would replace it.
+  expect(await intents(page)).toContain("show settle")
+})
+
+test("a right that ends leaves the text of an open Designer edit and stops its save", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?scenario=accept")
+  await page.getByRole("button", { name: "Edit scenario" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByLabel("Title").fill("Accept an order")
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("change-capabilities", { detail: { readOnly: true } })))
+  await expect(dialog.getByText("You can no longer save here. Copy what you need before you close.")).toBeVisible()
+  await expect(dialog.getByLabel("Title")).toHaveValue("Accept an order")
+  await expect(dialog.getByRole("button", { name: "Save scenario" })).toBeDisabled()
+})
+
+test("an edit that is too large for the server stays open in Designer with the reason", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?idempotent&scenario=accept")
+  await page.getByRole("button", { name: "Edit scenario" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByLabel("Business purpose").fill("x".repeat(100_000))
+  await failNext(page, "saveScenario", ["write-rejected", "This scenario is too large to save here. Nothing was saved.", "Rejected"])
+  await dialog.getByRole("button", { name: "Save scenario" }).click()
+  await expect(dialog.getByRole("alert")).toHaveText("This scenario is too large to save here. Nothing was saved.")
+  await expect(dialog.getByText(/may have/)).toHaveCount(0)
+  await dialog.getByLabel("Business purpose").fill("Accept orders of customers")
+  await dialog.getByRole("button", { name: "Save scenario" }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText("Accept orders of customers")).toBeVisible()
+  const [first, second] = await calls(page, "saveScenario")
+  expect(second.operationId).not.toBe(first.operationId)
+})
+
+for (const { name, operation, open, field, save } of [
+  { name: "scenario", operation: "saveScenario", open: async (page: Page) => { await page.getByRole("button", { name: "Edit scenario" }).click() },
+    field: "Title", save: "Save scenario" },
+  { name: "step", operation: "saveFlow", open: async (page: Page) => { await openSteps(page); await page.getByRole("button", { name: "Edit steps" }).click() },
+    field: "Step 1", save: "Save steps" },
+] as const) {
+  test(`a Designer ${name} edit that may have been saved repeats the same request where the server keeps it`, shared, async ({ page }) => {
+    await page.goto("/designer-view.html?idempotent&scenario=accept")
+    await open(page)
+    const dialog = page.getByRole("dialog")
+    await dialog.getByLabel(field, { exact: true }).fill("Changed")
+    await failNext(page, operation, lost, true)
+    await dialog.getByRole("button", { name: save }).click()
+    const uncertain = dialog.getByText(/The save may have succeeded\. Retry the same request/)
+    await expect(uncertain).toBeVisible()
+    await expect(dialog.getByLabel(field, { exact: true })).toBeDisabled()
+    await failNext(page, operation, signedOut)
+    await dialog.getByRole("button", { name: "Retry same request" }).click()
+    await expect(dialog.getByRole("alert")).toHaveText("This attempt was not accepted, but an earlier one may have been saved. Sign in again.")
+    await expect(uncertain).toBeVisible()
+    await dialog.getByRole("button", { name: "Retry same request" }).click()
+    await expect(dialog).toHaveCount(0)
+    const sent = await calls(page, operation)
+    expect(sent).toHaveLength(3)
+    expect(sent[1]).toEqual(sent[0])
+    expect(sent[2]).toEqual(sent[0])
+  })
+
+  test(`a Designer ${name} edit stays editable after a lost reply where the server cannot tell a repeat`, shared, async ({ page }) => {
+    await page.goto("/designer-view.html?scenario=accept")
+    await open(page)
+    const dialog = page.getByRole("dialog")
+    await failNext(page, operation, lost)
+    await dialog.getByRole("button", { name: save }).click()
+    await expect(dialog.getByRole("alert")).toHaveText("The reply was lost.")
+    await dialog.getByLabel(field, { exact: true }).fill("Changed")
+    await failNext(page, operation, signedOut)
+    await dialog.getByRole("button", { name: save }).click()
+    await expect(dialog.getByRole("alert")).toContainText("an earlier one may have been saved. Sign in again.")
+    await dialog.getByRole("button", { name: save }).click()
+    await expect(dialog).toHaveCount(0)
+  })
+}
+
+test("a new Designer scenario is shown by an intent that is no departure", shared, async ({ page }) => {
+  await page.goto("/designer-view.html")
+  await page.getByRole("button", { name: /New process/ }).first().click()
+  const dialog = page.getByRole("dialog")
+  for (const field of ["Title", "Business purpose", "Participant", "Trigger"]) await dialog.getByLabel(field, { exact: true }).fill("Return")
+  await dialog.getByRole("button", { name: "Create process" }).click()
+  await expect(heading(page, "Return")).toBeVisible()
+  expect(await intents(page)).toEqual([expect.stringMatching(/^show /)])
+  expect(await calls(page, "saveScenario")).toEqual([expect.objectContaining({ title: "Return", expectedVersion: null })])
+})
+
+for (const [name, address, evidence, items] of [
+  ["states", "unavailable", "Evidence is recorded on a PC.", "Work items are kept on a PC."],
+  ["lacks", "without=implementation&without=workItems", "Implementation evidence is not available here.", "Work items are not available here."],
+] as const)
+  test(`Designer says what its shell ${name} in place of evidence and work items, and calls neither`, shared, async ({ page }) => {
+    await page.goto("/designer-view.html?scenario=accept&" + address)
+    await page.getByRole("tab", { name: "Requirements" }).click()
+    await expect(page.getByText(evidence)).toBeVisible()
+    await expect(page.getByText("Preserve the quoted price.").first()).toBeVisible()
+    await expect(page.getByRole("button", { name: /evidence/i })).toHaveCount(0)
+    await expect(page.getByText(/Referenced work-items/)).toHaveCount(0)
+    await page.getByRole("tab", { name: "Work items" }).click()
+    const panel = page.getByRole("tabpanel", { name: "Work items" })
+    await expect(panel).toHaveText(items)
+    await expect(panel.getByRole("button")).toHaveCount(0)
+    for (const operation of ["implementation", "workItemProviders", "workItems"]) expect(await calls(page, operation)).toEqual([])
+  })
+
+test("Designer shows the source of a diagram without a renderer, and the drawing of the shell that brings one", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?scenario=accept")
+  await page.getByRole("tab", { name: "Process", exact: true }).click()
+  await expect(page.getByRole("figure").getByText("Order --> Quote")).toBeVisible()
+  await expect(page.getByRole("region", { name: "Process flow diagram" })).toHaveCount(0)
+  await page.goto("/designer-view.html?diagrams&scenario=accept")
+  await page.getByRole("tab", { name: "Process", exact: true }).click()
+  await expect(page.getByRole("region", { name: "Process flow diagram" }).getByText("Drawn")).toBeVisible()
+})
+
+test("a work item in Designer is an ordinary link without a host that opens it", shared, async ({ page }) => {
+  await page.goto("/designer-view.html?scenario=accept")
+  await page.getByRole("tab", { name: "Work items" }).click()
+  const link = page.getByRole("link", { name: /42/ })
+  await expect(link).toHaveAttribute("target", "_blank")
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer")
+  await expect(link).toHaveAttribute("href", "https://dev.azure.com/Sales/_workitems/edit/42")
+})
