@@ -2,8 +2,7 @@ import { ToolError } from "../src/tools/tool-client.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { callDesigner } from "../src/features/designer/designer-gateway.ts"
-import type { DesignerResults } from "../src/features/designer/designer-payloads.ts"
+import { callDesigner, type DesignerResults } from "../src/features/designer/gateway.ts"
 
 type Tool = keyof DesignerResults
 

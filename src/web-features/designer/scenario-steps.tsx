@@ -1,23 +1,27 @@
 import { useLayoutEffect } from "react"
-import type { EpicBridge as App } from "../../contracts/epic-module.ts"
 import { Pencil, Plus } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { Textarea } from "@epic/web-ui/components/textarea"
-import { designerReadUnavailable, useDesignerData } from "./designer-gateway"
-import type { ProcessStep as Step } from "./designer-payloads"
-import type { ScenarioScope } from "./scenario-model"
-import { saveStepDraft, useStepDraft, type StepDraft } from "./step-draft"
+import { useWrites } from "../host.tsx"
+import { designerReadUnavailable, useDesignerData } from "./designer-read.ts"
+import type { DesignerGateway } from "./gateway.ts"
+import type { ProcessStep as Step } from "./payloads.ts"
+import type { ScenarioScope } from "./scenario-model.ts"
+import { saveStepDraft, useStepDraft, type StepDraft } from "./step-draft.ts"
+import { SaveNotes } from "./save-notes.tsx"
 
-export function ScenarioSteps({ app, scope, flowId, onEditing }: {
-  app: App; scope: ScenarioScope; flowId: string; onEditing: (editing: boolean) => void
+export function ScenarioSteps({ gateway, scope, flowId, onEditing }: {
+  gateway: DesignerGateway; scope: ScenarioScope; flowId: string; onEditing: (editing: boolean) => void
 }) {
+  const allowed = useWrites("designer")("saveFlow")
   // The open editor is a draft in the workspace scope, so its text and its save outlive a remount of this page.
   // The held draft restores the page guard even when the editor opens on a different mount.
   const [draft, setDraft, held] = useStepDraft(scope, flowId)
   const open = held.dirty()
-  const [result, setResult, refreshError, readError] = useDesignerData(app, "designer_flow_read", { ...scope, flowId }, { retainOnUnavailable: open })
+  const [result, setResult, refreshError, readError] = useDesignerData(["flow", { ...scope, flowId }],
+    signal => gateway.flow({ ...scope, flowId }, { signal }), { retainOnUnavailable: open })
   const denied = readError !== undefined && !designerReadUnavailable(readError)
   const flow = result?.data
   const steps = flow?.steps.filter(step => !step.retiredAtUtc).sort((a, b) => a.position - b.position) ?? []
@@ -52,7 +56,7 @@ export function ScenarioSteps({ app, scope, flowId, onEditing }: {
   return <section className="space-y-4" aria-labelledby="process-steps">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 id="process-steps" className="text-lg font-semibold">Process steps</h3>
-      {flow && <Button type="button" size="sm" variant="outline" onClick={() => {
+      {flow && allowed && <Button type="button" size="sm" variant="outline" onClick={() => {
         setDraft({ flow: flow.flow, childPositions: flow.directChildPositions, steps })
       }}>
         {steps.length ? <Pencil aria-hidden /> : <Plus aria-hidden />}{steps.length ? "Edit steps" : "Add steps"}
@@ -60,14 +64,18 @@ export function ScenarioSteps({ app, scope, flowId, onEditing }: {
     </div>
     {stepList}
     {refreshError && <p role="alert" className="text-sm text-destructive">{refreshError}</p>}
-    {open && !denied && draft && <StepEditor draft={draft} onClose={close} onSave={() => void saveStepDraft(app, scope, held)}
+    {open && !denied && draft && <StepEditor draft={draft} allowed={allowed} onClose={close} onSave={() => void saveStepDraft(gateway, scope, held)}
+      uncertain={Boolean(gateway.idempotentWrites && !draft.saving && draft.attempt?.uncertain)}
       onSteps={change => setDraft(current => current && { ...current, steps: change(current.steps) })} />}
   </section>
 }
 
 /** Shows one open draft. The editor holds nothing of its own, so another instance shows the same text, save and error. */
-function StepEditor({ draft, onSteps, onSave, onClose }: {
+function StepEditor({ draft, allowed, uncertain, onSteps, onSave, onClose }: {
   draft: StepDraft
+  allowed: boolean
+  /** The steps may have been saved, and only the same request can tell. */
+  uncertain: boolean
   onSteps: (change: (current: Step[]) => Step[]) => void
   onSave: () => void
   onClose: () => void
@@ -93,7 +101,7 @@ function StepEditor({ draft, onSteps, onSave, onClose }: {
       </DialogHeader>
       <form onSubmit={event => { event.preventDefault(); onSave() }} className="flex min-h-0 flex-col gap-4">
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-1 pb-1">
-          {steps.map((step, index) => <fieldset key={step.id} disabled={saving} className="space-y-3 rounded-lg border p-3">
+          {steps.map((step, index) => <fieldset key={step.id} disabled={saving || uncertain} className="space-y-3 rounded-lg border p-3">
             <label className="grid gap-2 text-sm font-medium">Step {index + 1}
               <Input required value={step.label} onChange={event => editStep(step.id, { label: event.target.value })} />
             </label>
@@ -102,11 +110,13 @@ function StepEditor({ draft, onSteps, onSave, onClose }: {
             </label>
           </fieldset>)}
         </div>
-        <Button type="button" size="sm" variant="outline" className="self-start" disabled={saving} onClick={addStep}><Plus aria-hidden /> Add step</Button>
+        <Button type="button" size="sm" variant="outline" className="self-start" disabled={saving || uncertain} onClick={addStep}><Plus aria-hidden /> Add step</Button>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <SaveNotes allowed={allowed} uncertain={uncertain} />
         <DialogFooter className="shrink-0">
           <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-          <Button variant="contrast" type="submit" disabled={saving || !steps.length}>{saving ? "Saving…" : "Save steps"}</Button>
+          <Button variant="contrast" type="submit" disabled={saving || !allowed || !steps.length}>
+            {saving ? "Saving…" : uncertain ? "Retry same request" : "Save steps"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

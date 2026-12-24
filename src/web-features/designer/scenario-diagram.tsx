@@ -1,10 +1,10 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react"
-import type { ResourceReader } from "@epic/web-ui/diagram-renderer"
-import { createMermaidRenderer, type DiagramAppearance } from "@epic/web-ui/diagram-renderer"
+import { useMemo } from "react"
+import type { DiagramAppearance, RenderDiagram } from "@epic/web-ui/diagram-renderer"
 import { useMermaidPreview } from "@epic/web-ui/components/mermaid-preview"
 import { useTheme } from "@epic/web-ui/components/theme-provider"
 import type { Theme } from "@epic/web-ui/theme"
 import { Card, CardContent } from "@epic/web-ui/components/card"
+import { useHostCapabilities } from "../host.tsx"
 
 function diagramAppearance(theme: Theme): DiagramAppearance {
   const dark = theme === "dark"
@@ -27,21 +27,18 @@ function diagramAppearance(theme: Theme): DiagramAppearance {
   }
 }
 
-const ScenarioDiagramRenderer = createContext<ReturnType<typeof createMermaidRenderer> | undefined>(undefined)
-
-export function ScenarioDiagramProvider({ app, children }: { app: ResourceReader; children: ReactNode }) {
-  const render = useMemo(() => createMermaidRenderer(app, diagramAppearance), [app])
-  return <ScenarioDiagramRenderer.Provider value={render}>{children}</ScenarioDiagramRenderer.Provider>
-}
-
-function useScenarioDiagramRenderer() {
-  const render = useContext(ScenarioDiagramRenderer)
-  if (!render) throw new Error("A scenario diagram needs a ScenarioDiagramProvider.")
-  return render
-}
-
+/** The drawing where the shell can make one, and the source everywhere. */
 export function ScenarioDiagram({ source }: { source: string }) {
-  const render = useScenarioDiagramRenderer()
+  const { diagrams } = useHostCapabilities()
+  const render = useMemo(() => diagrams?.(diagramAppearance), [diagrams])
+  if (render) return <DrawnDiagram render={render} source={source} />
+  return <figure className="min-w-0 space-y-2">
+    <figcaption className="text-sm font-medium text-muted-foreground">Diagram source</figcaption>
+    <pre className="max-h-96 overflow-auto rounded-lg border bg-muted p-3 text-sm"><code>{source}</code></pre>
+  </figure>
+}
+
+function DrawnDiagram({ render, source }: { render: RenderDiagram; source: string }) {
   const { theme } = useTheme()
   const { preview, status } = useMermaidPreview(render, source, theme, "Process flow diagram")
 

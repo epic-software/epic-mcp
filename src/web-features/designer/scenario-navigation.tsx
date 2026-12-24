@@ -2,7 +2,8 @@ import { Children, Fragment, useId, useState, type DragEvent, type KeyboardEvent
 import { ChevronRight, Plus } from "lucide-react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@epic/web-ui/components/collapsible"
 import { SidebarMenu, SidebarMenuItem, SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem } from "@epic/web-ui/components/sidebar-menu"
-import { scenarioBlocks, scenarioMoveOrder, type Scenario, type ScenarioSection } from "./scenario-model"
+import { useWrites } from "../host.tsx"
+import { scenarioBlocks, scenarioMoveOrder, type Scenario, type ScenarioSection } from "./scenario-model.ts"
 
 const menuRow = "h-auto min-h-8 w-full translate-x-0 cursor-pointer py-1.5 text-start whitespace-normal"
 const dropMarker = "relative before:pointer-events-none before:absolute before:inset-x-0 before:z-10 before:h-0.5 before:rounded-full before:bg-ring before:opacity-0 data-[drop]:before:opacity-100 data-[drop=before]:before:top-0 data-[drop=after]:before:bottom-0"
@@ -121,7 +122,9 @@ export function ScenarioNavigation({ sections, selected, onSelect, onCreate, onO
   orderError?: string
 }) {
   const instructions = useId()
-  const disabled = editing || savingOrder
+  const may = useWrites("designer")
+  const mayReorder = may("reorderScenarios")
+  const disabled = editing || savingOrder || !mayReorder
   const drag = useScenarioDrop(disabled, onOrder)
 
   function scenarioItem(section: ScenarioSection, scenario: Scenario, group: string, peers: string[]) {
@@ -155,7 +158,7 @@ export function ScenarioNavigation({ sections, selected, onSelect, onCreate, onO
 
   return <nav aria-label="Scenarios" className="space-y-2 border-t px-3 py-4">
     <h2 className="px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Scenario's</h2>
-    <p id={instructions} className="sr-only">Drag the scenario or press Alt with the up or down arrow key to reorder it within its section or group.</p>
+    {mayReorder && <p id={instructions} className="sr-only">Drag the scenario or press Alt with the up or down arrow key to reorder it within its section or group.</p>}
     <p role="status" className={savingOrder ? "px-2 text-xs text-muted-foreground" : "sr-only"}>
       {savingOrder ? "Saving scenario order…" : savedOrder ? "Scenario order saved." : ""}
     </p>
@@ -176,14 +179,14 @@ export function ScenarioNavigation({ sections, selected, onSelect, onCreate, onO
               {subpages.map(scenario => scenarioItem(section, scenario, group, peers))}
             </ScenarioBranch>
           })}
-          <SidebarMenuSubItem>
+          {may("createScenario") && <SidebarMenuSubItem>
             <SidebarMenuSubButton className={`${menuRow} text-muted-foreground`}>
               <button type="button" aria-label={section.title ? `New process in ${section.title}` : "New process"}
                 disabled={savingOrder} onClick={() => onCreate(section)}>
                 <Plus aria-hidden /> New process
               </button>
             </SidebarMenuSubButton>
-          </SidebarMenuSubItem>
+          </SidebarMenuSubItem>}
         </>
         return section.title
           ? <ScenarioBranch key={section.title} title={section.title} section

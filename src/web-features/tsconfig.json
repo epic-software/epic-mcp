@@ -28,6 +28,7 @@
   "include": [
     "*.ts",
     "*.tsx",
-    "backlog"
+    "backlog",
+    "designer"
   ]
 }

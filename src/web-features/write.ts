@@ -19,3 +19,37 @@ export async function sendWrite<T>(send: () => Promise<T>, repeat: boolean): Pro
       { cause: failure, code: failure.code, writeOutcome: "Unknown", member: failure.member })
   }
 }
+
+/** One edit from its first request until a confirmation, over any number of attempts. */
+export interface WriteAttempt {
+  /** Whether an earlier request of this edit may have been saved. */
+  readonly uncertain: boolean
+  /**
+   * Sends the edit with its operation ID. An identical body after an unknown outcome is a repeat and keeps the ID. Another body, or
+   * an edit after a refusal, gets a new one. Once a request ended unknown, only a confirmation settles the edit: see `sendWrite`.
+   */
+  send<Body extends object, Result>(body: Body, send: (request: Body & { operationId: string }) => Promise<Result>): Promise<Result>
+  /** Forgets the earlier requests, for a caller that read back what the server holds. */
+  settle(): void
+}
+
+export function createWriteAttempt(): WriteAttempt {
+  let open: { body: string; operationId: string } | undefined
+  return {
+    get uncertain() { return open !== undefined },
+    async send(body, send) {
+      const repeat = open !== undefined
+      const content = JSON.stringify(body)
+      const operationId = open?.body === content ? open.operationId : crypto.randomUUID()
+      try {
+        const result = await sendWrite(() => send({ ...body, operationId }), repeat)
+        open = undefined
+        return result
+      } catch (failure) {
+        if (!refused(failure)) open = { body: content, operationId }
+        throw failure
+      }
+    },
+    settle() { open = undefined },
+  }
+}

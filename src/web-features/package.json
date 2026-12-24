@@ -72,7 +72,32 @@
       "epic-source": "./backlog/fixtures/*.json",
       "default": "./dist/backlog/fixtures/*.json"
     },
-    "./backlog/typography.css": "./backlog/typography.css"
+    "./backlog/typography.css": "./backlog/typography.css",
+    "./designer": {
+      "epic-source": "./designer/designer.tsx",
+      "types": "./dist/designer/designer.d.ts",
+      "default": "./dist/designer/designer.js"
+    },
+    "./designer/gateway": {
+      "epic-source": "./designer/gateway.ts",
+      "types": "./dist/designer/gateway.d.ts",
+      "default": "./dist/designer/gateway.js"
+    },
+    "./designer/payloads": {
+      "epic-source": "./designer/payloads.ts",
+      "types": "./dist/designer/payloads.d.ts",
+      "default": "./dist/designer/payloads.js"
+    },
+    "./designer/scenario-model": {
+      "epic-source": "./designer/scenario-model.ts",
+      "types": "./dist/designer/scenario-model.d.ts",
+      "default": "./dist/designer/scenario-model.js"
+    },
+    "./designer/step-draft": {
+      "epic-source": "./designer/step-draft.ts",
+      "types": "./dist/designer/step-draft.d.ts",
+      "default": "./dist/designer/step-draft.js"
+    }
   },
   "files": [
     "dist",

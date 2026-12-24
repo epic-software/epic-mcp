@@ -1,11 +1,13 @@
 import { dictionary, flag, list, nullable, number, oneOf, shape, text, type Parser } from "@epic/web-ui/payload"
 import type { Scenario, ScenarioNarrative, ScenarioPlacement } from "./scenario-model.ts"
-import type { WorkspaceIdentity } from "../../contracts/epic-module.ts"
+import { GatewayError } from "../errors.ts"
 
-// The Designer tool results the app reads, with one parser per tool. The types mirror the C# records in
+// The answers of the Designer gateway, with one parser per operation. The types mirror the C# records in
 // Epic.Designer.Contracts: a member the server can leave empty is written as null, never left out.
 
+export type WorkspaceList = { workspaces: { id: string; code: string; name: string }[] }
 export type ContextDefinition = { id: string; name: string; purpose: string }
+export type DomainList = { domains: ContextDefinition[] }
 
 export type ProcessStep = { id: string; label: string; description: string; position: number }
 export type FlowResult = {
@@ -21,6 +23,8 @@ export type ImplementationUpdate = {
   assessment: "Implemented" | "Partial" | "NoImplementationFound"
   summary: string
   gaps: string | null
+  /** When the assessment was recorded. No view shows it yet. */
+  recordedAtUtc: string
   earlierRequirementWording: boolean
   earlierStepWording: boolean
 }
@@ -36,10 +40,10 @@ export type TraceStep = { id: string; processFlowId: string; label: string; posi
 
 export type WorkItem = { displayKey: string; title: string; url: string; organization: string }
 export type WorkItemReference = { referenceId: string; item: WorkItem | null }
-type WorkItemLinks = { references: WorkItemReference[] }
-type WorkItemProviders = { connections: { id: string; provider: string; serviceUrl: string }[] }
+export type WorkItemLinks = { references: WorkItemReference[] }
+export type WorkItemProviders = { connections: { id: string; provider: string; serviceUrl: string }[] }
 
-type ScenarioTrace = {
+export type ScenarioTrace = {
   flows: TraceFlow[]
   steps: TraceStep[]
   requirements: RequirementLink[]
@@ -47,7 +51,7 @@ type ScenarioTrace = {
   requirementWorkItems: Record<string, WorkItemReference[]>
 }
 
-type ImplementationDetail = {
+export type ImplementationDetail = {
   locations: {
     relativePath: string
     archiveEntryPath: string | null
@@ -59,24 +63,7 @@ type ImplementationDetail = {
   }[]
 }
 
-type ScenarioList = { scenarios: Scenario[] }
-
-/** What each Designer tool the app calls returns. */
-export type DesignerResults = {
-  designer_workspace_list: { workspaces: WorkspaceIdentity[] }
-  designer_domain_list: { domains: ContextDefinition[] }
-  designer_scenario_list: ScenarioList
-  designer_scenario_reorder: ScenarioList
-  designer_scenario_save: Scenario
-  designer_flow_read: FlowResult
-  designer_flow_save: FlowResult
-  designer_scenario_trace: ScenarioTrace
-  designer_implementation_update_read: ImplementationDetail
-  designer_work_item_provider_list: WorkItemProviders
-  designer_scenario_work_item_list: WorkItemLinks
-  designer_scenario_work_item_link: WorkItemReference
-  designer_scenario_work_item_unlink: { removed: true }
-}
+export type ScenarioList = { scenarios: Scenario[] }
 
 // The app also builds a placement and a narrative for a save, so their types leave members optional.
 // The server writes every one of them.
@@ -123,20 +110,31 @@ const implementationUpdate = shape<ImplementationUpdate>({
   assessment: oneOf("Implemented", "Partial", "NoImplementationFound"),
   summary: text,
   gaps: nullable(text),
+  recordedAtUtc: text,
   earlierRequirementWording: flag,
   earlierStepWording: flag,
 })
-const scenarioTrace = shape<ScenarioTrace>({
-  flows: list(shape<TraceFlow>({ id: text, name: text, parentFlowId: nullable(text), position: nullable(number) })),
-  steps: list(shape<TraceStep>({ id: text, processFlowId: text, label: text, position: number })),
-  requirements: list(shape<RequirementLink>({
-    stepId: text,
-    requirement: shape<RequirementLink["requirement"]>({ id: text, description: text }),
-    latestUpdates: list(implementationUpdate),
-  })),
-  evidenceUnavailable: flag,
-  requirementWorkItems: dictionary(list(workItemReference)),
-})
+
+/** Reads a member that the server does not have as the value that stands for nothing. */
+const none = <T>(value: T): Parser<T> => () => value
+
+/**
+ * The parser of a trace. A server without implementation evidence or without work items has nothing to send for those members.
+ * Its adapter says so here, and the trace then has none of them, whatever the answer holds.
+ */
+export function traceParser({ implementation = true, workItems = true } = {}): Parser<ScenarioTrace> {
+  return shape<ScenarioTrace>({
+    flows: list(shape<TraceFlow>({ id: text, name: text, parentFlowId: nullable(text), position: nullable(number) })),
+    steps: list(shape<TraceStep>({ id: text, processFlowId: text, label: text, position: number })),
+    requirements: list(shape<RequirementLink>({
+      stepId: text,
+      requirement: shape<RequirementLink["requirement"]>({ id: text, description: text }),
+      latestUpdates: implementation ? list(implementationUpdate) : none([]),
+    })),
+    evidenceUnavailable: implementation ? flag : none(false),
+    requirementWorkItems: workItems ? dictionary(list(workItemReference)) : none({}),
+  })
+}
 
 const implementationDetail = shape<ImplementationDetail>({
   locations: list(shape<ImplementationDetail["locations"][number]>({
@@ -150,23 +148,37 @@ const implementationDetail = shape<ImplementationDetail>({
   })),
 })
 
-/** One parser per Designer tool. A tool without a parser does not compile, and neither does a call to it. */
-export const designerParsers: { [K in keyof DesignerResults]: Parser<DesignerResults[K]> } = {
-  designer_workspace_list: shape({ workspaces: list(shape({ id: text, code: text, name: text })) }),
-  designer_domain_list: shape<DesignerResults["designer_domain_list"]>({
-    domains: list(shape<ContextDefinition>({ id: text, name: text, purpose: text })),
-  }),
-  designer_scenario_list: scenarioList,
-  designer_scenario_reorder: scenarioList,
-  designer_scenario_save: scenario,
-  designer_flow_read: flowResult,
-  designer_flow_save: flowResult,
-  designer_scenario_trace: scenarioTrace,
-  designer_implementation_update_read: implementationDetail,
-  designer_work_item_provider_list: shape<WorkItemProviders>({
+/**
+ * The parser of the answer envelope of each operation. Every adapter reads its answers with these, so a payload becomes a
+ * domain value in one place. An envelope of Designer is the value itself.
+ */
+export const designerParsers = {
+  workspaces: shape<WorkspaceList>({ workspaces: list(shape({ id: text, code: text, name: text })) }),
+  domains: shape<DomainList>({ domains: list(shape<ContextDefinition>({ id: text, name: text, purpose: text })) }),
+  scenarios: scenarioList,
+  flow: flowResult,
+  trace: traceParser(),
+  implementation: implementationDetail,
+  workItemProviders: shape<WorkItemProviders>({
     connections: list(shape<WorkItemProviders["connections"][number]>({ id: text, provider: text, serviceUrl: text })),
   }),
-  designer_scenario_work_item_list: shape<WorkItemLinks>({ references: list(workItemReference) }),
-  designer_scenario_work_item_link: workItemReference,
-  designer_scenario_work_item_unlink: shape<DesignerResults["designer_scenario_work_item_unlink"]>({ removed: oneOf(true) }),
+  workItems: shape<WorkItemLinks>({ references: list(workItemReference) }),
+  saveScenario: scenario,
+  reorderScenarios: scenarioList,
+  saveFlow: flowResult,
+  linkWorkItem: workItemReference,
+  unlinkWorkItem: shape<{ removed: true }>({ removed: oneOf(true) }),
+}
+export type DesignerOperation = keyof typeof designerParsers
+
+/** An answer about another scenario than the requested one confirms nothing. */
+export function confirmedScenario(saved: Scenario, id: string) {
+  if (saved.id !== id) throw new GatewayError("invalid-response", "Designer returned a different scenario.")
+  return saved
+}
+
+/** An answer about another flow than the requested one confirms nothing. */
+export function confirmedFlow(result: FlowResult, id: string) {
+  if (result.flow.id !== id) throw new GatewayError("invalid-response", "Designer returned a different process flow.")
+  return result
 }

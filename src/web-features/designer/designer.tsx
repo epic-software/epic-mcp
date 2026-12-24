@@ -4,42 +4,69 @@ import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Page } from "@epic/web-ui/chrome/page"
 import { DraftGuard, usePageHome } from "@epic/web-ui/chrome/leave-guard"
-import type { EpicBridge as App, WorkspaceIdentity } from "../../contracts/epic-module.ts"
-import type { Scope } from "@epic/web-ui/scope"
-import { href, navigate, navigateHash } from "@epic/web-ui/router"
-import { callDesigner, DesignerRefreshContext, useDesignerData } from "./designer-gateway"
-import type { ContextDefinition } from "./designer-payloads"
-import { ScenarioNavigation } from "./scenario-navigation"
-import { ScenarioEditor } from "./scenario-editor"
-import { ScenarioDetail } from "./scenario-detail"
-import { ScenarioDiagramProvider } from "./scenario-diagram"
-import { scenarioSections, type Scenario, type ScenarioPlacement, type ScenarioScope, type ScenarioSection } from "./scenario-model"
-import { DesignerScope } from "./step-draft"
 import { useDeferredPage } from "@epic/web-ui/deferred-page"
-import { designerContext, designerScenario } from "./routes"
+import type { Scope } from "@epic/web-ui/scope"
+import { errorMessage } from "../errors.ts"
+import { useWrites } from "../host.tsx"
+import { createWriteAttempt, type WriteAttempt } from "../write.ts"
+import { useAbsence } from "./absence.ts"
+import { DesignerRefreshContext, useDesignerData } from "./designer-read.ts"
+import type { DesignerGateway } from "./gateway.ts"
+import type { ContextDefinition } from "./payloads.ts"
+import { ScenarioNavigation } from "./scenario-navigation.tsx"
+import { ScenarioEditor } from "./scenario-editor.tsx"
+import { ScenarioDetail } from "./scenario-detail.tsx"
+import { scenarioSections, type Scenario, type ScenarioPlacement, type ScenarioScope, type ScenarioSection } from "./scenario-model.ts"
+import { DesignerScope } from "./step-draft.ts"
 
-type DesignerViewProps = {
-  app: App
-  workspace: WorkspaceIdentity
-  /** The scope of this workspace. The drafts that outlive a Designer page are held there. */
-  workspaceScope: Scope
-  contextId?: string
+/** Where the reader is. It is plain data, so a shell can keep it in memory or in an address. The IDs are free text. */
+export interface DesignerLocation {
+  workspaceId: string
+  /** The open context definition. Without it a workspace with a single context opens that one, and any other asks for a choice. */
+  domainId?: string
+  /** The open scenario. Without it the context opens with its first scenario. */
   scenarioId?: string
+}
+
+export type DesignerDomainLocation = Required<Pick<DesignerLocation, "workspaceId" | "domainId">>
+export type DesignerScenarioLocation = Required<DesignerLocation>
+
+/** What the view asks of the shell. The shell answers by passing another location. */
+export interface DesignerNavigation {
+  /** The person chose another context definition. */
+  openDomain(to: DesignerDomainLocation): void
+  /** The person chose a scenario. */
+  openScenario(to: DesignerScenarioLocation): void
+  /**
+   * The view names the scenario that it shows now: the one that was just saved, or the first one before a new order can replace
+   * it. The person did not leave a page, so a shell with a history replaces the current entry and asks about no draft.
+   */
+  showScenario(to: DesignerScenarioLocation): void
+}
+
+export interface DesignerProps {
+  gateway: DesignerGateway
+  location: DesignerLocation
+  navigation: DesignerNavigation
+  /** The scope of this workspace. The drafts that outlive a Designer page are held there. The shell ends it with the workspace. */
+  workspaceScope: Scope
+  /** What a person can do about a workspace without context definitions, in the words of the shell. */
+  emptyGuidance?: ReactNode
 }
 type ScenarioDraft = { id: string; scenario?: Scenario; placement?: ScenarioPlacement }
 
-export function DesignerView(props: DesignerViewProps) {
+export function Designer(props: DesignerProps) {
   const [refresh, setRefresh] = useState(0)
   return <DesignerScope.Provider value={props.workspaceScope}><DesignerRefreshContext.Provider value={refresh}>
-    <ScenarioDiagramProvider app={props.app}>
-      <DesignerWorkspace {...props} onRefresh={() => setRefresh(revision => revision + 1)} />
-    </ScenarioDiagramProvider>
+    <DesignerWorkspace {...props} onRefresh={() => setRefresh(revision => revision + 1)} />
   </DesignerRefreshContext.Provider></DesignerScope.Provider>
 }
 
-function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }: DesignerViewProps & { onRefresh: () => void }) {
+function DesignerWorkspace({ gateway, location, navigation, emptyGuidance, onRefresh }: DesignerProps & { onRefresh: () => void }) {
+  const { workspaceId, domainId: contextId, scenarioId } = location
   const [editingContextId, setEditingContextId] = useState<string>()
-  const [result, , refreshError] = useDesignerData(app, "designer_domain_list", { workspaceId: workspace.id }, { retainOnUnavailable: true })
+  const [result, , refreshError] = useDesignerData(["domains", { workspaceId }],
+    signal => gateway.domains({ workspaceId }, { signal }), { retainOnUnavailable: true })
   const contexts = result?.data?.domains ?? []
   const routedId = contextId ?? (contexts.length === 1 ? contexts[0].id : undefined)
   const editing = editingContextId !== undefined && contexts.some(context => context.id === editingContextId)
@@ -53,7 +80,7 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
     <RefreshCw aria-hidden />
   </Button>
   const selector = (editing = false) => <aside aria-label="Context definitions" className="min-w-0 p-3">
-    <Select value={active?.id ?? ""} onValueChange={contextId => navigate(designerContext, { contextId })} disabled={editing || contexts.length === 0}>
+    <Select value={active?.id ?? ""} onValueChange={domainId => navigation.openDomain({ workspaceId, domainId })} disabled={editing || contexts.length === 0}>
       <SelectTrigger aria-label="Context definition" className="w-full min-w-0 bg-background">
         <SelectValue placeholder="Select context definition" />
       </SelectTrigger>
@@ -63,8 +90,8 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
     </Select>
   </aside>
 
-  if (active) return <><DraftGuard label="Designer" dirty={editing} /><DesignerContext key={active.id} app={app} context={active} scenarioId={editing ? shown.scenarioId : scenarioId}
-    scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} actions={actions} refreshError={refreshError}
+  if (active) return <><DraftGuard label="Designer" dirty={editing} /><DesignerContext key={active.id} gateway={gateway} navigation={navigation} context={active} scenarioId={editing ? shown.scenarioId : scenarioId}
+    scope={{ workspaceId, domainId: active.id }} selector={selector} actions={actions} refreshError={refreshError}
     onEditing={onEditing} /></>
 
   const error = result?.error
@@ -76,15 +103,15 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
         : !result ? <p role="status" className="mt-3 text-sm text-muted-foreground">Loading Designer…</p>
         : contextId ? <p role="alert" className="mt-3 text-sm text-destructive">The requested context definition is unavailable.</p>
         : contexts.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">
-          No context definitions in this workspace. Run <code>designer_domain_save</code> for this workspace in your MCP client,
-          then refresh Designer to create a process.
+          No context definitions in this workspace.{emptyGuidance && <> {emptyGuidance}</>}
         </p> : null}
     </section>
   </Page>
 }
 
-function DesignerContext({ app, context, scope, selector, actions, refreshError, scenarioId, onEditing }: {
-  app: App
+function DesignerContext({ gateway, navigation, context, scope, selector, actions, refreshError, scenarioId, onEditing }: {
+  gateway: DesignerGateway
+  navigation: DesignerNavigation
   context: ContextDefinition
   scope: ScenarioScope
   selector: (editing?: boolean) => ReactNode
@@ -93,10 +120,12 @@ function DesignerContext({ app, context, scope, selector, actions, refreshError,
   refreshError?: string
   onEditing: (editing: boolean) => void
 }) {
-  const [result, setResult] = useDesignerData(app, "designer_scenario_list", scope)
+  const [result, setResult] = useDesignerData(["scenarios", scope], signal => gateway.scenarios(scope, { signal }))
   // The work-item providers of the workspace decide whether a scenario shows work items. They are read
   // once here and not for every scenario, so the tabs stay the same from one scenario to the next.
-  const [workItemProviders] = useDesignerData(app, "designer_work_item_provider_list", { workspaceId: scope.workspaceId })
+  const workItems = useAbsence(gateway).workItems ? undefined : gateway.workItems
+  const [workItemProviders] = useDesignerData(["workItemProviders", { workspaceId: scope.workspaceId }],
+    signal => workItems!.providers({ workspaceId: scope.workspaceId }, { signal }), { enabled: workItems !== undefined })
   const scenarios = result?.data?.scenarios ?? []
   const [editor, setEditor] = useState<ScenarioDraft>()
   const editing = Boolean(editor)
@@ -108,15 +137,17 @@ function DesignerContext({ app, context, scope, selector, actions, refreshError,
   }, [])
   const [orderStatus, setOrderStatus] = useState<{ kind: "saving" | "saved" } | { kind: "error"; message: string }>()
   const orderInFlight = useRef(false)
+  const orderAttempts = useRef(new Map<string, WriteAttempt>())
+  const mayReorder = useWrites("designer")("reorderScenarios")
   const sections = scenarioSections(scenarios)
   const scenario = scenarioId ? scenarios.find(item => item.id === scenarioId) : sections[0]?.scenarios[0]
 
   function selectScenario(id: string) {
-    navigate(designerScenario, { contextId: context.id, scenarioId: id })
+    navigation.openScenario({ ...scope, scenarioId: id })
   }
 
   function showScenario(id: string) {
-    navigateHash(href(designerScenario, { contextId: context.id, scenarioId: id }), true)
+    navigation.showScenario({ ...scope, scenarioId: id })
   }
 
   function edit(draft: ScenarioDraft | undefined) {
@@ -144,21 +175,25 @@ function DesignerContext({ app, context, scope, selector, actions, refreshError,
   }
 
   async function reorder(section: ScenarioSection, ordered: Scenario[]) {
-    if (orderInFlight.current || editor) return
+    if (orderInFlight.current || editor || !mayReorder) return
     // Without a scenario in the route, the first scenario is shown, and the new order could replace it.
     if (!scenarioId && scenario) showScenario(scenario.id)
     orderInFlight.current = true
     setOrderStatus({ kind: "saving" })
+    const attempt = orderAttempts.current.get(section.title) ?? createWriteAttempt()
+    orderAttempts.current.set(section.title, attempt)
     try {
       const request = { ...scope, section: section.title, order: ordered.map(item => ({ id: item.id, expectedVersion: item.version })) }
-      const saved = await callDesigner(app, "designer_scenario_reorder", { request })
+      const saved = await attempt.send(request, sent => gateway.reorderScenarios(sent))
       updateScenarios(saved.scenarios)
       setOrderStatus({ kind: "saved" })
     } catch (failure) {
-      let message = failure instanceof Error ? failure.message : "Scenario order could not be saved."
+      let message = errorMessage(failure, "Scenario order could not be saved.")
       try {
-        const refreshed = await callDesigner(app, "designer_scenario_list", scope)
+        const refreshed = await gateway.scenarios(scope)
         updateScenarios(refreshed.scenarios)
+        // The order that the server holds is on screen, whether or not it is the one that was sent.
+        attempt.settle()
       } catch {
         message += " Reload Designer before trying again."
       }
@@ -184,7 +219,7 @@ function DesignerContext({ app, context, scope, selector, actions, refreshError,
     </div>} crumbs={[{ title: context.name }, ...(scenario ? [{ title: scenario.title }] : [])]}>
     <div inert={editing}>
       {refreshError && <p role="alert" className="px-5 pt-4 text-sm text-destructive">{refreshError}</p>}
-      {scenario ? <ScenarioDetail key={scenario.id} app={app} scope={scope} scenario={scenario} workItemProviders={workItemProviders}
+      {scenario ? <ScenarioDetail key={scenario.id} gateway={gateway} scope={scope} scenario={scenario} workItemProviders={workItemProviders}
         onSaved={updateScenario} onEdit={() => edit({ id: scenario.id, scenario })} onStepEditing={onEditing} />
         : <section className="p-5 sm:p-6">
             <h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">{context.name}</h1>
@@ -195,6 +230,6 @@ function DesignerContext({ app, context, scope, selector, actions, refreshError,
           </section>}
     </div>
 
-    {editor && <ScenarioEditor key={`editor-${editor.id}`} app={app} scope={scope} draft={editor} onClose={() => edit(undefined)} onSaved={saved} />}
+    {editor && <ScenarioEditor key={`editor-${editor.id}`} gateway={gateway} scope={scope} draft={editor} onClose={() => edit(undefined)} onSaved={saved} />}
   </Page>
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { showsWorkItems } from "../src/features/designer/scenario-model.ts"
+import { showsWorkItems } from "@epic/web-features/designer/scenario-model"
 
 const boards = { id: "connection", provider: "AzureDevOps", serviceUrl: "https://dev.azure.com/example" }
 

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import type { EpicBridge as App } from "../../contracts/epic-module.ts"
 import { ChevronDown, FileCode2, GitBranch } from "lucide-react"
 import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
@@ -8,10 +7,15 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@epic/web-u
 import { CopyButton } from "@epic/web-ui/components/copy-button"
 import { Textarea } from "@epic/web-ui/components/textarea"
 import { highlightCode } from "@epic/web-ui/code-highlighting"
-import { useDesignerData } from "./designer-gateway"
-import type { ImplementationUpdate, TraceFlow, TraceStep } from "./designer-payloads"
-import { ReferencedWorkItems } from "./scenario-work-items"
-import type { ScenarioScope } from "./scenario-model"
+import { useAbsence } from "./absence.ts"
+import { useDesignerData } from "./designer-read.ts"
+import type { DesignerGateway } from "./gateway.ts"
+import type { ImplementationUpdate, TraceFlow, TraceStep } from "./payloads.ts"
+import { ReferencedWorkItems } from "./scenario-work-items.tsx"
+import type { ScenarioScope } from "./scenario-model.ts"
+
+/** Reads the code behind an update. Only a gateway with implementation evidence has it. */
+type ReadImplementation = NonNullable<DesignerGateway["implementation"]>
 
 const assessmentStatuses: Record<ImplementationUpdate["assessment"], { label: string; tone: string }> = {
   Implemented: { label: "Implemented", tone: "text-positive" },
@@ -50,8 +54,10 @@ function inProcessOrder(flows: TraceFlow[], steps: TraceStep[]) {
   return ordered
 }
 
-export function ScenarioRequirements({ app, scope, scenarioId }: { app: App; scope: ScenarioScope; scenarioId: string }) {
-  const [result] = useDesignerData(app, "designer_scenario_trace", { ...scope, scenarioId })
+export function ScenarioRequirements({ gateway, scope, scenarioId }: { gateway: DesignerGateway; scope: ScenarioScope; scenarioId: string }) {
+  const [result] = useDesignerData(["trace", { ...scope, scenarioId }], signal => gateway.trace({ ...scope, scenarioId }, { signal }))
+  const absent = useAbsence(gateway)
+  const implementation = absent.implementation ? undefined : gateway.implementation
   if (!result) return <p role="status" className="text-sm text-muted-foreground">Loading requirements…</p>
   if (result.error !== undefined) return <p role="alert" className="text-sm text-destructive">{result.error}</p>
 
@@ -67,7 +73,7 @@ export function ScenarioRequirements({ app, scope, scenarioId }: { app: App; sco
       <strong className="font-semibold text-foreground tabular-nums">{count}</strong> {count === 1 ? "requirement" : "requirements"} linked to{" "}
       <strong className="font-semibold text-foreground tabular-nums">{byStep.size}</strong> {byStep.size === 1 ? "process step" : "process steps"}
     </p>
-    {evidenceUnavailable
+    {absent.implementation ? <p className="text-sm text-muted-foreground">{absent.implementation}</p> : evidenceUnavailable
       ? <p role="status" className="text-sm text-muted-foreground">Some implementation evidence could not be loaded.</p>
       : requirements.every(link => !link.latestUpdates.length) &&
         <p className="text-sm text-muted-foreground">No implementation updates are available for this scenario.</p>}
@@ -85,9 +91,9 @@ export function ScenarioRequirements({ app, scope, scenarioId }: { app: App; sco
                 <Badge variant="outline" className="bg-muted/35 font-mono">{link.requirement.id}</Badge>
                 <div className="min-w-0 space-y-3 text-sm">
                   <p className="wrap-anywhere whitespace-pre-wrap leading-6">{link.requirement.description}</p>
-                  <ReferencedWorkItems app={app} references={requirementWorkItems[link.requirement.id]} />
-                  {link.latestUpdates.map(update =>
-                    <RequirementEvidence key={update.id} app={app} workspaceId={scope.workspaceId} update={update} />)}
+                  {!absent.workItems && <ReferencedWorkItems references={requirementWorkItems[link.requirement.id]} />}
+                  {implementation && link.latestUpdates.map(update =>
+                    <RequirementEvidence key={update.id} read={implementation} workspaceId={scope.workspaceId} update={update} />)}
                 </div>
               </li>)}
           </ul>
@@ -96,8 +102,8 @@ export function ScenarioRequirements({ app, scope, scenarioId }: { app: App; sco
   </div>
 }
 
-function RequirementEvidence({ app, workspaceId, update }: {
-  app: App; workspaceId: string; update: ImplementationUpdate
+function RequirementEvidence({ read, workspaceId, update }: {
+  read: ReadImplementation; workspaceId: string; update: ImplementationUpdate
 }) {
   const [open, setOpen] = useState(false)
   const { baseline } = update
@@ -142,13 +148,13 @@ function RequirementEvidence({ app, workspaceId, update }: {
           <dd><time dateTime={baseline.scannedAtUtc}>{new Date(baseline.scannedAtUtc).toLocaleString()}</time></dd>
         </div>
       </dl>
-      {open && <CodeLocations app={app} workspaceId={workspaceId} updateId={update.id} />}
+      {open && <CodeLocations read={read} workspaceId={workspaceId} updateId={update.id} />}
     </CollapsibleContent>
   </Collapsible>
 }
 
-function CodeLocations({ app, workspaceId, updateId }: { app: App; workspaceId: string; updateId: string }) {
-  const [result] = useDesignerData(app, "designer_implementation_update_read", { workspaceId, updateId })
+function CodeLocations({ read, workspaceId, updateId }: { read: ReadImplementation; workspaceId: string; updateId: string }) {
+  const [result] = useDesignerData(["implementation", { workspaceId, updateId }], signal => read({ workspaceId, updateId }, { signal }))
   if (!result) return <p role="status" className="text-xs text-muted-foreground">Loading code evidence…</p>
   if (result.error !== undefined) return <p role="alert" className="text-xs text-destructive">{result.error}</p>
   if (!result.data.locations.length) return <p className="text-xs text-muted-foreground">No code excerpts in this update.</p>
@@ -201,7 +207,7 @@ function HighlightedExcerpt({ path, excerpt }: { path: string; excerpt: string }
         <Button type="button" size="sm" variant="outline" aria-label="Next excerpt page"
           aria-disabled={page >= pages.length - 1} onClick={() => setPage(current => Math.min(pages.length - 1, current + 1))}>Next</Button>
       </div> : <span />}
-      <CopyButton text={excerpt} label={"Copy full excerpt from " + path} onUnavailable={() => {
+      <CopyButton text={excerpt} label={`Copy full excerpt from ${path}`} onUnavailable={() => {
         if (manualCopy) {
           copyField.current?.focus()
           copyField.current?.select()
@@ -212,9 +218,9 @@ function HighlightedExcerpt({ path, excerpt }: { path: string; excerpt: string }
     </div>
     {manualCopy && <label className="grid gap-2 p-3 text-xs">
       The browser blocked clipboard access. Copy the selected text manually.
-      <Textarea ref={copyField} aria-label={"Full excerpt from " + path} readOnly value={excerpt} rows={6} className="font-mono" />
+      <Textarea ref={copyField} aria-label={`Full excerpt from ${path}`} readOnly value={excerpt} rows={6} className="font-mono" />
     </label>}
-    <pre tabIndex={0} aria-label={"Code excerpt from " + path}
+    <pre tabIndex={0} aria-label={`Code excerpt from ${path}`}
       className="max-h-96 overflow-auto bg-code-background p-3 font-mono text-xs leading-6 text-code-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
       <code className="epic-source-code">{lines.map((line, index) => <span key={index}>
         {index > 0 && "\n"}

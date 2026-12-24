@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from "react"
-import type { EpicBridge as App } from "../../contracts/epic-module.ts"
 import { Plus, Trash2 } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { Textarea } from "@epic/web-ui/components/textarea"
-import { callDesigner } from "./designer-gateway"
-import type { Scenario, ScenarioPlacement, ScenarioScope } from "./scenario-model"
+import { errorMessage } from "../errors.ts"
+import { useWrites } from "../host.tsx"
+import { createWriteAttempt } from "../write.ts"
+import type { DesignerGateway, SaveScenarioRequest } from "./gateway.ts"
+import { SaveNotes } from "./save-notes.tsx"
+import type { Scenario, ScenarioPlacement, ScenarioScope } from "./scenario-model.ts"
 
 function normalizeLineEndings(text: string) {
   return text.replace(/\r\n?/g, "\n")
@@ -62,8 +65,10 @@ function NarrativeListEditor({ label, item, entries, onChange }: {
   </fieldset>
 }
 
-export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
-  app: App
+type ScenarioEdit = Omit<SaveScenarioRequest, "operationId">
+
+export function ScenarioEditor({ gateway, scope, draft, onClose, onSaved }: {
+  gateway: DesignerGateway
   scope: ScenarioScope
   draft: { id: string; scenario?: Scenario; placement?: ScenarioPlacement }
   onClose: () => void
@@ -75,40 +80,49 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
   const [information, setInformation] = useState(() => editableEntries(original?.interaction.informationUsed))
   const [outcomes, setOutcomes] = useState(() => editableEntries(original?.successfulOutcome))
   const [newProcessFlowId] = useState(() => draft.scenario ? undefined : crypto.randomUUID())
+  const allowed = useWrites("designer")(draft.scenario ? "saveScenario" : "createScenario")
+  const [attempt] = useState(createWriteAttempt)
+  // An edit that may have been saved, for a server that can tell when it gets the same request again.
+  const [uncertain, setUncertain] = useState<ScenarioEdit>()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
 
+  function edited(form: HTMLFormElement): ScenarioEdit {
+    const fields = new FormData(form)
+    return {
+      ...scope, id: draft.id, title: String(fields.get("title")), newProcessFlowId, expectedVersion: draft.scenario?.version ?? null,
+      narrative: {
+        businessPurpose: narrativeText(fields.get("purpose"), original?.businessPurpose),
+        startingFacts: {
+          preconditions: entryValues(preconditions),
+          assumptions: entryValues(assumptions),
+        },
+        interaction: {
+          participant: narrativeText(fields.get("participant"), original?.interaction.participant, singleLine),
+          trigger: narrativeText(fields.get("trigger"), original?.interaction.trigger, singleLine),
+          informationUsed: entryValues(information), actions: original?.interaction.actions ?? [],
+        },
+        successfulOutcome: entryValues(outcomes),
+        alternativeOutcomes: original?.alternativeOutcomes ?? [],
+        openQuestions: original?.openQuestions ?? [],
+        sourceSections: original?.sourceSections ?? "",
+        placement: original?.placement ?? draft.placement,
+        processDiagram: narrativeText(fields.get("processDiagram"), original?.processDiagram),
+      },
+    }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saving) return
-    const fields = new FormData(event.currentTarget)
+    if (saving || !allowed) return
+    const edit = uncertain ?? edited(event.currentTarget)
     setSaving(true)
     setError("")
     try {
-      const scenario = await callDesigner(app, "designer_scenario_save", { request: {
-        ...scope, id: draft.id, title: String(fields.get("title")), newProcessFlowId, expectedVersion: draft.scenario?.version,
-        narrative: {
-          businessPurpose: narrativeText(fields.get("purpose"), original?.businessPurpose),
-          startingFacts: {
-            preconditions: entryValues(preconditions),
-            assumptions: entryValues(assumptions),
-          },
-          interaction: {
-            participant: narrativeText(fields.get("participant"), original?.interaction.participant, singleLine),
-            trigger: narrativeText(fields.get("trigger"), original?.interaction.trigger, singleLine),
-            informationUsed: entryValues(information), actions: original?.interaction.actions ?? [],
-          },
-          successfulOutcome: entryValues(outcomes),
-          alternativeOutcomes: original?.alternativeOutcomes ?? [],
-          openQuestions: original?.openQuestions ?? [],
-          sourceSections: original?.sourceSections ?? "",
-          placement: original?.placement ?? draft.placement,
-          processDiagram: narrativeText(fields.get("processDiagram"), original?.processDiagram),
-        },
-      } })
-      onSaved(scenario)
+      onSaved(await attempt.send(edit, request => gateway.saveScenario(request)))
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The scenario could not be saved.")
+      if (gateway.idempotentWrites && attempt.uncertain) setUncertain(edit)
+      setError(errorMessage(failure, "The scenario could not be saved."))
       setSaving(false)
     }
   }
@@ -122,7 +136,7 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
         <DialogDescription>{original ? draft.scenario?.title : draft.placement?.section ?? "Create a scenario in this context."}</DialogDescription>
       </DialogHeader>
       <form onSubmit={save} className="flex min-h-0 flex-col gap-4">
-        <fieldset disabled={saving} className="grid min-h-0 min-w-0 flex-1 gap-4 overflow-y-auto px-1 pb-1 sm:grid-cols-2">
+        <fieldset disabled={saving || uncertain !== undefined} className="grid min-h-0 min-w-0 flex-1 gap-4 overflow-y-auto px-1 pb-1 sm:grid-cols-2">
           <label className="grid gap-2 text-sm font-medium sm:col-span-2">Title
             <Input name="title" required defaultValue={draft.scenario?.title} />
           </label>
@@ -144,9 +158,11 @@ export function ScenarioEditor({ app, scope, draft, onClose, onSaved }: {
           </label>
         </fieldset>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <SaveNotes allowed={allowed} uncertain={uncertain !== undefined} />
         <DialogFooter className="shrink-0">
           <Button type="button" variant="ghost" disabled={saving} onClick={onClose}>Cancel</Button>
-          <Button variant="contrast" type="submit" disabled={saving}>{saving ? "Saving…" : original ? "Save scenario" : "Create process"}</Button>
+          <Button variant="contrast" type="submit" disabled={saving || !allowed}>
+            {saving ? "Saving…" : uncertain ? "Retry same request" : original ? "Save scenario" : "Create process"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

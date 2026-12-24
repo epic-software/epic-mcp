@@ -3,7 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
 import { rolldown } from "rolldown"
 import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mts"
-import type { ScenarioNarrative } from "../../src/features/designer/scenario-model"
+import type { ScenarioNarrative } from "@epic/web-features/designer/scenario-model"
 
 // Chromium quantizes the intersection of fractional CSS pixels.
 const fullViewportRatio = 0.99999
@@ -1355,7 +1355,7 @@ test("Designer lets users select the full excerpt when the embedded launcher blo
         id: "update", source: { repositoryName: "Orders" }, assessment: "Implemented", summary: "Reads the order.",
         earlierRequirementWording: false, earlierStepWording: false,
         baseline: { refName: "refs/heads/main", scannedHeadCommit: "1".repeat(40), scannedAtUtc: "2026-11-28T11:00:00Z" },
-        gaps: null,
+        gaps: null, recordedAtUtc: "2026-11-28T11:05:00Z",
       }] }],
       evidenceUnavailable: false,
       requirementWorkItems: {},
