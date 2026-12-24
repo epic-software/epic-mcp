@@ -9,7 +9,7 @@ import { Button } from "@epic/web-ui/components/button"
 import { Evidence, Intent, Projection, ReviewDrawer, RunDetails, Source } from "./live-drawer"
 import { PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { href, navigateHash, route } from "@epic/web-ui/router"
-import { errorMessage } from "../../tools/tool-client.ts"
+import { errorMessage } from "@epic/web-features/errors"
 import { liveTools, type LiveState, type Pin, type Preview, type Receipt, type Scan } from "./live-tools"
 import "./live-review.css"
 

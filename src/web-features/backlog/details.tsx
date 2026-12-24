@@ -1,9 +1,9 @@
 import { ChevronRight } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@epic/web-ui/components/button"
-import type { Progress, View } from "./gateway"
-import { combined, countStatus, scopeChanges, statuses, type Panel } from "./rows"
-import { Status, stripes } from "./status"
+import type { Progress, View } from "./payloads.ts"
+import { combined, countStatus, scopeChanges, statuses, type Panel } from "./rows.ts"
+import { Status, stripes } from "./status.tsx"
 
 function Facts({ fields }: { fields: Record<string, string | undefined | null> }) {
   return <dl className="grid gap-3 text-sm sm:grid-cols-2">

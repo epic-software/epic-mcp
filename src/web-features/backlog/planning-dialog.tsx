@@ -3,12 +3,12 @@ import { ArrowLeft, X } from "lucide-react"
 import { useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@epic/web-ui/components/sheet"
-import { useModelContext } from "@epic/web-ui/components/model-context"
-import { errorMessage, ToolError } from "../../tools/tool-client.ts"
-import { afterSave, Editor, prepare } from "./editor"
-import { refused, type Mutation, type View } from "./gateway"
-import { Details } from "./details"
-import { tabs, type Panel, type Tab } from "./rows"
+import { useOpenItems } from "../host.tsx"
+import { errorMessage, GatewayError } from "../errors.ts"
+import { afterSave, Editor, prepare } from "./editor.tsx"
+import { refused, type Mutation, type View } from "./payloads.ts"
+import { Details } from "./details.tsx"
+import { tabs, type Panel, type Tab } from "./rows.ts"
 
 const titles = { gate: "gate", requirement: "requirement", item: "work item", evidence: "evidence", test: "acceptance test", milestone: "milestone",
   mapping: "gate mapping", scenario: "business scenario", baseline: "baseline", decision: "decision" }
@@ -36,7 +36,7 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
   const [uncertain, setUncertain] = useState<Mutation>()
   const checkingWording = uncertain && "requirement" in uncertain && !!uncertain.requirement.expectedVersion
   useReportedDraft("Backlog", dirty || busy || !!uncertain)
-  useModelContext("detail", panel.id ? { items: [{ kind: panel.kind, ids: { id: panel.id } }] } : undefined)
+  useOpenItems("detail", panel.id ? { items: [{ kind: panel.kind, ids: { id: panel.id } }] } : undefined)
   const title = titles[panel.kind]
   const prefix = panel.edit ? panel.id ? "Edit " : panel.kind === "decision" || panel.kind === "evidence" ? "Record " : "New " : ""
   function open(next: Panel) {
@@ -99,7 +99,7 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
       props.saved(afterSave(panel))
     } catch (failure) {
       if (request && !refused(failure)) setUncertain(request)
-      if (failure instanceof ToolError && failure.writeOutcome === "NotCommitted") setUncertain(undefined)
+      if (failure instanceof GatewayError && failure.writeOutcome === "NotCommitted") setUncertain(undefined)
       setError(errorMessage(failure, "The save could not be confirmed."))
     } finally { setBusy(false) }
   }

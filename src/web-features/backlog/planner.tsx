@@ -4,12 +4,12 @@ import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@epic/web-ui/components/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@epic/web-ui/components/tabs"
-import type { Mutation, View } from "./gateway"
-import { BacklogHeader } from "./backlog-header"
-import { PlanningSheet } from "./planning-dialog"
-import { bucket, planningRows, statuses, tabs, type Panel, type Row, type Tab } from "./rows"
-import { Status } from "./status"
-import { Summary, Coverage } from "./summary"
+import type { Mutation, View } from "./payloads.ts"
+import { BacklogHeader } from "./backlog-header.tsx"
+import { PlanningSheet } from "./planning-dialog.tsx"
+import { bucket, planningRows, statuses, tabs, type Panel, type Row, type Tab } from "./rows.ts"
+import { Status } from "./status.tsx"
+import { Summary, Coverage } from "./summary.tsx"
 
 const columns = {
   gate: ["Milestone gate", "Evidence", "Requirements", "Evidence summary"],

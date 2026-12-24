@@ -7,6 +7,7 @@ const entry = "src/web-app/src/main.tsx"
 const sources = {
   "@epic/web-tokens/theme.css": "src/web-tokens/theme.css",
   "@epic/web-ui/diagram-renderer": "src/web-ui/diagram-renderer.ts",
+  "@epic/web-features/errors": "src/web-features/errors.ts",
 }
 
 for (const [name, source] of Object.entries(sources)) {

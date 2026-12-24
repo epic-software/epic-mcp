@@ -22,7 +22,8 @@ test("app-local copies from a per-app install invalidate an otherwise linked wor
   const tokens = ["@epic/web-tokens", "./theme.css", "./theme.css", "theme.css"]
   const shared = ["@epic/web-ui", "./diagram-renderer",
     { "epic-source": "./diagram-renderer.ts", default: "./dist/diagram-renderer.js" }, "diagram-renderer.ts", "dist/diagram-renderer.js"]
-  for (const [name, ...contents] of [tokens, shared]) {
+  const features = ["@epic/web-features", "./errors", { "epic-source": "./errors.ts", default: "./dist/errors.js" }, "errors.ts", "dist/errors.js"]
+  for (const [name, ...contents] of [tokens, shared, features]) {
     const directory = join(checkout, "src", basename(name))
     await createPackage(directory, name, ...contents)
     const link = join(checkout, "node_modules", name)

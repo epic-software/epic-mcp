@@ -1,7 +1,7 @@
 import { DraftMarker } from "@epic/web-ui/chrome/leave-guard"
 import type { WorkspaceIdentity } from "../../contracts/epic-module.ts"
 import { useDraft, type Scope } from "@epic/web-ui/scope"
-import { useToolRead } from "../../tools/tool-read.ts"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { FolderOpen } from "lucide-react"
 import { Badge } from "@epic/web-ui/components/badge"

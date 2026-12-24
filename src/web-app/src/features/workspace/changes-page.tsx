@@ -1,5 +1,5 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
-import { useToolRead } from "../../tools/tool-read.ts"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { useCallback, useEffect, useState } from "react"
 import { GitBranch, RefreshCw } from "lucide-react"
 

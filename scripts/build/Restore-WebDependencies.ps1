@@ -9,12 +9,14 @@ $installInputs = @(
   'src/web-app/package.json',
   'src/web-tokens/package.json',
   'src/web-ui/package.json',
+  'src/web-features/package.json',
   'scripts/build/Verify-WebWorkspaceLinks.mjs'
 )
 $installOutputs = @(
   'node_modules/.package-lock.json',
   'node_modules/@epic/web-tokens/package.json',
   'node_modules/@epic/web-ui/package.json',
+  'node_modules/@epic/web-features/package.json',
   'node_modules/mermaid/dist/mermaid.core.mjs',
   'node_modules/rolldown/bin/cli.mjs',
   'node_modules/typescript/bin/tsc',

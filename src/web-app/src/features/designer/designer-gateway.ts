@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext } from "react"
-import { createToolClient, type ToolBridge, type ToolError } from "../../tools/tool-client.ts"
-import { useToolRead } from "../../tools/tool-read.ts"
+import type { GatewayError } from "@epic/web-features/errors"
+import { useToolRead } from "@epic/web-features/tool-read"
+import { createToolClient, type ToolBridge } from "../../tools/tool-client.ts"
 import { designerParsers, type DesignerResults } from "./designer-payloads.ts"
 
 type DesignerTool = keyof DesignerResults
@@ -9,7 +10,7 @@ type Load<T> = { data: T; error?: never } | { data?: never; error: string }
 export const DesignerRefreshContext = createContext(0)
 
 /** A temporary read failure leaves an existing editing context usable. */
-export function designerReadUnavailable(error: ToolError) {
+export function designerReadUnavailable(error: GatewayError) {
   return error.code === "MOD101" || error.kind === "transport" || error.kind === "host-refused" || error.kind === "invalid-response"
 }
 

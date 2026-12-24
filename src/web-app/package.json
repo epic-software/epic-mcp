@@ -15,6 +15,7 @@
     "node": ">=24.0.0"
   },
   "dependencies": {
+    "@epic/web-features": "0.1.0",
     "@epic/web-tokens": "0.1.0",
     "@epic/web-ui": "0.1.0",
     "@headless-tree/core": "1.8.0",

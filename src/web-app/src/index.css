@@ -3,11 +3,12 @@
 
 @import "@epic/web-tokens/widget.css";
 @import "@epic/web-ui/theme.css";
-@import "./features/backlog/typography.css";
+@import "@epic/web-features/backlog/typography.css";
 @import "./features/index/index-styles.css";
 @import "./features/workspace/workspace.css";
 @source "../../web-ui/components";
 @source "../../web-ui/chrome";
+@source "../../web-features/**/*.tsx";
 @source "./components";
 @source "./features";
 

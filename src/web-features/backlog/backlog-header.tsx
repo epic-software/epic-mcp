@@ -4,8 +4,8 @@ import { useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
-import { errorMessage, ToolError } from "../../tools/tool-client.ts"
-import { refused, type Mutation, type View } from "./gateway"
+import { errorMessage, GatewayError } from "../errors.ts"
+import { refused, type Mutation, type View } from "./payloads.ts"
 
 type Props = {
   data: View
@@ -59,7 +59,7 @@ function NameDialog(props: Props & { create: boolean; close: () => void }) {
       else props.reload()
     } catch (failure) {
       if (!refused(failure)) setUncertain(edit)
-      if (failure instanceof ToolError && failure.writeOutcome === "NotCommitted") setUncertain(undefined)
+      if (failure instanceof GatewayError && failure.writeOutcome === "NotCommitted") setUncertain(undefined)
       setError(errorMessage(failure, "The backlog change could not be confirmed."))
     } finally { setBusy(false) }
   }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createToolRead } from "../src/tools/tool-read.ts"
+import { createToolRead } from "@epic/web-features/tool-read"
 import { ToolError } from "../src/tools/tool-client.ts"
 
 test("a superseded read cannot replace newer data", async () => {

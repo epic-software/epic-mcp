@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useMemo, useSyncExternalStore } from "react"
-import { ToolError, errorMessage } from "./tool-client.ts"
+import { GatewayError, errorMessage } from "./errors.ts"
 
 type Read<T> = (signal: AbortSignal) => Promise<T>
-type Snapshot<T> = { status: "idle" | "loading" | "ready" | "failed"; data?: T; error?: ToolError }
-type ReadOptions = { revision?: number; keepLastOn?: (error: ToolError) => boolean }
+type Snapshot<T> = { status: "idle" | "loading" | "ready" | "failed"; data?: T; error?: GatewayError }
+type ReadOptions = { revision?: number; keepLastOn?: (error: GatewayError) => boolean }
 const idle: Snapshot<never> = { status: "idle" }
 
 export function createToolRead<T>() {
@@ -54,8 +54,8 @@ export function createToolRead<T>() {
           publish(previous === undefined ? idle : { status: "ready", data: previous })
           return
         }
-        const error = failure instanceof ToolError ? failure
-          : new ToolError("transport", "", errorMessage(failure, "Epic could not load data."), { cause: failure })
+        const error = failure instanceof GatewayError ? failure
+          : new GatewayError("transport", errorMessage(failure, "Epic could not load data."), { cause: failure })
         publish({ status: "failed", error, data: options?.keepLastOn?.(error) ? previous : undefined })
       } finally {
         scope?.removeEventListener("abort", cancelScopedRead)

@@ -1,0 +1,82 @@
+{
+  "name": "@epic/web-features",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node ../../scripts/build/Build-WebPackage.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    "./errors": {
+      "epic-source": "./errors.ts",
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    },
+    "./gateway": {
+      "epic-source": "./gateway.ts",
+      "types": "./dist/gateway.d.ts",
+      "default": "./dist/gateway.js"
+    },
+    "./host": {
+      "epic-source": "./host.tsx",
+      "types": "./dist/host.d.ts",
+      "default": "./dist/host.js"
+    },
+    "./tool-read": {
+      "epic-source": "./tool-read.ts",
+      "types": "./dist/tool-read.d.ts",
+      "default": "./dist/tool-read.js"
+    },
+    "./backlog": {
+      "epic-source": "./backlog/backlog.tsx",
+      "types": "./dist/backlog/backlog.d.ts",
+      "default": "./dist/backlog/backlog.js"
+    },
+    "./backlog/gateway": {
+      "epic-source": "./backlog/gateway.ts",
+      "types": "./dist/backlog/gateway.d.ts",
+      "default": "./dist/backlog/gateway.js"
+    },
+    "./backlog/payloads": {
+      "epic-source": "./backlog/payloads.ts",
+      "types": "./dist/backlog/payloads.d.ts",
+      "default": "./dist/backlog/payloads.js"
+    },
+    "./backlog/save": {
+      "epic-source": "./backlog/save.ts",
+      "types": "./dist/backlog/save.d.ts",
+      "default": "./dist/backlog/save.js"
+    },
+    "./backlog/rows": {
+      "epic-source": "./backlog/rows.ts",
+      "types": "./dist/backlog/rows.d.ts",
+      "default": "./dist/backlog/rows.js"
+    },
+    "./backlog/typography": {
+      "epic-source": "./backlog/typography.ts",
+      "types": "./dist/backlog/typography.d.ts",
+      "default": "./dist/backlog/typography.js"
+    },
+    "./backlog/typography.css": "./backlog/typography.css"
+  },
+  "files": [
+    "dist",
+    "backlog/typography.css"
+  ],
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "7.1.2",
+    "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "@epic/web-tokens": "0.1.0",
+    "@epic/web-ui": "0.1.0"
+  },
+  "peerDependencies": {
+    "lucide-react": "^1.93.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

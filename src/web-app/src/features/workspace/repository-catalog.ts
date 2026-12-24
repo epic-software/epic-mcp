@@ -1,4 +1,4 @@
-import { useToolRead } from "../../tools/tool-read.ts"
+import { useToolRead } from "@epic/web-features/tool-read"
 import type { createWorkspaceTools } from "./workspace-tools"
 
 export function useWorkspaceRepositoryCatalog(gateway: ReturnType<typeof createWorkspaceTools>, workspaceId?: string) {

@@ -2,8 +2,8 @@ import { useState } from "react"
 import { Input } from "@epic/web-ui/components/input"
 import { Textarea } from "@epic/web-ui/components/textarea"
 import { Label } from "@epic/web-ui/components/label"
-import type { Gate, Mutation, View } from "./gateway"
-import type { Panel, Tab } from "./rows"
+import type { Gate, Mutation, View } from "./payloads.ts"
+import type { Panel, Tab } from "./rows.ts"
 
 type Named = { id: string; title: string }
 type Options = readonly (Named | string)[]

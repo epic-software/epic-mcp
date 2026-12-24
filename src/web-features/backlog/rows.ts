@@ -1,4 +1,4 @@
-import type { View, Progress } from "./gateway.ts"
+import type { View, Progress } from "./payloads.ts"
 
 export const tabs = {
   gate: "Milestone gates", requirement: "Requirements", test: "Acceptance tests",

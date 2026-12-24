@@ -7,6 +7,9 @@
     },
     "src/web-app": {
       "entry": ["tests/browser/epic-app.ts", "tests/browser/finding-quickview.tsx", "tests/browser/flag-refresh.tsx"]
+    },
+    "src/web-features": {
+      "ignoreDependencies": ["@epic/web-tokens"]
     }
   }
 }

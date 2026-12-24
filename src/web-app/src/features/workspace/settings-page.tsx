@@ -1,6 +1,6 @@
 import type { WorkspaceIdentity } from "../../contracts/epic-module.ts"
 import type { Scope } from "@epic/web-ui/scope"
-import { useToolRead } from "../../tools/tool-read.ts"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { useState } from "react"
 import { Button } from "@epic/web-ui/components/button"
 import type { BrowseFolders } from "./folder-picker"

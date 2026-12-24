@@ -18,7 +18,8 @@ const keyBuilders: Record<string, string> = {
 /** The kind of a draft is its key up to the first colon. */
 const kind = (key: string) => key.slice(0, key.indexOf(":"))
 
-const roots = { "web-app/src": new URL("../src/", import.meta.url), "web-ui": new URL("../../web-ui/", import.meta.url) }
+const roots = { "web-app/src": new URL("../src/", import.meta.url), "web-ui": new URL("../../web-ui/", import.meta.url),
+  "web-features": new URL("../../web-features/", import.meta.url) }
 /** The store itself, which opens the key that `useDraft` is given. */
 const store = "web-ui/scope.ts"
 /** The one site that adopts: it reports drafts that still live in component state. The scope cannot hold those, so no driver covers them. */

@@ -1,4 +1,4 @@
-import { useToolRead } from "../../tools/tool-read.ts"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { useMemo, useState, type ReactNode } from "react"
 import { FileText, Pencil } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"

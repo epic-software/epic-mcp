@@ -1,5 +1,6 @@
 import { ProtocolErrorCode, SdkErrorCode } from "@modelcontextprotocol/client"
 import type { App } from "@modelcontextprotocol/ext-apps"
+import { errorMessage, GatewayError, type FailureKind, type WriteOutcome } from "@epic/web-features/errors"
 import { externalHttpUrl } from "@epic/web-ui/links"
 import { parseToolResult, type Parser } from "@epic/web-ui/payload"
 import type { LaunchAnswers } from "./launch-answers.ts"
@@ -8,31 +9,16 @@ export type ToolBridge = Pick<App, "callServerTool">
 export type LinkBridge = Pick<App, "openLink">
 export type MessageBridge = Pick<App, "getHostCapabilities" | "sendMessage">
 export type ToolResult = Awaited<ReturnType<App["callServerTool"]>>
-export type ToolFailureKind = "rejected" | "write-rejected" | "invalid-response" | "host-refused" | "transport"
-export type WriteOutcome = "Rejected" | "NotCommitted" | "Unknown"
 
-export class ToolError extends Error {
-  readonly kind: ToolFailureKind
+/** The shared gateway error, with the tool that failed. */
+export class ToolError extends GatewayError {
   readonly tool: string
-  readonly code: string | undefined
-  readonly writeOutcome: WriteOutcome | undefined
-  /** What the failure is about, when the server names it. A caller decides by this name and never by the words of the message, which can be those of a host. */
-  readonly member: string | undefined
 
-  constructor(kind: ToolFailureKind, tool: string, message: string,
-    options?: ErrorOptions & { code?: string; writeOutcome?: WriteOutcome; member?: string }) {
-    super(message, options)
+  constructor(kind: FailureKind, tool: string, message: string, options?: ConstructorParameters<typeof GatewayError>[2]) {
+    super(kind, message, options)
     this.name = "ToolError"
-    this.kind = kind
     this.tool = tool
-    this.code = options?.code
-    this.writeOutcome = options?.writeOutcome
-    this.member = options?.member
   }
-}
-
-export function errorMessage(failure: unknown, fallback: string) {
-  return failure instanceof Error ? failure.message : fallback
 }
 
 export function toolResultMessage(result: ToolResult) {

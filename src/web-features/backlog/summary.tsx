@@ -1,6 +1,6 @@
 import { ChevronRight, Layers, ListChecks } from "lucide-react"
-import { stripes } from "./status"
-import { countStatus, statuses, type Row, type Tab } from "./rows"
+import { stripes } from "./status.tsx"
+import { countStatus, statuses, type Row, type Tab } from "./rows.ts"
 
 // The planning list's wave pattern stays decorative. Counts and percentages are also available as text.
 function Lines() {
