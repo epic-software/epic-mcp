@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
-import type { EpicFeature, EpicPage, PageSection, ResolvedPage } from "@epic/web-ui/contracts"
+import type { PageSection } from "@epic/web-ui/chrome/section-menu"
+import type { EpicFeature, EpicPage, ResolvedPage } from "../contracts/epic-module.ts"
 import { navigateHash, routeView, useHash, type ViewId } from "@epic/web-ui/router"
 
 export type ViewFeature = EpicFeature & { enabled: boolean }

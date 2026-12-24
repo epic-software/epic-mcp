@@ -1,4 +1,4 @@
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { useToolRead } from "../../tools/tool-read.ts"
 import { useEffect, useState } from "react"
 import { ArrowUp, Folder } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import type { EpicBridge as App } from "@epic/web-ui/contracts"
+import type { EpicBridge as App } from "../../contracts/epic-module.ts"
 import { ChevronDown, FileCode2, GitBranch } from "lucide-react"
 import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"

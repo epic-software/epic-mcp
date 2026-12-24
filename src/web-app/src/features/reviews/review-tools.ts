@@ -1,4 +1,4 @@
-import { errorMessage, openExternalLink, ToolError, type LinkBridge, type ToolBridge } from "@epic/web-ui/tools"
+import { errorMessage, openExternalLink, ToolError, type LinkBridge, type ToolBridge } from "../../tools/tool-client.ts"
 import { PayloadMismatch, shape, text } from "@epic/web-ui/payload"
 import { pullRequestDetail, pullRequestSummary, reviewCatalog, reviewMembership } from "./pull-request-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"

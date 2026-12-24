@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../src/tools/tool-client.ts"
 import { asksToCompareAgain, refusedWithoutHost } from "../src/features/index/local-copy/local-copy.ts"
 import { createLocalCopyTools, localCopyParsers } from "../src/features/index/local-copy/local-copy-tools.ts"
 import { createPublishFlow } from "../src/features/index/local-copy/publish-flow.ts"

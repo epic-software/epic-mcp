@@ -2,8 +2,7 @@ import { createContext, useContext, useEffect, useId, useState, type ReactNode }
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react"
 import { AppBreadcrumbs, type AppBreadcrumb } from "../components/app-breadcrumbs.tsx"
 import { Button } from "../components/button.tsx"
-import type { PageSection } from "../contracts/epic-module.ts"
-import { SectionMenu } from "./section-menu.tsx"
+import { SectionMenu, type PageSection } from "./section-menu.tsx"
 import { DraftInteractionLocked } from "./leave-guard.tsx"
 
 export const PageHeaderControls = createContext<ReactNode>(null)

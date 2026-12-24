@@ -48,11 +48,6 @@
       "types": "./dist/model-context.d.ts",
       "default": "./dist/model-context.js"
     },
-    "./contracts": {
-      "epic-source": "./contracts/epic-module.ts",
-      "types": "./dist/contracts/epic-module.d.ts",
-      "default": "./dist/contracts/epic-module.js"
-    },
     "./chrome/*": {
       "epic-source": "./chrome/*.tsx",
       "types": "./dist/chrome/*.d.ts",
@@ -67,26 +62,6 @@
       "epic-source": "./scope.ts",
       "types": "./dist/scope.d.ts",
       "default": "./dist/scope.js"
-    },
-    "./tools": {
-      "epic-source": "./tools/tool-client.ts",
-      "types": "./dist/tools/tool-client.d.ts",
-      "default": "./dist/tools/tool-client.js"
-    },
-    "./tool-read": {
-      "epic-source": "./tools/tool-read.ts",
-      "types": "./dist/tools/tool-read.d.ts",
-      "default": "./dist/tools/tool-read.js"
-    },
-    "./launch-answers": {
-      "epic-source": "./tools/launch-answers.ts",
-      "types": "./dist/tools/launch-answers.d.ts",
-      "default": "./dist/tools/launch-answers.js"
-    },
-    "./host-view": {
-      "epic-source": "./tools/host-view.ts",
-      "types": "./dist/tools/host-view.d.ts",
-      "default": "./dist/tools/host-view.js"
     },
     "./payload": {
       "epic-source": "./payload.ts",
@@ -107,8 +82,6 @@
   },
   "dependencies": {
     "@epic/web-tokens": "0.1.0",
-    "@modelcontextprotocol/client": "2.4.0",
-    "@modelcontextprotocol/ext-apps": "2.0.4",
     "mermaid": "12.3.0",
     "dompurify": "3.5.0",
     "marked": "16.4.2"

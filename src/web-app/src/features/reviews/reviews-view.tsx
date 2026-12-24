@@ -3,7 +3,7 @@ import { navigateHash } from "@epic/web-ui/router"
 import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import { Page } from "@epic/web-ui/chrome/page"
 import type { AppBreadcrumb } from "@epic/web-ui/components/app-breadcrumbs"
-import type { PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import type { PageContext, WorkspaceIdentity } from "../../contracts/epic-module.ts"
 
 import { resolveCommentAttempt, type CommentAttempt } from "./comment-attempt"
 import { createReviewTools } from "./review-tools"

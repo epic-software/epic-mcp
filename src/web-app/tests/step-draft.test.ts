@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createScope } from "@epic/web-ui/scope"
-import type { ToolBridge } from "@epic/web-ui/tools"
+import type { ToolBridge } from "../src/tools/tool-client.ts"
 import type { FlowResult } from "../src/features/designer/designer-payloads.ts"
 import { saveStepDraft, stepDraft, stepDraftKey, type StepDraft } from "../src/features/designer/step-draft.ts"
 

@@ -1,4 +1,4 @@
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../src/tools/tool-client.ts"
 
 // Apart from the other fixtures of a local copy, which the browser cases load too and which need no module of the app.
 

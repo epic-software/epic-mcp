@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext } from "react"
-import { createToolClient, type ToolBridge, type ToolError } from "@epic/web-ui/tools"
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { createToolClient, type ToolBridge, type ToolError } from "../../tools/tool-client.ts"
+import { useToolRead } from "../../tools/tool-read.ts"
 import { designerParsers, type DesignerResults } from "./designer-payloads.ts"
 
 type DesignerTool = keyof DesignerResults

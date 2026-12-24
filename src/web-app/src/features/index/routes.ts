@@ -1,4 +1,4 @@
-import { navigationEntry, page, type EpicPage, type PageContext } from "@epic/web-ui/contracts"
+import { navigationEntry, page, type EpicPage, type PageContext } from "../../contracts/epic-module.ts"
 import type { ReactNode } from "react"
 import { href, route } from "@epic/web-ui/router"
 import type { IndexLocation, IndexStorage } from "./index-navigation"

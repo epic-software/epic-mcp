@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
 import { test } from "node:test"
 import { readEpicLaunch, readWorkspaceEntry, type EpicLaunch } from "../src/shell/launch.ts"
-import type { WorkspaceEntry } from "@epic/web-ui/contracts"
+import type { WorkspaceEntry } from "../src/contracts/epic-module.ts"
 import { settingsParsers } from "../src/features/workspace/settings-tools.ts"
 import { callers, parsers, registries } from "./web-wire-parsers.ts"
 
@@ -22,7 +22,7 @@ test("every frontend tool has a wire parser fixture", () => {
 test("the app calls tools only from the modules with a parser registry", () => {
   const clients = readdirSync(new URL("../src/", import.meta.url), { recursive: true, encoding: "utf8" })
     .map(path => path.replaceAll("\\", "/"))
-    .filter(path => /\.[cm]?tsx?$/.test(path) && path !== "lib/workspace-tool-client.ts")
+    .filter(path => /\.[cm]?tsx?$/.test(path) && path !== "lib/workspace-tool-client.ts" && path !== "tools/tool-client.ts")
     .filter(path => /\b(?:createToolClient|workspaceToolClient|callServerTool)\b/.test(source(path)))
   assert.deepEqual(clients.sort(), Object.keys(callers).sort())
 })

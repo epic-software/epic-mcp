@@ -7,6 +7,7 @@ import { test } from "node:test"
 const app = fileURLToPath(new URL("../src/", import.meta.url))
 const features = join(app, "features")
 const shell = join(app, "shell")
+const toolClient = join(app, "tools", "tool-client.ts")
 
 function files(root: string): string[] {
   return readdirSync(root, { withFileTypes: true })
@@ -64,7 +65,9 @@ test("the shell registers each feature once and application code stays outside t
   for (const file of files(app).filter(file => /\.[cm]?tsx?$/.test(file))) {
     const source = readFileSync(file, "utf8")
     const local = relative(app, file)
-    assert.doesNotMatch(source, /\blocation\.hash\b|\.callServerTool\s*\(|\.readServerResource\s*\(/, local)
+    assert.doesNotMatch(source, /\blocation\.hash\b|\.readServerResource\s*\(/, local)
+    // The tool client is the transport. Nothing else calls a tool through the bridge.
+    if (file !== toolClient) assert.doesNotMatch(source, /\.callServerTool\s*\(/, local)
     if (local.startsWith("features" + sep)) assert.doesNotMatch(source, /@modelcontextprotocol\/ext-apps/, local)
   }
 })

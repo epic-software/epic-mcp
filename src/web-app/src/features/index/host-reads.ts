@@ -1,5 +1,5 @@
-import type { HostView } from "@epic/web-ui/host-view"
-import { ToolError, toolStandIn, type ToolBridge, type ToolResult, type ToolStandIn } from "@epic/web-ui/tools"
+import type { HostView } from "../../tools/host-view.ts"
+import { ToolError, toolStandIn, type ToolBridge, type ToolResult, type ToolStandIn } from "../../tools/tool-client.ts"
 
 /**
  * Reads the connected indexes from the host's read-only view surface, for a client that shows the app but does not run

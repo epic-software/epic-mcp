@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { EpicBridge as App } from "@epic/web-ui/contracts"
+import type { EpicBridge as App } from "../../contracts/epic-module.ts"
 import { Pencil } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabListClass } from "@epic/web-ui/components/tabs"

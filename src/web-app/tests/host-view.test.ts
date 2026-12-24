@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { hostViewKey, readHostView } from "@epic/web-ui/host-view"
+import { hostViewKey, readHostView } from "../src/tools/host-view.ts"
 
 const ticket = "abcdefghijklmnop_-0123456789"
 const expiresAt = "2026-12-15T11:00:00Z"

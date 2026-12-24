@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { ArrowRight, BadgeCheck, Bot, ChevronRight, CircleCheck, CircleHelp, CloudUpload, FileCode2, Flag, GitBranch, Quote, RotateCcw, ShieldCheck } from "lucide-react"
 import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../components/ui/sheet"
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@epic/web-ui/components/sheet"
 import { ActivityLog, RunStatus } from "./live-activity"
 import { inProgress } from "./live-timeline"
 import type { LiveState, liveTools, Pin, Preview, Receipt, Scan, Track } from "./live-tools"

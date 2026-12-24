@@ -5,7 +5,7 @@ import { useIndexDossiers } from "../../src/features/index/index-dossiers.ts"
 import { DossierPanel } from "../../src/features/index/dossier-panel.tsx"
 import { newDossier, type DossierDraft, type DossierRead } from "../../src/features/index/dossier-model.ts"
 import { DossierWriteRejected, type IndexGateway } from "../../src/features/index/gateway.ts"
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../../src/tools/tool-client.ts"
 import { index, indexes, workspace } from "./index-data"
 
 const emptyDraft = newDossier()

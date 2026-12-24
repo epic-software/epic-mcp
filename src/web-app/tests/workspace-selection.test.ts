@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { act } from "react"
-import type { WorkspaceContextSelection, WorkspaceIdentity } from "@epic/web-ui/contracts"
-import { ToolError } from "@epic/web-ui/tools"
+import type { WorkspaceContextSelection, WorkspaceIdentity } from "../src/contracts/epic-module.ts"
+import { ToolError } from "../src/tools/tool-client.ts"
 import { initialWorkspace, selectionReducer, type SelectionState, useWorkspaceSelection } from "../src/shell/workspace-selection.ts"
 import { renderHook } from "./render-hook.ts"
 

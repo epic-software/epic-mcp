@@ -1,5 +1,5 @@
-import type { WorkspaceContext } from "@epic/web-ui/contracts"
-import type { ToolBridge } from "@epic/web-ui/tools"
+import type { WorkspaceContext } from "../contracts/epic-module.ts"
+import type { ToolBridge } from "../tools/tool-client.ts"
 import { shape, text } from "@epic/web-ui/payload"
 import { workspaceContextSelection } from "./workspace-context-payload.ts"
 import { workspaceToolClient } from "../lib/workspace-tool-client.ts"

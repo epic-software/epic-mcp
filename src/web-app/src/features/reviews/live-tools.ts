@@ -1,5 +1,5 @@
 import { flag, list, nullable, number, optional, shape, text } from "@epic/web-ui/payload"
-import type { ToolBridge } from "@epic/web-ui/tools"
+import type { ToolBridge } from "../../tools/tool-client.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
 
 const pin = shape({ key: text, source: text, revision: text, title: text, text })

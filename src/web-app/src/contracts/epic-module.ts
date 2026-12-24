@@ -1,8 +1,10 @@
 import type { ComponentType, ReactNode } from "react"
-import { match, type Route, type RouteParams, type ViewId } from "../router/route.ts"
+import { match, type Route, type RouteParams, type ViewId } from "@epic/web-ui/router"
+import type { PageSection } from "@epic/web-ui/chrome/section-menu"
+import type { ResourceReader } from "@epic/web-ui/diagram-renderer"
+import type { WorkspaceSelectionSource } from "@epic/web-ui/model-context"
+import type { Scope } from "@epic/web-ui/scope"
 import type { LinkBridge, MessageBridge, ToolBridge } from "../tools/tool-client.ts"
-import type { ResourceReader } from "../diagram-renderer.ts"
-import type { Scope } from "../scope.ts"
 
 export interface WorkspaceIdentity {
   id: string
@@ -29,8 +31,6 @@ export interface WorkspaceContextSelection {
   requiresConfirmation?: boolean
   requestedWorkspaceId?: string | null
 }
-
-export type WorkspaceSelectionSource = "thread" | "project" | "explicit" | "recent"
 
 export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
   workspace?: WorkspaceIdentity
@@ -84,11 +84,6 @@ export interface PageContext {
   /** Keeps the workspace selection until the work settles, for example a launch whose result will be opened. */
   holdWorkspaceSelection: <T>(work: Promise<T>) => Promise<T>
   openWithoutLinking: (workspace?: WorkspaceIdentity) => void
-}
-
-export interface PageSection {
-  label: string
-  items: readonly { label: string; href: string; active: boolean }[]
 }
 
 export interface CheckoutAction {

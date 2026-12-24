@@ -1,6 +1,6 @@
 import { dictionary, flag, list, nullable, number, oneOf, shape, text, type Parser } from "@epic/web-ui/payload"
 import type { Scenario, ScenarioNarrative, ScenarioPlacement } from "./scenario-model.ts"
-import type { WorkspaceIdentity } from "@epic/web-ui/contracts"
+import type { WorkspaceIdentity } from "../../contracts/epic-module.ts"
 
 // The Designer tool results the app reads, with one parser per tool. The types mirror the C# records in
 // Epic.Designer.Contracts: a member the server can leave empty is written as null, never left out.

@@ -1,5 +1,5 @@
 import type { ViewDrafts } from "@epic/web-ui/chrome/leave-guard"
-import { workspaceSetupDraft } from "@epic/web-ui/contracts"
+import { workspaceSetupDraft } from "../contracts/epic-module.ts"
 import type { ViewId } from "@epic/web-ui/router"
 import { createScope, type OpenDraft, type Scope } from "@epic/web-ui/scope"
 

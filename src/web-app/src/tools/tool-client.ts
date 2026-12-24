@@ -1,7 +1,7 @@
 import { ProtocolErrorCode, SdkErrorCode } from "@modelcontextprotocol/client"
 import type { App } from "@modelcontextprotocol/ext-apps"
-import { externalHttpUrl } from "../links.ts"
-import { parseToolResult, type Parser } from "../payload.ts"
+import { externalHttpUrl } from "@epic/web-ui/links"
+import { parseToolResult, type Parser } from "@epic/web-ui/payload"
 import type { LaunchAnswers } from "./launch-answers.ts"
 
 export type ToolBridge = Pick<App, "callServerTool">

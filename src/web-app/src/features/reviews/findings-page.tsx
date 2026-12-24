@@ -55,7 +55,7 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
-} from "../../components/ui/sheet"
+} from "@epic/web-ui/components/sheet"
 import {
   Table,
   TableBody,

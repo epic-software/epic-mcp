@@ -1,5 +1,5 @@
 import { flag, list, nullable, number, oneOf, optional, PayloadMismatch, shape, text, type Parser } from "@epic/web-ui/payload"
-import { createToolClient, ToolError, type ToolBridge } from "@epic/web-ui/tools"
+import { createToolClient, ToolError, type ToolBridge } from "../../tools/tool-client.ts"
 
 const note = nullable(text)
 const ids = nullable(list(text))

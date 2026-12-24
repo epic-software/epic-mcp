@@ -1,5 +1,5 @@
 import { createContext, useMemo, type ReactNode } from "react"
-import type { PageContext } from "@epic/web-ui/contracts"
+import type { PageContext } from "../../../contracts/epic-module.ts"
 import { createArrivals, type Arrivals } from "./arrivals"
 import { createDestinations, type Destinations } from "./destinations"
 import type { LocalCopyTools } from "./local-copy"

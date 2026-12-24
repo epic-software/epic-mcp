@@ -4,7 +4,7 @@ import { backlogFeature } from "../features/backlog/module"
 import { designerFeature } from "../features/designer/module"
 import { connectedIndexFeature, indexFeature } from "../features/index/module"
 import type { ViewId } from "@epic/web-ui/router"
-import type { EpicFeature, FeatureRequirement } from "@epic/web-ui/contracts"
+import type { EpicFeature, FeatureRequirement } from "../contracts/epic-module.ts"
 import type { EpicView } from "./routes"
 
 // Within a view the order is the order in which addresses are resolved, so a feature with the narrower addresses comes first.

@@ -1,5 +1,5 @@
 import { Activity, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import type { EpicBridge, FeatureRequirement, PageContext } from "@epic/web-ui/contracts"
+import type { EpicBridge, FeatureRequirement, PageContext } from "../contracts/epic-module.ts"
 import { navigateHash, routeView, type ViewId } from "@epic/web-ui/router"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
 import { Drafts, DraftInteractionLocked, followPage, PageHome, PageNavigation } from "@epic/web-ui/chrome/leave-guard"

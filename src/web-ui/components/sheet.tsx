@@ -1,8 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { cn } from "@epic/web-ui/utils"
-import { DraftInteractionLocked } from "@epic/web-ui/chrome/leave-guard"
+import { cn } from "../utils.ts"
+import { DraftInteractionLocked } from "../chrome/leave-guard.tsx"
 import { XIcon } from "lucide-react"
 import { Dialog as SheetPrimitive } from "radix-ui"
 

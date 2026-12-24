@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
 import { test } from "node:test"
-import { workspaceSetupDraft } from "@epic/web-ui/contracts"
+import { workspaceSetupDraft } from "../src/contracts/epic-module.ts"
 import { stepDraftKey } from "../src/features/designer/step-draft.ts"
 import { settingsDraftKey, workspaceSettingsDraftKey } from "../src/features/workspace/settings-draft.ts"
 

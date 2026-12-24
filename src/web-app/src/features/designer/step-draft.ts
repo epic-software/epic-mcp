@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from "react"
 import { useDraft, type Draft, type DraftOptions, type Scope } from "@epic/web-ui/scope"
-import type { ToolBridge } from "@epic/web-ui/tools"
+import type { ToolBridge } from "../../tools/tool-client.ts"
 import { callDesigner } from "./designer-gateway.ts"
 import type { FlowResult, ProcessStep } from "./designer-payloads.ts"
 import type { ScenarioScope } from "./scenario-model.ts"

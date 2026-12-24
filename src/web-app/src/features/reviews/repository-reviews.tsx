@@ -1,6 +1,6 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { workspacePageContext } from "./model-context"
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { useToolRead } from "../../tools/tool-read.ts"
 import { useState } from "react"
 import { AlertTriangle, Clock3, Ellipsis, ExternalLink, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
 import { Markdown } from "@epic/web-ui/components/markdown"

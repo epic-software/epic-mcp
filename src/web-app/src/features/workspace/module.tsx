@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react"
-import { page, type EpicFeature, type PageContext, type WorkspaceIdentity } from "@epic/web-ui/contracts"
+import { page, type EpicFeature, type PageContext, type WorkspaceIdentity } from "../../contracts/epic-module.ts"
 import { href } from "@epic/web-ui/router"
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { Page } from "@epic/web-ui/chrome/page"

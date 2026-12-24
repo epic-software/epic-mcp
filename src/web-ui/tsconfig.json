@@ -19,5 +19,5 @@
     "libReplacement": false,
     "allowImportingTsExtensions": true
   },
-  "include": ["*.ts", "components", "tools", "router", "chrome", "contracts"]
+  "include": ["*.ts", "components", "router", "chrome"]
 }

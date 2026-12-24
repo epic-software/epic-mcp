@@ -1,6 +1,10 @@
-import type { PageSection } from "../contracts/epic-module.ts"
 import { buttonVariants } from "../components/button.tsx"
 import { cn } from "../utils.ts"
+
+export interface PageSection {
+  label: string
+  items: readonly { label: string; href: string; active: boolean }[]
+}
 
 export function SectionMenu({ section }: { section: PageSection }) {
   return <nav aria-label={section.label} className="flex min-w-0 flex-col gap-1 p-3">

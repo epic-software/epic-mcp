@@ -1,5 +1,5 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { useToolRead } from "../../tools/tool-read.ts"
 import { useCallback, useEffect, useState } from "react"
 import { GitBranch, RefreshCw } from "lucide-react"
 
@@ -10,7 +10,7 @@ import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import type { ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit, RepositoryComparison, RepositoryPatch, WorkspaceChangesGateway } from "./workspace-contracts"
-import type { WorkspaceRepositoryIdentity } from "@epic/web-ui/contracts"
+import type { WorkspaceRepositoryIdentity } from "../../contracts/epic-module.ts"
 import { cn } from "@epic/web-ui/utils"
 
 type Filter = "all" | "staged" | "unstaged"

@@ -1,5 +1,5 @@
 import { MessageSquare } from "lucide-react"
-import type { EpicFeature } from "@epic/web-ui/contracts"
+import type { EpicFeature } from "../../contracts/epic-module.ts"
 import { ReviewsView, WorkspaceReviewScope } from "./reviews-view"
 import { checkoutReviewsHref, reviewPages } from "./routes"
 

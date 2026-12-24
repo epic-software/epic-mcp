@@ -4,7 +4,7 @@ import { useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
-import { errorMessage, ToolError } from "@epic/web-ui/tools"
+import { errorMessage, ToolError } from "../../tools/tool-client.ts"
 import { refused, type Mutation, type View } from "./gateway"
 
 type Props = {

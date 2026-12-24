@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import type { EpicBridge as App } from "@epic/web-ui/contracts"
+import type { EpicBridge as App } from "../../contracts/epic-module.ts"
 import { Plus, Trash2 } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"

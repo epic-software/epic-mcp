@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import type { WorkspaceContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import type { WorkspaceContext, WorkspaceIdentity } from "../contracts/epic-module.ts"
 import type { ViewId } from "@epic/web-ui/router"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"

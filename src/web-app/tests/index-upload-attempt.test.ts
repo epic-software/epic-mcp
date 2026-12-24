@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../src/tools/tool-client.ts"
 import { attemptUpload, createUploadRequest, type UploadCommand } from "../src/features/index/upload-attempt.ts"
 
 const command: UploadCommand = {
