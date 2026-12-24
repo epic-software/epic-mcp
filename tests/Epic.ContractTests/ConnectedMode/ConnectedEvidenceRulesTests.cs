@@ -21,6 +21,7 @@ namespace Epic.ContractTests.ConnectedMode;
 /// named, send source text that the person did not allow, send as somebody else, or report a stored write as not stored.
 /// </summary>
 [Property("Boundary", "Contract")]
+[ParallelLimiter<EvidenceHostLimit>]
 public sealed class ConnectedEvidenceRulesTests
 {
     private const string Requirement = "designer-connected-evidence";

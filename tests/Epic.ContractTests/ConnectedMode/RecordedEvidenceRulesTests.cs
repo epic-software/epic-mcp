@@ -22,6 +22,7 @@ namespace Epic.ContractTests.ConnectedMode;
 /// is removed again, and that nothing crosses a workspace, a person or a permission.
 /// </summary>
 [Property("Boundary", "Contract")]
+[ParallelLimiter<EvidenceHostLimit>]
 public sealed class RecordedEvidenceRulesTests
 {
     private const string Requirement = "designer-recorded-evidence";
