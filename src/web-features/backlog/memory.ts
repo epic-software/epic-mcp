@@ -1,6 +1,6 @@
 import { GatewayError } from "../errors.ts"
 import { backlogFixtures } from "./fixtures.ts"
-import type { BacklogGateway } from "./gateway.ts"
+import type { BacklogGateway, BacklogRequirementRequest } from "./gateway.ts"
 import { backlogCatalog, backlogParsers, type BacklogOperation, type Change, type EditIdentity, type View } from "./payloads.ts"
 
 export interface BacklogMemory extends BacklogGateway {
@@ -13,8 +13,9 @@ export interface BacklogMemory extends BacklogGateway {
 /**
  * A Backlog that lives in memory, for component tests. It starts with the plans of the fixtures and applies edits to them.
  * It does not assess them: progress, readiness and the current scope stay those of the fixture, because the server owns those rules.
+ * With `idempotentRequirementSave` it keeps the operation ID of a requirement save, as it always does for a change and a decision.
  */
-export function createBacklogMemory(): BacklogMemory {
+export function createBacklogMemory({ idempotentRequirementSave = false }: Pick<BacklogGateway, "idempotentRequirementSave"> = {}): BacklogMemory {
   const catalog = backlogCatalog(backlogParsers.catalog(backlogFixtures.catalog, ""))
   const seed = structuredClone(backlogParsers.read(backlogFixtures.read, "").data)
   const { workspaceId } = seed
@@ -97,6 +98,7 @@ export function createBacklogMemory(): BacklogMemory {
   }
 
   return {
+    idempotentRequirementSave,
     calls,
     failNext(operation, failure, { applied = false } = {}) { failures.set(operation, { failure, applied }) },
     catalog: ({ signal } = {}) => run("catalog", undefined, signal, () => catalog),
@@ -115,22 +117,27 @@ export function createBacklogMemory(): BacklogMemory {
       })
     }),
     saveRequirement: (request, { signal } = {}) => run("saveRequirement", request, signal, () => {
-      const { id, description, expectedVersion, operationId } = request.requirement
-      plan(request.workspaceId, seed.backlogId)
-      // The server stores an ID in capitals and returns that form.
-      const canonical = id.toUpperCase()
-      const row = wording.find(requirement => requirement.id === canonical)
-      // Without a version the server creates the requirement, or reuses the one that has exactly this wording.
-      if (row?.descriptionVersion && expectedVersion === null && row.description === description)
-        return { workspaceId, operationId, submittedId: id, requirement: { ...row, descriptionVersion: row.descriptionVersion } }
-      if ((row?.descriptionVersion ?? null) !== expectedVersion)
-        throw new GatewayError("write-rejected", "The requirement changed. Refresh before saving.", { writeOutcome: "Rejected" })
-      const requirement = { id: canonical, description, descriptionVersion: "wording-" + ++edits }
-      put(wording, requirement)
-      // Every plan of the workspace shows the shared wording, so an open edit of any of them is out of date.
-      for (const view of plans.values()) view.version = "version-" + edits
-      return { workspaceId, operationId, submittedId: id, requirement }
+      const save = () => saveWording(request)
+      return idempotentRequirementSave ? once(request.requirement.operationId, request, save) : save()
     }),
+  }
+
+  function saveWording(request: BacklogRequirementRequest) {
+    const { id, description, expectedVersion, operationId } = request.requirement
+    plan(request.workspaceId, seed.backlogId)
+    // The server stores an ID in capitals and returns that form.
+    const canonical = id.toUpperCase()
+    const row = wording.find(requirement => requirement.id === canonical)
+    // Without a version the server creates the requirement, or reuses the one that has exactly this wording.
+    if (row?.descriptionVersion && expectedVersion === null && row.description === description)
+      return { workspaceId, operationId, submittedId: id, requirement: { ...row, descriptionVersion: row.descriptionVersion } }
+    if ((row?.descriptionVersion ?? null) !== expectedVersion)
+      throw new GatewayError("write-rejected", "The requirement changed. Refresh before saving.", { writeOutcome: "Rejected" })
+    const requirement = { id: canonical, description, descriptionVersion: "wording-" + ++edits }
+    put(wording, requirement)
+    // Every plan of the workspace shows the shared wording, so an open edit of any of them is out of date.
+    for (const view of plans.values()) view.version = "version-" + edits
+    return { workspaceId, operationId, submittedId: id, requirement }
   }
 }
 

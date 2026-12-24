@@ -17,6 +17,8 @@ type Props = {
   /** The open record of the location, or else the editor of a new one. */
   record?: BacklogRecord; draft?: Panel; openRecord: (record: BacklogRecord) => void
   data: View; destination: string; pending: boolean; close: () => void
+  /** Whether a repeat of a wording edit starts with a read, as saveMutation does for a gateway without idempotent requirement saves. */
+  readsWordingFirst: boolean
   save: (edit: Mutation, retry: boolean) => Promise<void>; saved: (kind: Tab) => void
 }
 
@@ -38,7 +40,7 @@ export function PlanningSheet({ record, draft, openRecord, destination, close, .
   const [discard, setDiscard] = useState<"back" | "close">()
   const [error, setError] = useState("")
   const [uncertain, setUncertain] = useState<Mutation>()
-  const checkingWording = uncertain && "requirement" in uncertain && !!uncertain.requirement.expectedVersion
+  const checkingWording = props.readsWordingFirst && uncertain && "requirement" in uncertain && !!uncertain.requirement.expectedVersion
   useReportedDraft("Backlog", dirty || busy || !!uncertain)
   useOpenItems("detail", panel.id ? { items: [{ kind: panel.kind, ids: { id: panel.id } }] } : undefined)
   const title = titles[panel.kind]

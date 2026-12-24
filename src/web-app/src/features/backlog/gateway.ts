@@ -33,6 +33,8 @@ export function mcpBacklogGateway(bridge: ToolBridge): BacklogGateway {
   }
 
   return {
+    // backlog_requirement_save uses the operation ID only to correlate its reply, so a repeat of a saved edit conflicts.
+    idempotentRequirementSave: false,
     catalog: async ({ signal } = {}) => backlogCatalog(await call("backlog_catalog", {}, signal)),
     // The original plan of a workspace has the ID of that workspace.
     async read({ workspaceId, backlogId = workspaceId }, { signal: caller } = {}) {

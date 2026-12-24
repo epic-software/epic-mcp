@@ -23,7 +23,7 @@ const columns = {
 const action = { milestone: "New milestone", gate: "New gate", requirement: "New requirement", test: "New test", evidence: "Record evidence", item: "New item" }
 const selectClass = "h-9 max-w-full rounded-lg border border-input bg-background focus-visible:outline-2 focus-visible:outline-ring px-2 text-sm shadow-xs"
 
-type Props = { select: (id: string) => void; record?: BacklogRecord; openRecord: (record?: BacklogRecord) => void; data: View; destination: string; pending: boolean; save: (edit: Mutation, retry: boolean) => Promise<void>; reload: () => void }
+type Props = { select: (id: string) => void; record?: BacklogRecord; openRecord: (record?: BacklogRecord) => void; data: View; destination: string; pending: boolean; readsWordingFirst: boolean; save: (edit: Mutation, retry: boolean) => Promise<void>; reload: () => void }
 
 export function Planner(props: Props) {
   const { data, destination, pending, record, openRecord } = props

@@ -92,7 +92,7 @@ export function Backlog({ gateway, catalog, location, navigation }: {
         {retryHelps(error) && <Button variant="outline" onClick={catalog.error ? catalog.reload : read.reload}>Retry</Button>}
       </div> : current && read.data ? <Planner key={current.id + "/" + backlogId} data={read.data}
         destination={destination + " · " + current.name} select={id => select(id, navigation.openCreatedBacklog)}
-        record={location.record} openRecord={openRecord} pending={loading} save={(edit, retry) => {
+        record={location.record} openRecord={openRecord} pending={loading} readsWordingFirst={!gateway.idempotentRequirementSave} save={(edit, retry) => {
           const save = saveMutation(gateway, current.id, edit, retry)
           return navigation.hold?.(save) ?? save
         }}

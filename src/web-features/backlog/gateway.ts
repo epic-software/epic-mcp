@@ -28,6 +28,12 @@ export interface BacklogRequirementRequest {
  * `GatewayError`. A write is sent once: the caller decides about a retry.
  */
 export interface BacklogGateway {
+  /**
+   * Whether the server keeps the operation ID of a requirement save, and so answers an identical repeat with the first receipt, as
+   * every server does for a change and a decision. An uncertain edit of a wording is then sent again before anything is read.
+   * Without it the wording is read first, because a repeat of a saved edit would conflict with the version that the edit made.
+   */
+  readonly idempotentRequirementSave?: boolean
   catalog(options?: CallOptions): Promise<BacklogCatalog>
   /** The complete review: an adapter follows the pages of a large plan itself. */
   read(request: BacklogReadRequest, options?: CallOptions): Promise<View>

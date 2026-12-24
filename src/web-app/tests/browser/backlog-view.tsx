@@ -10,7 +10,7 @@ import "../../src/index.css"
 
 // The shared view on the in-memory gateway: no widget shell, no host and no bridge.
 const params = new URLSearchParams(location.search)
-const gateway = createBacklogMemory()
+const gateway = createBacklogMemory({ idempotentRequirementSave: params.has("idempotent") })
 const opened: { slot: string; part: unknown }[] = []
 const host: HostCapabilities = params.has("readOnly") ? { readOnly: true } : params.has("writes") ? {
   writes: { backlog: JSON.parse(params.get("writes")!) as NonNullable<HostCapabilities["writes"]>["backlog"] },

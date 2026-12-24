@@ -142,6 +142,22 @@ for (const [operation, address, open, field, value, save, repeat] of [
     expect(sent).toEqual([sent[0], sent[0], sent[0]])
   })
 
+for (const idempotent of [false, true])
+  test(`an uncertain wording edit ${idempotent ? "is sent again" : "is checked first"} when the gateway ${idempotent ? "keeps" : "does not keep"} its operation ID`, async ({ page }) => {
+    await page.goto("/backlog-view.html?kind=requirement&id=R1" + (idempotent ? "&idempotent" : ""))
+    const dialog = page.getByRole("dialog")
+    await dialog.getByRole("button", { name: "Edit", exact: true }).click()
+    await dialog.getByLabel("Requirement wording").fill("Keep all rows")
+    await failNext(page, "saveRequirement", "transport", "The reply was lost.", undefined, true)
+    await failNext(page, "read", "transport", "The connection was lost.")
+    await dialog.getByRole("button", { name: "Save requirement" }).click()
+    await expect(dialog.getByText("We’ll check the current wording before retrying this edit.")).toHaveCount(idempotent ? 0 : 1)
+    await dialog.getByRole("button", { name: idempotent ? "Retry same request" : "Check and retry" }).click()
+    await expect(dialog).toHaveCount(0)
+    const sent = await calls(page, "saveRequirement")
+    expect(sent).toEqual(idempotent ? [sent[0], sent[0]] : [sent[0]])
+  })
+
 test("an unknown workspace asks for a choice instead of opening another one", async ({ page }) => {
   await page.goto("/backlog-view.html?workspace=elsewhere")
   await expect(page.getByText("Select an available workspace above.")).toBeVisible()

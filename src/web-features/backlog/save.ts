@@ -2,7 +2,7 @@ import { GatewayError } from "../errors.ts"
 import type { BacklogGateway } from "./gateway.ts"
 import { refused, type Mutation, type RequirementEdit, type View } from "./payloads.ts"
 
-// Wording versions change on save. Replaying a committed edit with its old version would conflict.
+// Reads whether the workspace has the wording of this edit. Another version than the edited one shows that somebody saved since.
 async function wordingSaved(gateway: BacklogGateway, workspaceId: string, backlogId: string, edit: RequirementEdit) {
   let current: View
   try {
@@ -40,7 +40,9 @@ async function send(gateway: BacklogGateway, workspaceId: string, edit: Mutation
   const { backlogId, operationId, expectedVersion } = edit
   if ("requirement" in edit) {
     const wording = edit.requirement
-    if (retry && wording.expectedVersion && await wordingSaved(gateway, workspaceId, backlogId, wording)) return
+    // Only a server that keeps the operation ID can repeat a saved edit. Any other would refuse its old wording version.
+    // A new requirement has no version, and every server reuses one that has exactly the same wording.
+    if (retry && wording.expectedVersion && !gateway.idempotentRequirementSave && await wordingSaved(gateway, workspaceId, backlogId, wording)) return
     try {
       const receipt = await gateway.saveRequirement({ workspaceId, requirement: { ...wording, operationId } })
       const saved = receipt.requirement
@@ -49,7 +51,10 @@ async function send(gateway: BacklogGateway, workspaceId: string, edit: Mutation
         throw new GatewayError("invalid-response", "The requirement save was not confirmed.")
       }
     } catch (failure) {
-      if (refused(failure) || !wording.expectedVersion || !await wordingSaved(gateway, workspaceId, backlogId, wording)) throw failure
+      if (!wording.expectedVersion || (refused(failure) && !retry)) throw failure
+      const saved = wordingSaved(gateway, workspaceId, backlogId, wording)
+      // The refusal of a repeat says more than a wording that cannot settle the first attempt.
+      if (!await (refused(failure) ? saved.catch(() => false) : saved)) throw failure
     }
     return
   }

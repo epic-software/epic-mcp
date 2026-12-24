@@ -66,6 +66,59 @@ for (const [name, { operation, edit, count }] of Object.entries(writes)) for (co
     await assert.rejects(saveMutation(gateway, workspaceId, { ...request, operationId: "two" }), failure => refused(failure))
   })
 
+for (const idempotentRequirementSave of [false, true])
+  test(`@requirement:backlog-gateway an uncertain wording edit is ${idempotentRequirementSave ? "sent again before the wording is read" : "read before it is sent again"}`, async () => {
+    const saves = (gateway: ReturnType<typeof createBacklogMemory>, from: number) => gateway.calls.slice(from).map(call => call.operation)
+    async function uncertain(applied: boolean) {
+      const gateway = createBacklogMemory({ idempotentRequirementSave })
+      const { workspaces: [{ id: workspaceId }] } = await gateway.catalog()
+      const view = await gateway.read({ workspaceId })
+      const [{ id, descriptionVersion }] = view.requirements
+      const edit = { ...meta(view), requirement: { id, description: "Keep all rows", expectedVersion: descriptionVersion } }
+      gateway.failNext("saveRequirement", outage(), { applied })
+      gateway.failNext("read", outage())
+      await assert.rejects(saveMutation(gateway, workspaceId, edit), /could not be checked/)
+      const wording = async () => (await gateway.read({ workspaceId })).requirements.find(row => row.id === id)!
+      return { gateway, workspaceId, edit, wording, from: gateway.calls.length }
+    }
+
+    // The first attempt was saved: its receipt or its wording confirms it, and nothing is written twice.
+    const saved = await uncertain(true)
+    const before = await saved.wording()
+    await saveMutation(saved.gateway, saved.workspaceId, saved.edit, true)
+    assert.deepEqual(saves(saved.gateway, saved.from + 1), [idempotentRequirementSave ? "saveRequirement" : "read"])
+    assert.deepEqual(await saved.wording(), before)
+
+    // It was not saved: the repeat saves it, under the same operation ID and with the same body.
+    const lost = await uncertain(false)
+    await saveMutation(lost.gateway, lost.workspaceId, lost.edit, true)
+    assert.deepEqual(saves(lost.gateway, lost.from), idempotentRequirementSave ? ["saveRequirement"] : ["read", "saveRequirement"])
+    const sent = lost.gateway.calls.filter(call => call.operation === "saveRequirement").map(call => call.request)
+    assert.deepEqual(sent, [sent[0], sent[0]])
+    assert.equal((await lost.wording()).description, "Keep all rows")
+
+    // It was saved and somebody edited the wording since. Only the receipt of the operation can still confirm it.
+    const passed = await uncertain(true)
+    const { id, descriptionVersion } = await passed.wording()
+    await passed.gateway.saveRequirement({ workspaceId: passed.workspaceId,
+      requirement: { id, description: "Keep most rows", expectedVersion: descriptionVersion, operationId: "other" } })
+    const repeat = saveMutation(passed.gateway, passed.workspaceId, passed.edit, true)
+    if (idempotentRequirementSave) await repeat
+    else await assert.rejects(repeat, failure => !refused(failure) && /requirement changed/.test((failure as Error).message))
+    assert.equal((await passed.wording()).description, "Keep most rows")
+
+    // A refused repeat is read back: the wording settles a first attempt that was saved, and leaves any other one unknown.
+    for (const applied of [true, false]) {
+      const denied = await uncertain(applied)
+      if (applied && !idempotentRequirementSave) continue
+      denied.gateway.failNext("saveRequirement", new GatewayError("write-rejected", "Try later.", { writeOutcome: "NotCommitted" }))
+      const again = saveMutation(denied.gateway, denied.workspaceId, denied.edit, true)
+      if (applied) await again
+      else await assert.rejects(again, failure => !refused(failure) && /not accepted.*Try later/.test((failure as Error).message))
+      assert.deepEqual(saves(denied.gateway, denied.from).slice(-2), ["saveRequirement", "read"])
+    }
+  })
+
 test("@requirement:backlog-gateway an operation ID answers its own edit once and refuses another one", async () => {
   const { gateway, workspaceId, view } = await opened()
   const change = { ...meta(view), renameBacklog: "First" }
