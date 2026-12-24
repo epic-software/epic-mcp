@@ -1,8 +1,8 @@
 import { Circle, CircleCheck, CircleDashed } from "lucide-react"
 import { Badge } from "@epic/web-ui/components/badge"
 
-// The coverage colours of the portal's project dashboard.
-export const stripes = ["bg-emerald-500", "bg-amber-400", "bg-rose-400"]
+// Verified, partial and open, in the tones that a status shows them in.
+export const stripes = ["bg-positive", "bg-amber", "bg-destructive"]
 
 export function Status({ value }: { value: string }) {
   const complete = ["Verified", "Accepted", "Completed", "Implemented"].includes(value)
