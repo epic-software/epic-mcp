@@ -1,5 +1,5 @@
 import type { DesignerGateway, DesignerWorkItems } from "@epic/web-features/designer/gateway"
-import { confirmedFlow, confirmedScenario, designerParsers as parsers } from "@epic/web-features/designer/payloads"
+import { confirmedFlow, confirmedOrder, confirmedScenario, designerParsers as parsers } from "@epic/web-features/designer/payloads"
 import type { Parser } from "@epic/web-ui/payload"
 import { createToolClient, type ToolBridge } from "../../tools/tool-client.ts"
 
@@ -55,7 +55,8 @@ export function mcpDesignerGateway(bridge: ToolBridge): DesignerGateway & Requir
       const request = { ...scenario, expectedVersion: expectedVersion ?? undefined }
       return confirmedScenario(await call("designer_scenario_save", { request }, signal), request.id)
     },
-    reorderScenarios: ({ operationId: _, ...request }, { signal } = {}) => call("designer_scenario_reorder", { request }, signal),
+    reorderScenarios: async ({ operationId: _, ...request }, { signal } = {}) =>
+      confirmedOrder(await call("designer_scenario_reorder", { request }, signal), request.order),
     saveFlow: async ({ operationId: _, ...request }, { signal } = {}) =>
       confirmedFlow(await call("designer_flow_save", { request }, signal), request.id),
   }

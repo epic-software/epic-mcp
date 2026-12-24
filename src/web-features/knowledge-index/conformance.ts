@@ -293,11 +293,22 @@ export function indexConformance({ connect, creates = true, uploads = true, doss
       throw new Error("The gateway has " + member + ", but the option " + option + " says that its server does not.")
   })
 
+  if (dossierEditing) mistaken("dossierDraft refuses the draft of another dossier", editingChecks.dossierDraft.request,
+    { ...indexFixtures.dossierDraft as object, dossierId: other })
   if (options.writes !== false) {
+    if (creates) {
+      mistaken("createIndex refuses another index", creationChecks.createIndex.request, { ...indexFixtures.createIndex as object, shortKey: "other" })
+      mistaken("createFolder refuses a folder of another index", creationChecks.createFolder.request, { ...indexFixtures.createFolder as object, indexKey: "other" })
+      mistaken("createFolder refuses a folder of another name", creationChecks.createFolder.request, { ...indexFixtures.createFolder as object, name: "Another folder" })
+    }
+    if (uploads) mistaken("upload refuses the receipt of another upload", uploadChecks.upload.request,
+      { ...indexFixtures.upload as object, receipt: { ...receipt, uploadId: other } })
     if (uploads) mistaken("upload refuses the receipt of another file", uploadChecks.upload.request,
       { ...indexFixtures.upload as object, receipt: { ...receipt, size: receipt.size + 1 } })
     if (dossierEditing) {
       mistaken("saveDossier refuses another revision", editingChecks.saveDossier.request, { ...indexFixtures.saveDossier as object, revisionId: other })
+      mistaken("saveDossier refuses another dossier", editingChecks.saveDossier.request, { ...indexFixtures.saveDossier as object, id: other })
+      mistaken("uploadSource refuses another dossier", editingChecks.uploadSource.request, { ...indexFixtures.uploadSource as object, id: other })
       mistaken("uploadSource refuses another revision", editingChecks.uploadSource.request, { ...indexFixtures.uploadSource as object, revisionId: other })
     }
   }

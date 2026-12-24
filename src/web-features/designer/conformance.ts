@@ -204,6 +204,8 @@ export function designerConformance({ connect, workspaces = true, implementation
   if (options.writes !== false) {
     check("saveScenario refuses an answer about another scenario", () => mistaken(model.saveScenario, confirms ? otherScenario : { scenarios: [otherScenario] }))
     check("saveFlow refuses an answer about another flow", () => mistaken(model.saveFlow, otherFlow))
+    check("reorderScenarios refuses an answer without a scenario of the order", () => mistaken(model.reorderScenarios,
+      { scenarios: (designerFixtures.reorderScenarios as { scenarios: object[] }).scenarios.map((row, index) => index === 0 ? { ...row, id: "another" } : row) }))
   }
 
   if (!confirms && options.writes !== false) for (const operation of Object.keys(readBack) as WriteOperation[]) {

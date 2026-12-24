@@ -106,8 +106,18 @@ export function mcpIndexGateway(app: ToolBridge & MessageBridge, storage?: Index
     dossierSource: async (request, { signal } = {}) =>
       wholeText(await call("dossierSource", request, signal), offset => call("dossierSource", { ...request, offset }, signal), gap("dossierSource")),
     dossierActivity: (request, { signal } = {}) => call("dossierActivity", request, signal),
-    createIndex: ({ operationId: _, ...request }, { signal } = {}) => call("createIndex", request, signal),
-    createFolder: ({ operationId: _, ...request }, { signal } = {}) => call("createFolder", request, signal),
+    async createIndex({ operationId: _, ...request }, { signal } = {}) {
+      const saved = await call("createIndex", request, signal)
+      if (!sameId(saved.workspaceId, request.workspaceId) || saved.shortKey !== request.shortKey)
+        throw invalid("createIndex", "Epic returned a different index than the new one.")
+      return saved
+    },
+    async createFolder({ operationId: _, ...request }, { signal } = {}) {
+      const saved = await call("createFolder", request, signal)
+      if (!sameId(saved.workspaceId, request.workspaceId) || saved.indexKey !== request.shortKey || saved.name !== request.name)
+        throw invalid("createFolder", "Epic returned a different folder than the new one.")
+      return saved
+    },
     async upload(request, { signal } = {}) {
       const result = await call("upload", request, signal)
       const { receipt } = result
@@ -118,7 +128,11 @@ export function mcpIndexGateway(app: ToolBridge & MessageBridge, storage?: Index
       return result
     },
     dossierEditing: {
-      draft: (request, { signal } = {}) => call("dossierDraft", request, signal),
+      async draft(request, { signal } = {}) {
+        const draft = await call("dossierDraft", request, signal)
+        if (!sameId(draft.dossierId, request.dossierId)) throw invalid("dossierDraft", "Epic returned the draft of a different dossier.")
+        return draft
+      },
       async save(request, { signal } = {}) {
         const saved = await call("saveDossier", request, signal)
         if (!sameId(saved.id, request.draft.dossierId) || !sameId(saved.revisionId, request.draft.revisionId))

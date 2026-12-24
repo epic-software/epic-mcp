@@ -213,6 +213,13 @@ export function confirmedScenario(saved: Scenario, id: string) {
   return saved
 }
 
+/** An answer that lacks a scenario of the new order confirms nothing. It can hold other scenarios, and a later order than this one. */
+export function confirmedOrder(result: ScenarioList, order: readonly { id: string }[]) {
+  const saved = new Set(result.scenarios.map(({ id }) => id))
+  if (!order.every(({ id }) => saved.has(id))) throw new GatewayError("invalid-response", "Designer returned the order of different scenarios.")
+  return result
+}
+
 /** An answer about another flow than the requested one confirms nothing. */
 export function confirmedFlow(result: FlowResult, id: string) {
   if (result.flow.id !== id) throw new GatewayError("invalid-response", "Designer returned a different process flow.")

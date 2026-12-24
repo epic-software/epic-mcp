@@ -64,7 +64,7 @@ const reading = adapted(() => ({ createIndex: undefined, createFolder: undefined
 test("the conformance options of Index default to every case", () => {
   assert.equal(new Set(names(local)).size, names(local).length)
   assert.deepEqual(names({ ...local, writes: true, wording: true, creates: true, uploads: true, dossierEditing: true, summaries: true }), names(local))
-  assert.deepEqual([local, connected, { ...reading, ...readOnly, hosted: false, wording: false }].map(target => names(target).length), [150, 137, 67])
+  assert.deepEqual([local, connected, { ...reading, ...readOnly, hosted: false, wording: false }].map(target => names(target).length), [157, 144, 67])
 })
 
 test("an Index adapter that only reads leaves the other operations out, and the options are claims that the suite checks", async () => {

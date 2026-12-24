@@ -1,5 +1,5 @@
 import type { CallOptions } from "../gateway.ts"
-import { equal, operationCases, settle, stopped, type ConformanceAnswer, type ConformanceCase, type ConformanceOptions, type OperationCall, type OperationCheck } from "../conformance.ts"
+import { equal, operationCases, refusal, settle, stopped, type ConformanceAnswer, type ConformanceCase, type ConformanceOptions, type OperationCall, type OperationCheck } from "../conformance.ts"
 import { backlogFixtures } from "./fixtures.ts"
 import type { BacklogGateway } from "./gateway.ts"
 import { backlogCatalog, backlogParsers, type BacklogOperation, type Mutation } from "./payloads.ts"
@@ -92,6 +92,18 @@ export function backlogConformance({ connect, paged: joinsPages = true, ...optio
     stopped(await settle(requests.read(gateway, { signal: caller.signal })), caller.signal)
     equal(cursors, [undefined], "the cursors that were sent")
   })
+
+  if (options.writes !== false) {
+    const other = "10000000-0000-0000-0000-0000000000ff"
+    /** One write against a receipt that has the agreed shape and confirms another edit. */
+    const mistaken = (operation: "change" | "decide" | "saveRequirement", name: string, difference: object) => check(operation + " refuses the receipt of " + name, async () => {
+      const envelope = clone(backlogFixtures[operation]) as { data: object }
+      const gateway = connect(async () => ({ envelope: { ...envelope, data: { ...envelope.data, ...difference } } }))
+      refusal(await settle(requests[operation](gateway)), { kind: "invalid-response" })
+    })
+    for (const operation of ["change", "decide", "saveRequirement"] as const) mistaken(operation, "another operation", { operationId: other })
+    mistaken("saveRequirement", "another submitted requirement", { submittedId: answers.saveRequirement.submittedId + "-other" })
+  }
 
   /** A server that sends the review of the fixture in two pages: the plan, and then its details. */
   function paged(sentPage?: () => void) {

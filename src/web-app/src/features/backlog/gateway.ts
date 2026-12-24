@@ -24,9 +24,9 @@ export function mcpBacklogGateway(bridge: ToolBridge): BacklogGateway {
     if (result.storage !== backlogStorage) throw new GatewayError("invalid-response", "Backlog returned a different storage.")
     return result
   }
-  // The tools name a workspace and its plans by the IDs of the host, so a reply must repeat the ones that were sent.
-  function confirmed(data: PlanReceipt, workspaceId: string, backlogId: string) {
-    if (data.workspaceId !== workspaceId || data.backlogId !== backlogId) {
+  // The tools name a workspace and its plans by the IDs of the host, so a receipt must repeat the ones that were sent, and its operation.
+  function confirmed(data: PlanReceipt, workspaceId: string, backlogId: string, operationId: string) {
+    if (data.workspaceId !== workspaceId || data.backlogId !== backlogId || data.operationId !== operationId) {
       throw new GatewayError("invalid-response", "The planning edit was not confirmed.")
     }
     return data
@@ -55,15 +55,16 @@ export function mcpBacklogGateway(bridge: ToolBridge): BacklogGateway {
     async change({ workspaceId, change }, { signal } = {}) {
       const { data } = await call("backlog_change", { workspaceId, change }, signal)
       // A new plan takes the ID of the operation that created it.
-      return confirmed(data, workspaceId, "createBacklog" in change ? change.operationId : change.backlogId)
+      return confirmed(data, workspaceId, "createBacklog" in change ? change.operationId : change.backlogId, change.operationId)
     },
     async decide({ workspaceId, decision }, { signal } = {}) {
       const { data } = await call("backlog_decide", { workspaceId, decision }, signal)
-      return confirmed(data, workspaceId, decision.backlogId)
+      return confirmed(data, workspaceId, decision.backlogId, decision.operationId)
     },
     async saveRequirement({ workspaceId, requirement }, { signal } = {}) {
       const { data } = await call("backlog_requirement_save", { workspaceId, requirement }, signal)
-      if (data.workspaceId !== workspaceId) throw new GatewayError("invalid-response", "The requirement save was not confirmed.")
+      if (data.workspaceId !== workspaceId || data.operationId !== requirement.operationId || data.submittedId !== requirement.id)
+        throw new GatewayError("invalid-response", "The requirement save was not confirmed.")
       return data
     },
   }

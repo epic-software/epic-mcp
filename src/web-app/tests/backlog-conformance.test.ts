@@ -50,7 +50,7 @@ function adapted(change: (gateway: BacklogGateway) => Partial<BacklogGateway>): 
 }
 
 test("@requirement:backlog-gateway the conformance options default to every case", () => {
-  assert.equal(names(standard).length, 49)
+  assert.equal(names(standard).length, 53)
   assert.deepEqual(names({ ...standard, writes: true, wording: true, paged: true }), names(standard))
 })
 
