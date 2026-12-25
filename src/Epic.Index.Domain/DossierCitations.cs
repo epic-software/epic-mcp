@@ -29,10 +29,11 @@ public static class DossierCitations
     /// </summary>
     /// <param name="cited">The citations of one document.</param>
     /// <param name="markdown">The text of the document, or null when the index of the dossier does not hold it.</param>
+    /// <param name="cancellationToken">Cancels the search, also within one passage.</param>
     /// <exception cref="IndexRuleException">
     /// The index does not hold the document, or a passage differs from its text in a character, a space or a line ending.
     /// </exception>
-    public static void RequireQuoted(DocumentCitations cited, string? markdown)
+    public static void RequireQuoted(DocumentCitations cited, string? markdown, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(cited);
         string documentId = cited.Document.Value;
@@ -42,9 +43,12 @@ public static class DossierCitations
                 $"Statement {cited.Citations[0].StatementId} cites document {documentId}, which is unavailable in this index.");
         }
 
+        // Many statements can quote one passage. It is looked for once.
+        var found = new HashSet<string>(StringComparer.Ordinal);
         foreach (StatementCitation citation in cited.Citations)
         {
-            if (!markdown.Contains(citation.Source.ExactPassage, StringComparison.Ordinal))
+            string passage = citation.Source.ExactPassage;
+            if (found.Add(passage) && !PassageSearch.Holds(markdown, passage, cancellationToken))
             {
                 throw new IndexRuleException($"Statement {citation.StatementId} quotes a passage that document {documentId} does not hold. " +
                     "Quote the text of the document exactly, with its spaces and line endings.");
