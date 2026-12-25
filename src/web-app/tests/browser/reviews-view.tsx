@@ -41,7 +41,7 @@ const host: HostCapabilities = elsewhere ? {
   unavailable: { reviews: { excerpt: "Open Epic on a PC with the checkout to see the code." } },
 } : params.has("absent") ? { unavailable: { reviews: { findings: "Findings are kept elsewhere." } } } : {}
 
-declare global { interface Window { reviewsView: { gateway: typeof gateway; GatewayError: typeof GatewayError } } }
+declare global { interface Window { reviewsView: { gateway: typeof gateway; GatewayError: typeof GatewayError; release?(): void } } }
 window.reviewsView = { gateway, GatewayError }
 
 const { finding: { workspaceId } } = reviewParsers.finding(structuredClone(reviewFixtures.finding), "")

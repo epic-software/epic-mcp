@@ -26,7 +26,7 @@
 .reviews-live:where([data-epic-ui], [data-epic-ui] *) .tabs [aria-pressed="true"] svg { color: var(--signal); }
 .reviews-live:where([data-epic-ui], [data-epic-ui] *) :is(button, summary, select), .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) :is(button, summary, select) { cursor: pointer; }
 .reviews-live:where([data-epic-ui], [data-epic-ui] *) :is(button, summary, select):focus-visible { outline: 2px solid var(--signal); outline-offset: -2px; }
-.reviews-live:where([data-epic-ui], [data-epic-ui] *) button:disabled, .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) button:disabled { cursor: not-allowed; }
+.reviews-live:where([data-epic-ui], [data-epic-ui] *) button:disabled, .reviews-live:where([data-epic-ui], [data-epic-ui] *) button[aria-disabled="true"], .reviews-drawer:where([data-epic-ui], [data-epic-ui] *) button:disabled { cursor: not-allowed; }
 .reviews-live:where([data-epic-ui], [data-epic-ui] *) .confirmed { color: var(--positive); }
 .reviews-live:where([data-epic-ui], [data-epic-ui] *) .pill {
   display: inline-flex;

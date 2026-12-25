@@ -16,6 +16,23 @@ function fail(page: Page, operation: "findings" | "finding" | "excerpt", message
   }, [operation, message, member] as const)
 }
 
+/** Keeps the answer of the next read of a finding back until `release`. */
+function hold(page: Page) {
+  return page.evaluate(() => {
+    const { gateway } = window.reviewsView
+    const read = gateway.finding
+    const held = new Promise<void>(resolve => { window.reviewsView.release = resolve })
+    gateway.finding = async (...args) => {
+      gateway.finding = read
+      await held
+      return read(...args)
+    }
+  })
+}
+function release(page: Page) {
+  return page.evaluate(() => window.reviewsView.release?.())
+}
+
 test("the findings of a workspace come page by page, and one opens with its history and its code", async ({ page }) => {
   await page.goto(address())
   await expect(page.getByText("2 findings shown", { exact: true })).toBeVisible()
@@ -112,6 +129,47 @@ for (const option of ["", "addressed"]) {
     await page.getByRole("button", { name: refund }).click()
     await expect(page.getByRole("dialog", { name: "Workspace Finding" })).toBeVisible()
     await expect(page.getByRole("alert")).toHaveCount(0)
+  })
+}
+
+for (const option of ["", "addressed"]) {
+  const shell = option && " in a shell with addresses"
+
+  test("the row keeps the focus while its finding is read, and has it when the sheet closes" + shell, async ({ page }) => {
+    await page.goto(address(option))
+    const row = page.getByRole("button", { name: refund })
+    await expect(page.getByText("2 findings shown", { exact: true })).toBeVisible()
+    await hold(page)
+    await row.focus()
+    await page.keyboard.press("Enter")
+    await expect(row).toBeDisabled()
+    await expect(row).toBeFocused()
+    // A second Enter during the read asks for nothing.
+    await page.keyboard.press("Enter")
+    await release(page)
+    const sheet = page.getByRole("dialog", { name: "Workspace Finding" })
+    await expect(sheet).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(sheet).toHaveCount(0)
+    await expect(row).toBeFocused()
+    await expect(row).toBeEnabled()
+    expect(await calls(page, "finding")).toHaveLength(1)
+  })
+
+  test("the row has the focus after its finding could not be read" + shell, async ({ page }) => {
+    await page.goto(address(option))
+    const row = page.getByRole("button", { name: refund })
+    await expect(page.getByText("2 findings shown", { exact: true })).toBeVisible()
+    await fail(page, "finding", "The connection was lost.")
+    await hold(page)
+    await row.click()
+    await expect(row).toBeDisabled()
+    await release(page)
+    await expect(page.getByRole("alert")).toHaveText("The connection was lost.")
+    await expect(row).toBeEnabled()
+    await expect(row).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("dialog", { name: "Workspace Finding" })).toBeVisible()
   })
 }
 

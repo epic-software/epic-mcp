@@ -175,8 +175,11 @@ function FindingList({ gateway, workspace: { id: workspaceId, name: workspace = 
     clear()
     anotherReader(await readList(async signal => setPage(joined(shown, await gateway.findings({ workspaceId, cursor: shown.next }, { signal })))))
   }
-  function show(item: FindingLocation) {
+  function show(item: FindingLocation, row: HTMLElement) {
+    if (busy) return
     clear()
+    // Some browsers do not focus what is clicked. The sheet gives the focus back to what had it when it opened.
+    row.focus({ preventScroll: true })
     if (findingKey(item) === placed) setAgain(count => count + 1)
     else move({ scanId: item.scanId, findingId: item.findingId })
   }
@@ -218,7 +221,8 @@ function FindingList({ gateway, workspace: { id: workspaceId, name: workspace = 
         {served && !page && <p role="status" className="empty-queue">Loading workspace findings…</p>}
         {page && !shown.length && <div className="empty-queue"><LockKeyhole className="mx-auto mb-4" />No Findings have been promoted to this workspace.</div>}
         {shown.map(item =>
-          <button type="button" disabled={busy} key={findingKey(item)} className="drow entry" onClick={() => show(item)}>
+          // A disabled row would lose the focus while its finding is read, and nothing would give it back.
+          <button type="button" aria-disabled={busy} key={findingKey(item)} className="drow entry" onClick={event => show(item, event.currentTarget)}>
             <span className="observation"><strong>{item.title}</strong><small>{item.location}</small></span>
             <span className="pill confirmed"><CloudUpload size={14} />{stateLabel(item.state)}</span>
             <span className="checkline">{item.author || "Workspace member"} · {new Date(item.updatedAt).toLocaleString()}</span><ChevronRight className="chev" size={16} />
