@@ -1,7 +1,7 @@
 import { isViewId, type ViewId } from "@epic/web-ui/router"
 import { PayloadMismatch } from "@epic/web-ui/payload"
-import { toolResultMessage, type ToolResult } from "@epic/web-ui/tools"
-import type { WorkspaceContext, WorkspaceIdentity, WorkspaceEntry } from "@epic/web-ui/contracts"
+import { toolResultMessage, type ToolResult } from "../tools/tool-client.ts"
+import type { WorkspaceContext, WorkspaceIdentity, WorkspaceEntry } from "../contracts/epic-module.ts"
 
 function workspaceIdentity(value: unknown): WorkspaceIdentity | undefined {
   if (!value || typeof value !== "object") return undefined

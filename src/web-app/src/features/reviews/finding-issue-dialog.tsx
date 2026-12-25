@@ -104,11 +104,11 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
       {state.phase === "opened" && state.issue && <p tabIndex={-1} ref={result} role="status">Issue #{state.issue.number} opened.</p>}
       {link.blockedUrl && <ExternalLinkFallback url={link.blockedUrl} />}
       <DialogFooter className="flex-col sm:flex-wrap">
-        {form && <Button disabled={historyUnavailable || !draft.canSubmit()} onClick={() => void draft.submit()}>{sending ? "Publishing..." : "Publish issue"}</Button>}
+        {form && <Button variant="contrast" disabled={historyUnavailable || !draft.canSubmit()} onClick={() => void draft.submit()}>{sending ? "Publishing..." : "Publish issue"}</Button>}
         {historyUnavailable && (state.phase === "unavailable" || state.phase === "draft") &&
           <Button variant="outline" onClick={() => void draft.start(receipts, true)}>Retry issue history</Button>}
         {state.phase === "uncertain" && <>
-          <Button ref={checkAction} onClick={() => void draft.check()}>Check attempt</Button>
+          <Button variant="contrast" ref={checkAction} onClick={() => void draft.check()}>Check attempt</Button>
           {draft.canVerifyRetryTarget() && <Button ref={recoveryAction} variant="outline" onClick={() => {
             focusRecoveryAction.current = "retry"
             void draft.verifyRetryTarget()

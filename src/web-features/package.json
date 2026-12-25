@@ -1,0 +1,232 @@
+{
+  "name": "@epic/web-features",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node ../../scripts/build/Build-WebPackage.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    "./errors": {
+      "epic-source": "./errors.ts",
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    },
+    "./gateway": {
+      "epic-source": "./gateway.ts",
+      "types": "./dist/gateway.d.ts",
+      "default": "./dist/gateway.js"
+    },
+    "./host": {
+      "epic-source": "./host.tsx",
+      "types": "./dist/host.d.ts",
+      "default": "./dist/host.js"
+    },
+    "./tool-read": {
+      "epic-source": "./tool-read.ts",
+      "types": "./dist/tool-read.d.ts",
+      "default": "./dist/tool-read.js"
+    },
+    "./backlog": {
+      "epic-source": "./backlog/backlog.tsx",
+      "types": "./dist/backlog/backlog.d.ts",
+      "default": "./dist/backlog/backlog.js"
+    },
+    "./backlog/gateway": {
+      "epic-source": "./backlog/gateway.ts",
+      "types": "./dist/backlog/gateway.d.ts",
+      "default": "./dist/backlog/gateway.js"
+    },
+    "./backlog/payloads": {
+      "epic-source": "./backlog/payloads.ts",
+      "types": "./dist/backlog/payloads.d.ts",
+      "default": "./dist/backlog/payloads.js"
+    },
+    "./backlog/save": {
+      "epic-source": "./backlog/save.ts",
+      "types": "./dist/backlog/save.d.ts",
+      "default": "./dist/backlog/save.js"
+    },
+    "./backlog/rows": {
+      "epic-source": "./backlog/rows.ts",
+      "types": "./dist/backlog/rows.d.ts",
+      "default": "./dist/backlog/rows.js"
+    },
+    "./backlog/fixtures": {
+      "epic-source": "./backlog/fixtures.ts",
+      "types": "./dist/backlog/fixtures.d.ts",
+      "default": "./dist/backlog/fixtures.js"
+    },
+    "./backlog/memory": {
+      "epic-source": "./backlog/memory.ts",
+      "types": "./dist/backlog/memory.d.ts",
+      "default": "./dist/backlog/memory.js"
+    },
+    "./backlog/conformance": {
+      "epic-source": "./backlog/conformance.ts",
+      "types": "./dist/backlog/conformance.d.ts",
+      "default": "./dist/backlog/conformance.js"
+    },
+    "./backlog/fixtures/*.json": {
+      "epic-source": "./backlog/fixtures/*.json",
+      "default": "./dist/backlog/fixtures/*.json"
+    },
+    "./backlog/typography.css": "./backlog/typography.css",
+    "./designer": {
+      "epic-source": "./designer/designer.tsx",
+      "types": "./dist/designer/designer.d.ts",
+      "default": "./dist/designer/designer.js"
+    },
+    "./designer/gateway": {
+      "epic-source": "./designer/gateway.ts",
+      "types": "./dist/designer/gateway.d.ts",
+      "default": "./dist/designer/gateway.js"
+    },
+    "./designer/payloads": {
+      "epic-source": "./designer/payloads.ts",
+      "types": "./dist/designer/payloads.d.ts",
+      "default": "./dist/designer/payloads.js"
+    },
+    "./designer/scenario-model": {
+      "epic-source": "./designer/scenario-model.ts",
+      "types": "./dist/designer/scenario-model.d.ts",
+      "default": "./dist/designer/scenario-model.js"
+    },
+    "./designer/step-draft": {
+      "epic-source": "./designer/step-draft.ts",
+      "types": "./dist/designer/step-draft.d.ts",
+      "default": "./dist/designer/step-draft.js"
+    },
+    "./designer/fixtures": {
+      "epic-source": "./designer/fixtures.ts",
+      "types": "./dist/designer/fixtures.d.ts",
+      "default": "./dist/designer/fixtures.js"
+    },
+    "./designer/memory": {
+      "epic-source": "./designer/memory.ts",
+      "types": "./dist/designer/memory.d.ts",
+      "default": "./dist/designer/memory.js"
+    },
+    "./designer/conformance": {
+      "epic-source": "./designer/conformance.ts",
+      "types": "./dist/designer/conformance.d.ts",
+      "default": "./dist/designer/conformance.js"
+    },
+    "./designer/fixtures/*.json": {
+      "epic-source": "./designer/fixtures/*.json",
+      "default": "./dist/designer/fixtures/*.json"
+    },
+    "./knowledge-index": {
+      "epic-source": "./knowledge-index/knowledge-index.tsx",
+      "types": "./dist/knowledge-index/knowledge-index.d.ts",
+      "default": "./dist/knowledge-index/knowledge-index.js"
+    },
+    "./knowledge-index/gateway": {
+      "epic-source": "./knowledge-index/gateway.ts",
+      "types": "./dist/knowledge-index/gateway.d.ts",
+      "default": "./dist/knowledge-index/gateway.js"
+    },
+    "./knowledge-index/payloads": {
+      "epic-source": "./knowledge-index/payloads.ts",
+      "types": "./dist/knowledge-index/payloads.d.ts",
+      "default": "./dist/knowledge-index/payloads.js"
+    },
+    "./knowledge-index/navigation": {
+      "epic-source": "./knowledge-index/navigation.ts",
+      "types": "./dist/knowledge-index/navigation.d.ts",
+      "default": "./dist/knowledge-index/navigation.js"
+    },
+    "./knowledge-index/dossier-model": {
+      "epic-source": "./knowledge-index/dossier-model.ts",
+      "types": "./dist/knowledge-index/dossier-model.d.ts",
+      "default": "./dist/knowledge-index/dossier-model.js"
+    },
+    "./knowledge-index/upload-attempt": {
+      "epic-source": "./knowledge-index/upload-attempt.ts",
+      "types": "./dist/knowledge-index/upload-attempt.d.ts",
+      "default": "./dist/knowledge-index/upload-attempt.js"
+    },
+    "./knowledge-index/fixtures": {
+      "epic-source": "./knowledge-index/fixtures.ts",
+      "types": "./dist/knowledge-index/fixtures.d.ts",
+      "default": "./dist/knowledge-index/fixtures.js"
+    },
+    "./knowledge-index/memory": {
+      "epic-source": "./knowledge-index/memory.ts",
+      "types": "./dist/knowledge-index/memory.d.ts",
+      "default": "./dist/knowledge-index/memory.js"
+    },
+    "./knowledge-index/conformance": {
+      "epic-source": "./knowledge-index/conformance.ts",
+      "types": "./dist/knowledge-index/conformance.d.ts",
+      "default": "./dist/knowledge-index/conformance.js"
+    },
+    "./knowledge-index/fixtures/*.json": {
+      "epic-source": "./knowledge-index/fixtures/*.json",
+      "default": "./dist/knowledge-index/fixtures/*.json"
+    },
+    "./knowledge-index/index-styles.css": "./knowledge-index/index-styles.css",
+    "./reviews": {
+      "epic-source": "./reviews/workspace-findings.tsx",
+      "types": "./dist/reviews/workspace-findings.d.ts",
+      "default": "./dist/reviews/workspace-findings.js"
+    },
+    "./reviews/gateway": {
+      "epic-source": "./reviews/gateway.ts",
+      "types": "./dist/reviews/gateway.d.ts",
+      "default": "./dist/reviews/gateway.js"
+    },
+    "./reviews/payloads": {
+      "epic-source": "./reviews/payloads.ts",
+      "types": "./dist/reviews/payloads.d.ts",
+      "default": "./dist/reviews/payloads.js"
+    },
+    "./reviews/finding-parts": {
+      "epic-source": "./reviews/finding-parts.tsx",
+      "types": "./dist/reviews/finding-parts.d.ts",
+      "default": "./dist/reviews/finding-parts.js"
+    },
+    "./reviews/fixtures": {
+      "epic-source": "./reviews/fixtures.ts",
+      "types": "./dist/reviews/fixtures.d.ts",
+      "default": "./dist/reviews/fixtures.js"
+    },
+    "./reviews/memory": {
+      "epic-source": "./reviews/memory.ts",
+      "types": "./dist/reviews/memory.d.ts",
+      "default": "./dist/reviews/memory.js"
+    },
+    "./reviews/conformance": {
+      "epic-source": "./reviews/conformance.ts",
+      "types": "./dist/reviews/conformance.d.ts",
+      "default": "./dist/reviews/conformance.js"
+    },
+    "./reviews/fixtures/*.json": {
+      "epic-source": "./reviews/fixtures/*.json",
+      "default": "./dist/reviews/fixtures/*.json"
+    },
+    "./reviews/reviews-styles.css": "./reviews/reviews-styles.css"
+  },
+  "files": [
+    "dist",
+    "backlog/typography.css",
+    "knowledge-index/index-styles.css",
+    "reviews/reviews-styles.css"
+  ],
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "7.1.2",
+    "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "@epic/web-tokens": "0.1.0",
+    "@epic/web-ui": "0.1.0"
+  },
+  "peerDependencies": {
+    "lucide-react": "^1.93.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

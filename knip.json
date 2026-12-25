@@ -6,7 +6,10 @@
       "entry": ["scripts/dev/Trace-WorkspaceMcp.mjs", "scripts/browser/start-mcp-app.mts"]
     },
     "src/web-app": {
-      "entry": ["tests/browser/epic-app.ts", "tests/browser/finding-quickview.tsx", "tests/browser/flag-refresh.tsx"]
+      "entry": ["tests/browser/backlog-view.tsx", "tests/browser/designer-view.tsx", "tests/browser/epic-app.ts", "tests/browser/finding-quickview.tsx", "tests/browser/flag-refresh.tsx", "tests/browser/index-view.tsx", "tests/browser/reviews-view.tsx"]
+    },
+    "src/web-features": {
+      "ignoreDependencies": ["@epic/web-tokens"]
     }
   }
 }

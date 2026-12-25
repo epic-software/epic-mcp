@@ -1,0 +1,92 @@
+{
+  "scenarios": [
+    {
+      "workspaceId": "10000000-0000-0000-0000-000000000010",
+      "domainId": "DOM-10000000-0000-0000-0000-000000000041",
+      "id": "settle",
+      "title": "Settle",
+      "narrative": {
+        "businessPurpose": "Settle orders",
+        "startingFacts": {
+          "preconditions": [],
+          "assumptions": []
+        },
+        "interaction": {
+          "participant": "Finance",
+          "trigger": "Order is delivered",
+          "informationUsed": [],
+          "actions": []
+        },
+        "successfulOutcome": [],
+        "alternativeOutcomes": [],
+        "openQuestions": [],
+        "sourceSections": "",
+        "placement": {
+          "section": "Intake",
+          "group": null,
+          "sectionOrder": 0,
+          "position": 0,
+          "isGroupOverview": false
+        },
+        "processDiagram": null
+      },
+      "processFlowId": null,
+      "version": 1
+    },
+    {
+      "workspaceId": "10000000-0000-0000-0000-000000000010",
+      "domainId": "DOM-10000000-0000-0000-0000-000000000041",
+      "id": "accept",
+      "title": "Accept",
+      "narrative": {
+        "businessPurpose": "Accept orders",
+        "startingFacts": {
+          "preconditions": [
+            "The customer exists."
+          ],
+          "assumptions": [
+            "Prices are agreed."
+          ]
+        },
+        "interaction": {
+          "participant": "Sales",
+          "trigger": "Order arrives",
+          "informationUsed": [
+            "Customer reference"
+          ],
+          "actions": [
+            "Check the order",
+            "Confirm the quote"
+          ]
+        },
+        "successfulOutcome": [
+          "The order is recorded."
+        ],
+        "alternativeOutcomes": [
+          {
+            "title": "Unknown customer",
+            "outcome": "Sales registers the customer.",
+            "unresolved": "Who checks the credit?"
+          }
+        ],
+        "openQuestions": [
+          {
+            "question": "When is an order final?",
+            "blocks": "The handoff to Delivery"
+          }
+        ],
+        "sourceSections": "Order dossier",
+        "placement": {
+          "section": "Intake",
+          "group": "Orders",
+          "sectionOrder": 0,
+          "position": 1,
+          "isGroupOverview": true
+        },
+        "processDiagram": "flowchart LR\n  Order --> Quote"
+      },
+      "processFlowId": "10000000-0000-0000-0000-000000000031",
+      "version": 1
+    }
+  ]
+}

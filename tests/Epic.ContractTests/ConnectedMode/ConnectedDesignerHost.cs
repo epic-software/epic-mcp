@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Epic.ContractTests.DesignerRequests;
 using Epic.Database.Migrations;
+using Epic.Designer;
 using Epic.Designer.Contracts;
 using Epic.Designer.Data.Remote;
 using Epic.Designer.Data.Remote.Hosting;
@@ -55,6 +56,11 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
     /// </summary>
     internal const string Subject = "person-one";
 
+    /// <summary>
+    /// The time that the clock of the host shows.
+    /// </summary>
+    internal static readonly DateTimeOffset Now = new(2026, 12, 16, 8, 0, 0, TimeSpan.Zero);
+
     private const string TestScheme = "Test";
 
     private readonly TemporaryDirectory _directory;
@@ -63,8 +69,9 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
     private readonly ServiceProvider _client;
 
     private ConnectedDesignerHost(TemporaryDirectory directory, WebApplication app, HostTransport transport, ServiceProvider client,
-        McpClient tools, HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands)
+        McpClient tools, HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands, SignedInPerson person)
     {
+        Person = person;
         _directory = directory;
         _app = app;
         _transport = transport;
@@ -88,6 +95,16 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
     /// Gets the policies that the signed-in person holds. A test removes one to take it away.
     /// </summary>
     internal HashSet<string> Granted { get; }
+
+    /// <summary>
+    /// Gets the person that the sign-in of the host names. A test changes it to send as somebody else.
+    /// </summary>
+    internal SignedInPerson Person { get; }
+
+    /// <summary>
+    /// Gets the path of the database of the host.
+    /// </summary>
+    internal string File => Path.Combine(_directory.Path, "shared.db");
 
     /// <summary>
     /// Gets every check that the pipeline of the host demanded.
@@ -119,24 +136,45 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
     /// </summary>
     /// <param name="cancellationToken">Ends the setup.</param>
     /// <param name="subject">The subject that the sign-in of the host names.</param>
+    /// <param name="evidence">True for a host whose storage keeps the evidence and work-item links that PCs record.</param>
     /// <returns>The host.</returns>
-    internal static async Task<ConnectedDesignerHost> StartAsync(CancellationToken cancellationToken, string subject = Subject)
+    internal static async Task<ConnectedDesignerHost> StartAsync(CancellationToken cancellationToken, string subject = Subject, bool evidence = false)
     {
         var directory = new TemporaryDirectory();
         string file = Path.Combine(directory.Path, "shared.db");
         await EpicDatabaseMigrator.ApplyAsync(file, cancellationToken);
         await RegisterWorkspacesAsync(file, cancellationToken);
+        if (evidence)
+        {
+            RegisterServices(file);
+        }
 
         var granted = new HashSet<string>(StringComparer.Ordinal) { DesignerEndpoints.ReadPolicy, DesignerEndpoints.WritePolicy };
         var demands = new ConcurrentQueue<CapabilityCheck>();
         var input = new Pipe();
         var output = new Pipe();
-        WebApplication app = Host(file, subject, granted, demands, input, output);
+        var person = new SignedInPerson { Subject = subject };
+        WebApplication app = Host(file, person, granted, demands, input, output, evidence);
         await app.StartAsync(cancellationToken);
         McpClient tools = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
             cancellationToken: cancellationToken);
         var transport = new HostTransport(new Loopback(new Uri(app.Urls.Single())), TimeSpan.FromSeconds(30));
-        return new(directory, app, transport, Client(transport), tools, granted, demands);
+        return new(directory, app, transport, Client(transport), tools, granted, demands, person);
+    }
+
+    /// <summary>
+    /// Composes the Designer services over the database of the host for the workspace that the host does not serve, so
+    /// that a test can store something in it.
+    /// </summary>
+    /// <returns>The services.</returns>
+    internal ServiceProvider ServicesOfHidden()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddWorkspacePersistence(File, WorkspaceAccess.Only(Hidden));
+        services.AddSingleton<TimeProvider>(Clock());
+        new DesignerModule(new DesignerKindStorage(File, InstallationKind.Shared, DesignerStoragePorts.Evidence)).ConfigureServices(services);
+        return services.BuildServiceProvider();
     }
 
     /// <summary>
@@ -217,20 +255,45 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
         }
     }
 
+    // The tables of a PC tie a source and a work item to a provider connection. The database of a real host has no such
+    // table and no such key, so only this test host needs a row for each service.
+    private static void RegisterServices(string file)
+    {
+        using var connection = new SqliteConnection($"Data Source={file};Pooling=False");
+        connection.Open();
+        foreach ((string provider, string service) in new[] { ("GitHub", "https://github.com/"), ("AzureDevOps", "https://dev.azure.com/northwind") })
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO ProviderConnections (ConnectionId, OrganizationId, Provider, ServiceUrl) VALUES ($id, $organization, $provider, $service);
+                INSERT INTO WorkspaceProviderConnections (WorkspaceId, ConnectionId, OrganizationId)
+                    VALUES ($workspace, $id, $organization), ($hidden, $id, $organization);
+                """;
+            command.Parameters.AddWithValue("$id", ProviderService.IdentityOf(provider, new Uri(service)).ToString("D"));
+            command.Parameters.AddWithValue("$organization", WorkspaceCatalogScope.OrganizationId.ToString("D"));
+            command.Parameters.AddWithValue("$provider", provider);
+            command.Parameters.AddWithValue("$service", service);
+            command.Parameters.AddWithValue("$workspace", Workspace.ToString("D"));
+            command.Parameters.AddWithValue("$hidden", Hidden.ToString("D"));
+            command.ExecuteNonQuery();
+        }
+    }
+
     // The module registers the services, the request log and the pipeline; the host adds what is its own: the workspaces
     // a person may see, the authorization, the subject of the sign-in, and the transport of its MCP tools.
-    private static WebApplication Host(string file, string subject, HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands, Pipe input,
-        Pipe output)
+    private static WebApplication Host(string file, SignedInPerson person, HashSet<string> granted, ConcurrentQueue<CapabilityCheck> demands, Pipe input,
+        Pipe output, bool evidence)
     {
         WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddWorkspacePersistence(file, WorkspaceAccess.Only(Workspace));
         builder.Services.AddSingleton<TimeProvider>(Clock());
-        var module = new DesignerModule(new DesignerKindStorage(file, InstallationKind.Shared));
+        var module = new DesignerModule(new DesignerKindStorage(file, InstallationKind.Shared,
+            evidence ? DesignerStoragePorts.Evidence : DesignerStoragePorts.None));
         module.ConfigureServices(builder.Services);
         builder.Services.AddSingleton<ICapabilityAuthorization>(new RecordingAuthorization(demands));
-        builder.Services.AddDesignerApi(_ => subject);
+        builder.Services.AddDesignerApi(_ => person.Subject);
         module.ConfigureMcp(builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
             .WithToolBoundary());
         builder.Services.AddAuthentication(TestScheme).AddScheme<AuthenticationSchemeOptions, SignedIn>(TestScheme, null);
@@ -248,7 +311,18 @@ internal sealed class ConnectedDesignerHost : IAsyncDisposable
         return app;
     }
 
-    private static FakeTimeProvider Clock() => new(new DateTimeOffset(2026, 12, 16, 8, 0, 0, TimeSpan.Zero));
+    private static FakeTimeProvider Clock() => new(Now);
+
+    /// <summary>
+    /// The person that the sign-in of the host names.
+    /// </summary>
+    internal sealed class SignedInPerson
+    {
+        /// <summary>
+        /// Gets or sets the subject of the person.
+        /// </summary>
+        internal required string Subject { get; set; }
+    }
 
     /// <summary>
     /// Signs in the request that carries the token of the test person.

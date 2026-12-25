@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
-import type { DossierEntry } from "../../../src/features/index/dossier-model"
-import type { IndexCatalog, IndexSources } from "../../../src/features/index/index-navigation"
+import type { DossierEntry } from "@epic/web-features/knowledge-index/dossier-model"
+import type { IndexCatalog, IndexSources } from "@epic/web-features/knowledge-index/navigation"
 import type { IndexComparison, IndexTransfer } from "../../../src/features/index/local-copy/local-copy"
 
 /** An answer of a tool, or the message it refuses with, and what local Epic names in the metadata of a refusal of its own. */

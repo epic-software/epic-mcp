@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using ModelContextProtocol.Protocol;
-using Observation = Epic.Reviews.Live.Observation;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -9,6 +7,7 @@ using System.Text.Json;
 using Epic.Backlog;
 using Epic.Backlog.Domain;
 using Epic.ContractTests.LocalCopy;
+using Epic.Database.Migrations;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Infra.Sqlite;
@@ -22,11 +21,12 @@ using Epic.Reviews.Live;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Microsoft.Data.Sqlite;
-using Epic.Database.Migrations;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using ModelContextProtocol.Protocol;
+using Observation = Epic.Reviews.Live.Observation;
 
 namespace Epic.ContractTests;
 
@@ -357,6 +357,126 @@ public sealed class LiveReviewTests
         await Assert.That(model.Calls).IsEqualTo(6);
     }
 
+    /// <summary>The catalog of a host is a single account or an array, and an array of one names the workspace.</summary>
+    /// <param name="many">Whether the host answers an array.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Catalog_NamesOneAccount_IsUsedInBothForms(bool many, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var account = new ReviewAccount(Guid.NewGuid(), "owner");
+        using var transport = new HostTransport(new ScriptedAnswers([new(HttpStatusCode.OK, many ? new[] { account } : account)]), TimeSpan.FromSeconds(15));
+
+        // Act
+        ReviewAccount read = await Connected(transport, TimeProvider.System).AccountAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(read).IsEqualTo(account);
+    }
+
+    /// <summary>
+    /// A catalog that names no single account gives the person a message through the tool, and the PC sends nothing after it.
+    /// </summary>
+    /// <param name="catalog">The JSON that the host answers.</param>
+    /// <param name="message">A part of what the person reads.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments("[]", "offers you no workspace for Reviews")]
+    [Arguments("""[{"workspaceId":"50000000-0000-0000-0000-000000000005","owner":"a"},{"workspaceId":"60000000-0000-0000-0000-000000000006","owner":"a"}]""",
+        "offers Reviews in several workspaces")]
+    [Arguments("{}", "cannot read")]
+    [Arguments("null", "cannot read")]
+    [Arguments("[null]", "cannot read")]
+    [Arguments("\"text\"", "cannot read")]
+    [Arguments("""{"workspaceId":"not an ID","owner":"a"}""", "cannot read")]
+    [Arguments("""{"workspaceId":5,"owner":"a"}""", "cannot read")]
+    [Arguments("""{"workspaceId":"00000000-0000-0000-0000-000000000000","owner":"a"}""", "cannot read")]
+    [Arguments("""{"workspaceId":"50000000-0000-0000-0000-000000000005"}""", "cannot read")]
+    [Arguments("{", "cannot read")]
+    public async Task Catalog_NamesNoSingleAccount_IsRefusedWithAMessage(string catalog, string message, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var temp = new TemporaryDirectory();
+        string database = Path.Combine(temp.Path, "epic.db");
+        await TestDatabase.CreateAsync(database, cancellationToken);
+        await using ServiceProvider services = new ServiceCollection().AddReviewsPersistence(database).BuildServiceProvider();
+        var api = new CatalogOnly(catalog);
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        using var device = new ReviewDevice(ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        using var agent = new ReviewAgent(new HttpClient(new Responses(null)), "test", "review-model");
+        var local = Guid.NewGuid();
+        var live = new LiveReviews(Connected(transport, TimeProvider.System), device, new ReviewSources(services),
+            new ReviewCheckout(new Assignment(new(local, "Workspace", Guid.NewGuid(), "Source", null, temp.Path))),
+            services.GetRequiredService<ScanJournal>(), agent);
+        var module = new ReviewsModule(database, ConnectedIndex.Settings);
+        module.AttachToApp(WorkspaceModule.AppUri);
+
+        // Act
+        CallToolResult answer = await RegisteredTools.InvokeAsync(module, collection =>
+        {
+            collection.AddSingleton(live);
+            collection.AddSingleton<ICapabilityAuthorization>(new Allowed());
+        }, "reviews_live_read", new { workspaceId = local, request = new { action = "shared" } }, cancellationToken);
+
+        // Assert
+        await Assert.That(answer.IsError).IsTrue();
+        await Assert.That(string.Concat(answer.Content.OfType<TextContentBlock>().Select(static block => block.Text))).Contains(message);
+        await Assert.That(api.Requests).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A host of one account answers its catalog with the one account that Reviews serves, so the PC reviews in that workspace and
+    /// not in the local one. Without an enrollment of the person, device and repository it refuses the queue: the PC sends it
+    /// once, asks for no enrollment, runs no model and keeps no scan.
+    /// </summary>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    public async Task SingleAccountHost_QueueWithoutEnrollment_IsRefusedAndKeepsNoScan(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var temp = new TemporaryDirectory();
+        string database = Path.Combine(temp.Path, "epic.db");
+        await TestDatabase.CreateAsync(database, cancellationToken);
+        string folder = Directory.CreateDirectory(Path.Combine(temp.Path, "source")).FullName;
+        await GitAsync(folder, cancellationToken, "init", "-b", "main");
+        await GitAsync(folder, cancellationToken, "remote", "add", "origin", "https://example.test/team/source.git");
+        await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "bool Allow(bool dispatched) => true;\r\n", cancellationToken);
+        await GitAsync(folder, cancellationToken, "add", "Rules.cs");
+        await GitAsync(folder, cancellationToken, "-c", "user.name=Review", "-c", "user.email=review@example.test", "commit", "-m", "Seed");
+        MakeGitObjectsWritable(folder);
+        await using ServiceProvider services = new ServiceCollection().AddReviewsPersistence(database).BuildServiceProvider();
+        var local = Guid.NewGuid();
+        var repository = Guid.NewGuid();
+        var api = new SingleAccountHostWithoutEnrollment(Guid.NewGuid());
+        using var transport = new HostTransport(api, TimeSpan.FromSeconds(15));
+        using var device = new ReviewDevice(ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        var model = new Responses(null);
+        using var agent = new ReviewAgent(new HttpClient(model), "test", "review-model");
+        var checkout = new ReviewCheckout(new Assignment(new(local, "Workspace", repository, "Source", null, folder)));
+        var live = new LiveReviews(Connected(transport, TimeProvider.System), device, new ReviewSources(services), checkout,
+            services.GetRequiredService<ScanJournal>(), agent);
+        var draft = new LiveCommand("preview", Guid.NewGuid(), RepositoryId: repository, Question: "Can a dispatched order be cancelled?",
+            Checks: ["Main path"], Files: ["Rules.cs"]);
+
+        // Act
+        LiveResult preview = await live.ExecuteAsync(local, draft, cancellationToken);
+        ReviewValidationException? refusal = await Assert.That(async () => await live.ExecuteAsync(local,
+            draft with { Action = "queue", Digest = preview.Preview!.Manifest.Digest }, cancellationToken)).Throws<ReviewValidationException>();
+        LiveResult after = await live.ExecuteAsync(local, new("read"), cancellationToken);
+
+        // Assert
+        await Assert.That(preview.Account).IsEqualTo(new ReviewAccount(api.Workspace, SingleAccountHostWithoutEnrollment.Owner));
+        await Assert.That(refusal!.Message).Contains("the device and repository enrollment shown in the preview");
+        await Assert.That(api.Requests.Where(static request => request.StartsWith("POST", StringComparison.Ordinal)))
+            .IsEquivalentTo([$"POST /api/reviews/v1/workspaces/{api.Workspace:D}/scans"]);
+        await Assert.That(after.Scans!).IsEmpty();
+        await Assert.That(model.Calls).IsEqualTo(0);
+    }
     /// <summary>Live tools are registered only for a connected app.</summary>
     [Test]
     [EpicRequirement("connected-review-execution")]
@@ -928,8 +1048,12 @@ public sealed class LiveReviewTests
                 throw new BacklogNotFoundException();
             }
 
-            Plan plan = Plan.Empty with { Milestones = [new("m", "Ship", Outcome: "Complete dispatch")],
-                Gates = [new("g", "m", "Orders", "Guard cancellation")], Tests = [new("t", "g", "Race", "Dispatch wins")] };
+            Plan plan = Plan.Empty with
+            {
+                Milestones = [new("m", "Ship", Outcome: "Complete dispatch")],
+                Gates = [new("g", "m", "Orders", "Guard cancellation")],
+                Tests = [new("t", "g", "Race", "Dispatch wins")]
+            };
             return Task.FromResult(new BacklogView(workspace, "version", plan, [new("r", "Orders stay valid", "wording")],
                 [], [], [], [], workspace, [new(workspace, "Pilot")]));
         }
@@ -954,6 +1078,54 @@ public sealed class LiveReviewTests
             => workspaceId == item.WorkspaceId ? [item] : [];
     }
 
+    /// <summary>Answers every request with one JSON text, as a host answers its catalog.</summary>
+    /// <param name="catalog">The body of the answer, which need not be valid JSON.</param>
+    private sealed class CatalogOnly(string catalog) : HttpMessageHandler
+    {
+        /// <summary>How many requests arrived.</summary>
+        internal int Requests { get; private set; }
+
+        /// <inheritdoc />
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(catalog, System.Text.Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
+    /// <summary>
+    /// Answers as a host of one account does for a person whose PC is not enrolled: one account in the catalog, an empty 403 for a
+    /// queue, and no route for a request or a list of enrollments, which gives an empty 413 for a body and 404 for a read.
+    /// </summary>
+    /// <param name="workspace">The one workspace in which the host serves Reviews.</param>
+    private sealed class SingleAccountHostWithoutEnrollment(Guid workspace) : HttpMessageHandler
+    {
+        /// <summary>The subject of the signed-in person.</summary>
+        internal const string Owner = "person-one";
+
+        private readonly List<string> _requests = [];
+
+        /// <summary>The one workspace in which the host serves Reviews.</summary>
+        internal Guid Workspace => workspace;
+
+        /// <summary>The method and path of every request, in the order they arrived.</summary>
+        internal IReadOnlyList<string> Requests => _requests;
+
+        /// <inheritdoc />
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            _requests.Add($"{request.Method} {path}");
+            return Task.FromResult(path == "/api/reviews/v1/catalog"
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { workspaceId = workspace, owner = Owner }) }
+                : new HttpResponseMessage(request.Method == HttpMethod.Get ? HttpStatusCode.NotFound
+                    : path == $"/api/reviews/v1/workspaces/{workspace:D}/scans" ? HttpStatusCode.Forbidden
+                    : HttpStatusCode.RequestEntityTooLarge));
+        }
+    }
     private sealed class TestApi : HttpMessageHandler
     {
         private readonly ReviewAccount _account = new(new Guid("50000000-0000-0000-0000-000000000005"), "owner");
@@ -1076,19 +1248,39 @@ public sealed class LiveReviewTests
 
             string verdict = number switch
             {
-                1 when outcome != "none" => "flag", 2 when outcome == "confirmed" => "flag", 1 or 2 => "none",
+                1 when outcome != "none" => "flag",
+                2 when outcome == "confirmed" => "flag",
+                1 or 2 => "none",
                 _ => outcome == "inconclusive" ? "inconclusive" : "observed"
             };
             int identity = number == 3 && outcome == "self" ? 1 : number;
-            string text = JsonSerializer.Serialize(new { verdict, title = "Dispatch is ignored", impact = "Cancelled after dispatch",
-                file = "Rules.cs", line = 1, evidence = "True for dispatched", control = "True for pending",
-                trigger = outcome == "wrong" && number == 3 ? "Another behavior" : "Allow(true)", expected = "false",
-                observed = "true", controlCase = "Allow(false)", controlExpected = "true", falsifier = "Dispatch is rejected",
-                actual = outcome == "refuted" || number == 4 ? "false" : "true", controlActual = outcome == "control" ? "false" : "true" });
+            string text = JsonSerializer.Serialize(new
+            {
+                verdict,
+                title = "Dispatch is ignored",
+                impact = "Cancelled after dispatch",
+                file = "Rules.cs",
+                line = 1,
+                evidence = "True for dispatched",
+                control = "True for pending",
+                trigger = outcome == "wrong" && number == 3 ? "Another behavior" : "Allow(true)",
+                expected = "false",
+                observed = "true",
+                controlCase = "Allow(false)",
+                controlExpected = "true",
+                falsifier = "Dispatch is rejected",
+                actual = outcome == "refuted" || number == 4 ? "false" : "true",
+                controlActual = outcome == "control" ? "false" : "true"
+            });
             return new(HttpStatusCode.OK)
             {
-                Content = JsonContent.Create(new { status = "completed", id = "response-" + identity, model = "resolved-model",
-                    output = new[] { new { type = "message", content = new[] { new { type = "output_text", text } } } } })
+                Content = JsonContent.Create(new
+                {
+                    status = "completed",
+                    id = "response-" + identity,
+                    model = "resolved-model",
+                    output = new[] { new { type = "message", content = new[] { new { type = "output_text", text } } } }
+                })
             };
         }
     }

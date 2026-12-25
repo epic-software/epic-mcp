@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { PageNavigation } from "@epic/web-ui/chrome/leave-guard"
-import type { DossierEntry } from "../dossier-model"
-import { indexDocuments, indexKey, type IndexLocation, type IndexScope, type IndexSources, type KnowledgeIndex, type NamedStorage, type Workspace } from "../index-navigation"
+import type { LocalCopyPageProps } from "@epic/web-features/host"
+import { indexDocuments, indexKey, type IndexScope, type KnowledgeIndex, type Workspace } from "@epic/web-features/knowledge-index/navigation"
+import type { NamedStorage } from "../index-storage"
 import { indexHref } from "../routes"
 import { FetchDialog } from "./fetch-dialog"
 import { createFetchFlow, type FetchFlow } from "./fetch-flow"
@@ -33,31 +34,18 @@ export interface LocalCopyPage {
 
 export const LocalCopyPageContext = createContext<LocalCopyPage | undefined>(undefined)
 
-interface LocalCopyProps {
-  storage?: NamedStorage
-  location: IndexLocation
-  /** The index on screen. Absent on a dashboard, which shows no marks and has no actions. */
-  index?: KnowledgeIndex
-  workspace?: Workspace
-  sources?: IndexSources
-  dossiers?: readonly DossierEntry[]
-  busy: boolean
-  /** Called after a run that may have changed what this PC holds of the index, so the page reads it again. */
-  onChanged: (index: IndexScope) => void
-  /** Opens the page of an index of the storage on screen, in the workspace of that index. */
-  onOpenIndex: (index: IndexScope) => void
-  children: ReactNode
+/** What the view tells, and the storage of its page. A dashboard names no index, so it shows no marks and has no actions. */
+interface LocalCopyProps extends LocalCopyPageProps {
+  storage: NamedStorage
 }
 
 /** Gives the Index pages of a connected installation the local copy of their index. Without a host it adds nothing. */
 export function LocalCopy({ children, ...page }: LocalCopyProps) {
   const services = useContext(LocalCopyServicesContext)
-  const { storage } = page
-  return services && storage ? <PairedIndex {...page} storage={storage} services={services}>{children}</PairedIndex> : children
+  return services ? <PairedIndex {...page} services={services}>{children}</PairedIndex> : children
 }
 
 function PairedIndex({ storage, services, location, index, workspace, sources, dossiers, busy, onChanged, onOpenIndex, children }: LocalCopyProps & {
-  storage: NamedStorage
   services: LocalCopyServices
 }) {
   const { tools, arrivals, destinations, openRun, join } = services

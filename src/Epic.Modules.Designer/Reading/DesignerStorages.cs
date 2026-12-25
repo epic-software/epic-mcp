@@ -42,17 +42,20 @@ internal sealed class DesignerStorages
 
     private readonly DesignerReads _local;
     private readonly DesignerReads? _connected;
+    private readonly IDesignerHostOperation? _host;
 
     /// <summary>
     /// Creates the selection over the storages of one installation.
     /// </summary>
     /// <param name="local">The reads over the database of the installation.</param>
     /// <param name="connected">The reads over the host, or <see langword="null"/> when no host is configured.</param>
-    internal DesignerStorages(DesignerReads local, DesignerReads? connected)
+    /// <param name="host">Holds the requests of one read to one sign-in, or <see langword="null"/> when no host is configured.</param>
+    internal DesignerStorages(DesignerReads local, DesignerReads? connected, IDesignerHostOperation? host = null)
     {
         ArgumentNullException.ThrowIfNull(local);
         _local = local;
         _connected = connected;
+        _host = host;
     }
 
     /// <summary>
@@ -66,12 +69,15 @@ internal sealed class DesignerStorages
         ArgumentNullException.ThrowIfNull(services);
         DesignerChangeContracts contracts = services.GetRequiredService<DesignerChangeContracts>();
         var local = new DesignerReads(services.GetRequiredService<IDesignerDefinitions>(), services.GetRequiredService<IDesignerProcesses>(),
-            services.GetRequiredService<IDesignerRequirements>(), services.GetService<IDesignerTraces>(), contracts);
+            services.GetRequiredService<IDesignerRequirements>(), services.GetService<IDesignerTraces>(), contracts,
+            services.GetService<IDesignerSourceRecords>(), services.GetService<IDesignerEvidenceRecords>());
         DesignerReads? connected = services.GetKeyedService<IDesignerDefinitions>(DesignerStorage.Connected) is { } definitions
             ? new(definitions, services.GetRequiredKeyedService<IDesignerProcesses>(DesignerStorage.Connected),
-                services.GetRequiredKeyedService<IDesignerRequirements>(DesignerStorage.Connected), traces: null, contracts)
+                services.GetRequiredKeyedService<IDesignerRequirements>(DesignerStorage.Connected), traces: null, contracts,
+                services.GetKeyedService<IDesignerSourceRecords>(DesignerStorage.Connected),
+                services.GetKeyedService<IDesignerEvidenceRecords>(DesignerStorage.Connected))
             : null;
-        return new(local, connected);
+        return new(local, connected, services.GetService<IDesignerHostOperation>());
     }
 
     /// <summary>
@@ -86,6 +92,13 @@ internal sealed class DesignerStorages
         DesignerStorage.Connected when _connected is null => throw new DesignerValidationException(NotConnected),
         { } named => named
     };
+
+    /// <summary>
+    /// Starts one read. A read of the host can take several requests, which go out as one sign-in.
+    /// </summary>
+    /// <param name="storage">The storage that <see cref="OfRead"/> named.</param>
+    /// <returns>What ends the read, or <see langword="null"/> when there is nothing to hold.</returns>
+    internal IDisposable? Begin(DesignerStorage storage) => storage == DesignerStorage.Connected ? _host?.Begin() : null;
 
     /// <summary>
     /// Gets the reads of a storage that <see cref="OfRead"/> named.

@@ -4,6 +4,7 @@ using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
+using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
@@ -139,6 +140,39 @@ public sealed class IndexAdmissionTests : IDisposable
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDossierRevisions").SingleAsync()).IsEqualTo(0);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexStatementRevisions").SingleAsync()).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// A revision that was saved before the bounds of a save is a fact: the repeat of its request gets the first answer.
+    /// The same composition as a new request is refused.
+    /// </summary>
+    [Test]
+    [EpicRequirement("index-dossier-revisions")]
+    public async Task DossierSave_RepeatOfARevisionOverTheBounds_AnswersTheSavedEntry()
+    {
+        // Arrange
+        (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
+        var draft = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "", "Summary", new(Guid.NewGuid(), "Main", "Body"), [], [], []);
+        DossierEntry saved = await documents.Dossiers.SaveDossierAsync(workspace, "research", draft, CancellationToken.None);
+        DossierDraft large = draft with
+        {
+            Subpages = [.. Enumerable.Range(0, DossierRevision.MaximumSubpages + 1)
+                .Select(static number => new DossierLinkDraft(new(Guid.NewGuid(), $"Page {number}", "")))]
+        };
+        string hash = IndexRequestFingerprint.Dossier(DossierMapping.ToDomain(large, DateTimeOffset.UtcNow));
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE IndexDossierRevisions SET RequestHash = {hash}");
+        }
+
+        // Act
+        DossierEntry repeated = await documents.Dossiers.SaveDossierAsync(workspace, "research", large, CancellationToken.None);
+        Func<Task> another = () => documents.Dossiers.SaveDossierAsync(workspace, "research",
+            large with { RevisionId = Guid.NewGuid(), ExpectedRevisionId = draft.RevisionId }, CancellationToken.None);
+
+        // Assert
+        await Assert.That(repeated).IsEqualTo(saved);
+        await Assert.That(another).ThrowsExactly<IndexRuleException>();
     }
 
     /// <summary>

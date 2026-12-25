@@ -1,0 +1,39 @@
+/* Each rule holds inside data-epic-ui only. A consumer may have a class of the same name. */
+@layer components {
+  .backlog-id:where([data-epic-ui], [data-epic-ui] *) {
+    font-family: var(--font-family-mono);
+    font-size: 0.75rem;
+    line-height: 1.4;
+    font-weight: 400;
+    letter-spacing: 0.005em;
+    color: var(--muted-foreground);
+  }
+
+  .backlog-sheet:where([data-epic-ui], [data-epic-ui] *) {
+    color: var(--card-foreground);
+  }
+
+  .backlog-sheet:where([data-epic-ui], [data-epic-ui] *) h2:not([data-slot="sheet-title"]) {
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.32;
+    letter-spacing: -0.035em;
+    text-wrap: pretty;
+  }
+
+  .backlog-sheet:where([data-epic-ui], [data-epic-ui] *) h3 {
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .backlog-copy:where([data-epic-ui], [data-epic-ui] *) {
+    /* --copy of the portal's scenario page. */
+    color: color-mix(in srgb, var(--foreground) 34%, var(--muted-foreground));
+    font-size: 0.875rem;
+    line-height: 1.65;
+    font-weight: 400;
+    white-space: pre-wrap;
+  }
+}

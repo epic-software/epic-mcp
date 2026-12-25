@@ -80,6 +80,28 @@ public static class DossierSaveRules
     }
 
     /// <summary>
+    /// Requires that a composition stays within what one save may hold, before any document is read for it.
+    /// </summary>
+    /// <param name="revision">The admitted composition of a new request. A repeat is answered without this rule.</param>
+    /// <exception cref="IndexRuleException">The composition has too many subpages or too many citations.</exception>
+    public static void RequireBounds(DossierRevision revision)
+    {
+        ArgumentNullException.ThrowIfNull(revision);
+        if (revision.Subpages.Length > DossierRevision.MaximumSubpages)
+        {
+            throw new IndexRuleException($"A dossier may have at most {DossierRevision.MaximumSubpages} subpages, and this draft has " +
+                $"{revision.Subpages.Length}. Split it into smaller dossiers.", nameof(DossierDraft.Subpages));
+        }
+
+        long citations = revision.Statements.Sum(static statement => (long)statement.SourceReferences.Length);
+        if (citations > DossierRevision.MaximumCitations)
+        {
+            throw new IndexRuleException($"The statements of a dossier may list at most {DossierRevision.MaximumCitations} sources together, and this " +
+                $"draft lists {citations}. Split it into smaller dossiers.", nameof(DossierDraft.Statements));
+        }
+    }
+
+    /// <summary>
     /// Requires that the index of a dossier holds every document the dossier attaches.
     /// </summary>
     /// <param name="sourceIds">The documents the composition attaches.</param>

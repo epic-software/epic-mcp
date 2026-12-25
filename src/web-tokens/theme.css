@@ -1,0 +1,86 @@
+/*
+ * The semantic names, each defined once, and the Tailwind utilities that read them.
+ * Names without a utility, such as --syntax-keyword, are read directly and appear only in the value layer.
+ * The values are in brand.css. Load the two files together.
+ */
+@theme inline {
+  --font-brand: var(--font-family-brand);
+  --font-sans: var(--font-family-sans);
+  --font-mono: var(--font-family-mono);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-navigation-panel: var(--navigation-panel);
+  --color-surface-foreground: var(--surface-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-action: var(--action);
+  --color-action-foreground: var(--action-foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-signal: var(--signal);
+  --color-violet: var(--violet);
+  --color-positive: var(--positive);
+  --color-amber: var(--amber);
+  --color-coverage-verified: var(--coverage-verified);
+  --color-coverage-partial: var(--coverage-partial);
+  --color-coverage-open: var(--coverage-open);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--primary);
+  --color-sidebar-primary-foreground: var(--primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--ring);
+  --color-top-navigation: var(--top-navigation);
+  --color-top-navigation-foreground: var(--top-navigation-foreground);
+  --color-top-navigation-accent: var(--top-navigation-accent);
+  --color-top-navigation-border: var(--top-navigation-border);
+  --color-status-backlog: var(--status-backlog);
+  --color-status-todo: var(--status-todo);
+  --color-status-progress: var(--status-progress);
+  --color-status-review: var(--status-review);
+  --color-status-done: var(--status-done);
+  --color-status-todo-bg: var(--status-todo-bg);
+  --color-status-progress-bg: var(--status-progress-bg);
+  --color-status-review-bg: var(--status-review-bg);
+  --color-status-done-bg: var(--status-done-bg);
+  --color-code-background: var(--code-background);
+  --color-code-foreground: var(--code-foreground);
+  --color-code-gutter: var(--code-gutter);
+  --color-code-highlight: var(--code-highlight);
+  --color-scenario-surface: var(--scenario-surface);
+  --color-scenario-panel: var(--scenario-panel);
+  --color-scenario-border: var(--scenario-border);
+  --color-scenario-foreground: var(--scenario-foreground);
+  --color-scenario-muted: var(--scenario-muted);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-terminal: var(--terminal);
+  --color-terminal-foreground: var(--terminal-foreground);
+  --color-terminal-muted: var(--terminal-muted);
+  --color-terminal-accent: var(--terminal-accent);
+  --color-terminal-success: var(--terminal-success);
+  --color-terminal-orange: var(--terminal-orange);
+}

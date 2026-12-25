@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createIndexSources } from "../src/features/index/index-sources.ts"
-import type { IndexScope, IndexSources, IndexDocument } from "../src/features/index/index-navigation.ts"
+import { createIndexSources } from "../../web-features/knowledge-index/index-sources.ts"
+import type { IndexScope, IndexSources, IndexDocument } from "@epic/web-features/knowledge-index/navigation"
 
 const workspace = { id: "workspace", name: "Workspace", code: "WS" }
 const index = { workspaceId: workspace.id, shortKey: "KB", title: "Knowledge", description: "" }

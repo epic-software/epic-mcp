@@ -16,7 +16,7 @@ export function PublishDialog({ title, flow, onClose }: { title: string; flow: P
   const notice = publishNotice(state)
   const listed = state.phase === "review" || state.phase === "asking" || state.phase === "publishing" ? state.comparison : undefined
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}>
-    <DialogContent className="index-dialog-content" showCloseButton={!busy}>
+    <DialogContent className="knowledge-index-dialog-content" showCloseButton={!busy}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{state.phase === "done" ? "What happened to each thing of this index."
@@ -42,10 +42,10 @@ export function PublishDialog({ title, flow, onClose }: { title: string; flow: P
       {busy && <p role="status" className="text-sm text-muted-foreground">Publishing… Your client may ask you to confirm.</p>}
       <DialogFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{listed?.plan ? "Cancel" : "Close"}</Button>
-        {state.phase === "failed" && <Button type="button" onClick={() => void flow.start()}>Try again</Button>}
-        {state.phase === "asking" && <Button key="confirm" type="button" onClick={() => void flow.confirm()}>Yes, publish</Button>}
-        {listed?.plan && state.phase !== "asking" && <Button key="publish" type="button" disabled={busy} onClick={() => void flow.publish()}>{busy ? "Publishing…" : "Publish"}</Button>}
-        {state.phase === "done" && unfinished(state.result) && <Button type="button" onClick={() => void flow.start()}>Publish the rest</Button>}
+        {state.phase === "failed" && <Button variant="contrast" type="button" onClick={() => void flow.start()}>Try again</Button>}
+        {state.phase === "asking" && <Button variant="contrast" key="confirm" type="button" onClick={() => void flow.confirm()}>Yes, publish</Button>}
+        {listed?.plan && state.phase !== "asking" && <Button variant="contrast" key="publish" type="button" disabled={busy} onClick={() => void flow.publish()}>{busy ? "Publishing…" : "Publish"}</Button>}
+        {state.phase === "done" && unfinished(state.result) && <Button variant="contrast" type="button" onClick={() => void flow.start()}>Publish the rest</Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>

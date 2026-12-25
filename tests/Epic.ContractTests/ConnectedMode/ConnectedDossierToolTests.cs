@@ -4,9 +4,9 @@ using System.Text.Json;
 using Epic.Index;
 using Epic.Modules.Reviews.Live;
 using Epic.Reviews.Live;
-using Microsoft.Extensions.DependencyInjection;
 using Epic.Testing;
 using Epic.Workspace.Data.Sql;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 

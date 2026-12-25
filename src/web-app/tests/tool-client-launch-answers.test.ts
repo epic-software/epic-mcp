@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { launchAnswersKey, readLaunchAnswers } from "@epic/web-ui/launch-answers"
-import { createToolClient, provideLaunchAnswers, ToolError, type ToolResult } from "@epic/web-ui/tools"
-import { createIndexGateway } from "../src/features/index/gateway.ts"
+import { launchAnswersKey, readLaunchAnswers } from "../src/tools/launch-answers.ts"
+import { createToolClient, provideLaunchAnswers, ToolError, type ToolResult } from "../src/tools/tool-client.ts"
+import { mcpIndexGateway } from "../src/features/index/gateway.ts"
 
 type Sent = { name: string; arguments?: Record<string, unknown> }
 
@@ -98,7 +98,7 @@ test("the Index gateway of a connected installation reads the connected catalog 
     { tool: "index_catalog", arguments: { storage: "connected" }, result: { content: [], structuredContent: catalog } },
   ))
 
-  const read = await createIndexGateway(host, undefined, { connected: true }).call("catalog", {})
+  const read = await mcpIndexGateway(host, undefined, { connected: true }).catalog()
 
   assert.deepEqual(read.indexes, catalog.indexes)
 })

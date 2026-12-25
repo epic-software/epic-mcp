@@ -1,9 +1,9 @@
 import { act } from "react"
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createDossierOffer } from "../src/features/index/dossier-offer.ts"
-import type { IndexGateway } from "../src/features/index/gateway.ts"
-import { useIndexDossiers } from "../src/features/index/index-dossiers.ts"
+import { createDossierOffer } from "../../web-features/knowledge-index/dossier-offer.ts"
+import type { IndexGateway } from "@epic/web-features/knowledge-index/gateway"
+import { useIndexDossiers } from "../../web-features/knowledge-index/index-dossiers.ts"
 import { refusal as refusalOver } from "./index-local-copy-refusal.ts"
 import { renderHook } from "./render-hook.ts"
 
@@ -16,20 +16,21 @@ const live = new AbortController().signal
 /** Answers the dossier lists of a page and counts what reached the storage. */
 function storage(answer: (shortKey: string) => typeof entry[]) {
   const asked: string[] = []
-  const call = (async (operation: string, { shortKey }: { shortKey: string }) => {
-    assert.equal(operation, "dossiers")
-    asked.push(shortKey)
-    await Promise.resolve()
-    return { dossiers: answer(shortKey) }
-  }) as unknown as IndexGateway["call"]
-  return { call, asked }
+  const gateway: Pick<IndexGateway, "dossiers"> = {
+    async dossiers({ shortKey }) {
+      asked.push(shortKey)
+      await Promise.resolve()
+      return { dossiers: answer(shortKey) }
+    },
+  }
+  return { gateway, asked }
 }
 
 const refuses = (failure: Error) => () => { throw failure }
 
 test("a host that offers no dossiers costs the page one refused read, and later reads cost none", async () => {
-  const { call, asked } = storage(refuses(notOffered()))
-  const hook = await renderHook(() => useIndexDossiers(call, true))
+  const { gateway, asked } = storage(refuses(notOffered()))
+  const hook = await renderHook(() => useIndexDossiers(gateway))
   const readAll = () => act(async () => { await Promise.all(indexes.map(index => hook.current.read(index, live))) })
 
   await readAll()
@@ -44,17 +45,17 @@ test("a host that offers no dossiers costs the page one refused read, and later 
 })
 
 test("a page that is opened again asks the host again", async () => {
-  const { call, asked } = storage(refuses(notOffered()))
+  const { gateway, asked } = storage(refuses(notOffered()))
   for (let visit = 0; visit < 2; visit++) {
-    const hook = await renderHook(() => useIndexDossiers(call, true))
+    const hook = await renderHook(() => useIndexDossiers(gateway))
     await act(async () => { await Promise.all(indexes.map(index => hook.current.read(index, live))) })
   }
   assert.deepEqual(asked, ["KB", "KB"])
 })
 
 test("a host that offers dossiers shows the list of every index", async () => {
-  const { call, asked } = storage(() => [entry])
-  const hook = await renderHook(() => useIndexDossiers(call, true))
+  const { gateway, asked } = storage(() => [entry])
+  const hook = await renderHook(() => useIndexDossiers(gateway))
   await act(async () => { await Promise.all(indexes.map(index => hook.current.read(index, live))) })
   assert.deepEqual([...asked].sort(), ["GUIDE", "KB", "NOTES"])
   for (const index of indexes)
@@ -64,8 +65,8 @@ test("a host that offers dossiers shows the list of every index", async () => {
 // The second message is the one that the app went by before: a host can write it too.
 for (const message of ["The host is not reachable.", "This Index operation is not available for connected indexes yet. The host says so."]) {
   test("another failure says nothing about the offer, so each index is read and reports its own: " + message, async () => {
-    const { call, asked } = storage(refuses(new Error(message)))
-    const hook = await renderHook(() => useIndexDossiers(call, true))
+    const { gateway, asked } = storage(refuses(new Error(message)))
+    const hook = await renderHook(() => useIndexDossiers(gateway))
     const readAll = () => act(async () => { await Promise.all(indexes.map(index => hook.current.read(index, live))) })
     await readAll()
     assert.equal(asked.length, 3)
@@ -75,12 +76,12 @@ for (const message of ["The host is not reachable.", "This Index operation is no
   })
 }
 
-test("the indexes of this PC are read side by side, and a refusal there stays with its index", async () => {
-  const { call, asked } = storage(shortKey => { if (shortKey === "KB") throw notOffered(); return [] })
-  const hook = await renderHook(() => useIndexDossiers(call))
+test("the first list is read alone and the others side by side after it, and a failure of one stays with its index", async () => {
+  const { gateway, asked } = storage(shortKey => { if (shortKey === "KB") throw new Error("The index is locked."); return [] })
+  const hook = await renderHook(() => useIndexDossiers(gateway))
   await act(async () => { await Promise.all(indexes.map(index => hook.current.read(index, live))) })
   assert.deepEqual(asked, ["KB", "GUIDE", "NOTES"])
-  assert.deepEqual(hook.current.groups.get("workspace/KB"), { state: "failed", error: refusal })
+  assert.deepEqual(hook.current.groups.get("workspace/KB"), { state: "failed", error: "The index is locked." })
   assert.deepEqual(hook.current.groups.get("workspace/GUIDE"), { state: "ready", dossiers: [] })
 })
 

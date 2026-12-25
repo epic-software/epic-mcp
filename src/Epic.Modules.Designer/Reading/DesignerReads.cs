@@ -32,8 +32,10 @@ namespace Epic.Modules.Designer.Reading;
 /// <param name="requirements">The shared requirements.</param>
 /// <param name="traces">The requirement trace, or <see langword="null"/> when the installation has no provider ports.</param>
 /// <param name="contracts">The contracts of the request types of <c>designer_change</c> in this installation.</param>
+/// <param name="sources">The recorded Git sources, or <see langword="null"/> when the storage does not keep what PCs record.</param>
+/// <param name="evidence">The recorded assessments, or <see langword="null"/> when the storage does not keep what PCs record.</param>
 internal sealed class DesignerReads(IDesignerDefinitions definitions, IDesignerProcesses processes, IDesignerRequirements requirements,
-    IDesignerTraces? traces, DesignerChangeContracts contracts)
+    IDesignerTraces? traces, DesignerChangeContracts contracts, IDesignerSourceRecords? sources = null, IDesignerEvidenceRecords? evidence = null)
 {
     /// <summary>
     /// The one answer for an address that names nothing the caller can read.
@@ -121,6 +123,11 @@ internal sealed class DesignerReads(IDesignerDefinitions definitions, IDesignerP
                 await requirements.ListRequirementsAsync(workspace, cancellationToken).ConfigureAwait(false),
                 requirement => Item(requirement, DesignerAddress.OfRequirement(workspace, requirement.Id))),
             DesignerReadTarget.Requirement read => await RequirementAsync(address, read, cancellationToken).ConfigureAwait(false),
+            DesignerReadTarget.Source read when sources is not null => One(address, "source",
+                (await sources.ReadAsync(workspace, read.SourceId, null, cancellationToken).ConfigureAwait(false)).Source,
+                source => DesignerAddress.OfSource(workspace, source.Id)),
+            DesignerReadTarget.Update read when evidence is not null => Addressed(Json(ImplementationUpdateResult.From(
+                await evidence.ReadUpdateAsync(workspace, read.UpdateId, cancellationToken).ConfigureAwait(false))), address),
             DesignerReadTarget.Contract read => contracts.Read(read.Address) ?? throw new DesignerNotFoundException(NotFound),
             _ => throw new DesignerNotFoundException(NotFound)
         };

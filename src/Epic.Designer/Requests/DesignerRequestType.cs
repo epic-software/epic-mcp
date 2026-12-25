@@ -55,15 +55,20 @@ public abstract class DesignerRequestType<TTarget, TInput> : RequestType<Designe
     /// </summary>
     private protected virtual bool OfferedOnSharedHost => true;
 
+    /// <summary>
+    /// Gets whether a PC offers the type, on its own or connected to a host. True by default.
+    /// </summary>
+    private protected virtual bool OfferedOnPersonalComputer => true;
+
     /// <inheritdoc/>
     /// <remarks>
     /// On a PC the type demands <see cref="WorkspaceActions.Write"/> and <see cref="DesignerRequestActions.Write"/>;
-    /// on a shared host only <see cref="DesignerRequestActions.Write"/>, or nothing when it is not offered there.
+    /// on a shared host only <see cref="DesignerRequestActions.Write"/>. It demands nothing where it is not offered.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is not a known kind.</exception>
     public sealed override IReadOnlyList<string>? ActionsIn(InstallationKind kind) => kind switch
     {
-        InstallationKind.Standalone or InstallationKind.Connected => s_local,
+        InstallationKind.Standalone or InstallationKind.Connected => OfferedOnPersonalComputer ? s_local : null,
         InstallationKind.Shared => OfferedOnSharedHost ? s_shared : null,
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };

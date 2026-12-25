@@ -24,7 +24,7 @@ export function FetchDialog({ title, description, workspaceName, canJoin, flow, 
   const joining = state.phase === "join" && state.busy
   const busy = state.phase === "fetching" || joining
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}>
-    <DialogContent className="index-dialog-content" showCloseButton={!busy}>
+    <DialogContent className="knowledge-index-dialog-content" showCloseButton={!busy}>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{description}</DialogDescription>
@@ -45,14 +45,14 @@ export function FetchDialog({ title, description, workspaceName, canJoin, flow, 
         nothing="This PC already had everything." rest="What is listed as brought is on this PC. Try again to bring the rest." />}
       <DialogFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{state.phase === "done" ? "Close" : "Cancel"}</Button>
-        {state.phase === "join" && canJoin && <Button type="button" disabled={busy} onClick={() => void flow.proceed()}>
+        {state.phase === "join" && canJoin && <Button variant="contrast" type="button" disabled={busy} onClick={() => void flow.proceed()}>
           {joining ? "Adding…" : "Add the workspace and continue"}</Button>}
-        {state.phase === "confirm" && <Button type="button" onClick={() => void flow.proceed()}>Take the version of the host</Button>}
-        {state.phase === "failed" && <Button type="button" onClick={() => void flow.retry()}>Try again</Button>}
+        {state.phase === "confirm" && <Button variant="contrast" type="button" onClick={() => void flow.proceed()}>Take the version of the host</Button>}
+        {state.phase === "failed" && <Button variant="contrast" type="button" onClick={() => void flow.retry()}>Try again</Button>}
         {state.phase === "done" && (unfinished(state.result) || !state.holdsIndex) &&
-          <Button type="button" variant={state.holdsIndex && onOpenCopy ? "outline" : "default"} onClick={() => void flow.proceed()}>Try again</Button>}
+          <Button type="button" variant={state.holdsIndex && onOpenCopy ? "outline" : "contrast"} onClick={() => void flow.proceed()}>Try again</Button>}
         {state.phase === "done" && state.holdsIndex && onOpenCopy &&
-          <Button type="button" onClick={() => onOpenCopy(state.result)}>Open the local copy</Button>}
+          <Button variant="contrast" type="button" onClick={() => onOpenCopy(state.result)}>Open the local copy</Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>

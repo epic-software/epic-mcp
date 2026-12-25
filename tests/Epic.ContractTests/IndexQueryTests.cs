@@ -8,6 +8,7 @@ using Epic.Index.Domain;
 using Epic.Index.Pairing;
 using Epic.Infra.Sqlite;
 using Epic.Modules.Index.Pairing;
+using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
@@ -58,6 +59,68 @@ public sealed class IndexQueryTests : IDisposable
         SqliteQueryPlan.CapturedCommand statementRead = await Assert.That(commands.Executed.Where(command => command.Sql.Contains("FROM \"IndexStatementRevisions\"", StringComparison.Ordinal))).HasSingleItem();
         List<string> plan = SqliteQueryPlan.Plan(path, statementRead);
         await Assert.That(plan).Contains(step => step.Contains("SEARCH", StringComparison.Ordinal) && step.Contains("IndexStatementRevisions", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A save holds the write of its workspace while it looks up its pages, so the number of queries is the same for few
+    /// and for many. The save restores half of the pages from history, keeps the rest, and gives the two pages that
+    /// swapped their texts a new revision.
+    /// </summary>
+    /// <param name="count">The number of subpages, at least four and even.</param>
+    [Test]
+    [EpicRequirement("index-dossier-revisions")]
+    [Arguments(4)]
+    [Arguments(60)]
+    public async Task SaveDossier_LooksUpItsPagesInQueriesThatDoNotGrowWithThem(int count)
+    {
+        // Arrange
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
+        var workspace = Guid.NewGuid();
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "queries", "Queries");
+        }
+
+        IndexTestStore store = Sut;
+        var dossiers = new IndexDossiers(store, store);
+        await store.CreateIndexAsync(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
+        DossierLinkDraft[] links = [.. Enumerable.Range(0, count).Select(static number =>
+            new DossierLinkDraft(new(Guid.NewGuid(), "Page", $"Text {number}")))];
+        var first = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "Description", "Summary",
+            new(Guid.NewGuid(), "Main", "Main body"), links, [], []);
+        await dossiers.SaveDossierAsync(workspace, "research", first, CancellationToken.None);
+        Dictionary<Guid, Guid> original = await PinsAsync();
+        DossierDraft second = first with
+        {
+            RevisionId = Guid.NewGuid(),
+            ExpectedRevisionId = first.RevisionId,
+            Subpages = [.. links.Select((link, number) => number < count / 2 ? link with { Page = link.Page with { Markdown = "Changed" } } : link)]
+        };
+        await dossiers.SaveDossierAsync(workspace, "research", second, CancellationToken.None);
+        DossierLinkDraft[] swapped = [.. links];
+        swapped[^1] = links[^1] with { Page = links[^1].Page with { Markdown = links[^2].Page.Markdown } };
+        swapped[^2] = links[^2] with { Page = links[^2].Page with { Markdown = links[^1].Page.Markdown } };
+        DossierDraft third = first with { RevisionId = Guid.NewGuid(), ExpectedRevisionId = second.RevisionId, Subpages = swapped };
+        using var commands = new SqliteQueryPlan.Commands(path);
+
+        // Act
+        await dossiers.SaveDossierAsync(workspace, "research", third, CancellationToken.None);
+
+        // Assert
+        // The owners, the rows with the texts, the pinned bodies, the bodies from history, and their order.
+        await Assert.That(commands.Executed.Count(static command => command.Sql.TrimStart().StartsWith("SELECT", StringComparison.Ordinal)
+            && command.Sql.Contains("\"IndexRecording", StringComparison.Ordinal))).IsEqualTo(5);
+        Dictionary<Guid, Guid> saved = await PinsAsync();
+        Guid[] renewed = [.. saved.Where(pin => original[pin.Key] != pin.Value).Select(static pin => pin.Key)];
+        await Assert.That(renewed).IsEquivalentTo(new[] { links[^1].Page.Id, links[^2].Page.Id });
+
+        async Task<Dictionary<Guid, Guid>> PinsAsync()
+        {
+            DossierOutline outline = await store.ReadDossierAsync(workspace, "research", first.DossierId, null, CancellationToken.None);
+            return outline.Subpages.Append(new(outline.MainPage.Id, outline.MainPage.RevisionId, "", "", null))
+                .ToDictionary(static link => link.PageId, static link => link.RevisionId);
+        }
     }
 
     /// <summary>

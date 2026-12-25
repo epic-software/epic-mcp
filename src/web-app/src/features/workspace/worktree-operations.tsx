@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react"
 import { Trash2 } from "lucide-react"
-import { errorMessage } from "@epic/web-ui/tools"
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { errorMessage } from "@epic/web-features/errors"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
@@ -55,7 +55,7 @@ export function CreateWorktree({ create }: { create: (start: WorktreeStart) => P
         {error && <p role="alert" className="text-sm">{error}</p>}
         <DialogFooter>
           <DialogClose asChild><Button variant="outline" type="button" disabled={busy}>Cancel</Button></DialogClose>
-          <Button type="submit" disabled={busy}>{busy ? "Creating..." : "Create worktree"}</Button>
+          <Button variant="contrast" type="submit" disabled={busy}>{busy ? "Creating..." : "Create worktree"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
@@ -102,7 +102,7 @@ export function AdoptCheckout({ disabled, check, adopt, onAdopted }: {
       {(error || preview.error) && <p role="alert" className="text-sm">{error || preview.error?.message}</p>}
       <DialogFooter>
         <DialogClose asChild><Button variant="outline" type="button" disabled={busy}>Close</Button></DialogClose>
-        {preview.data?.eligible && !error && <Button type="button" disabled={busy || disabled} onClick={() => void confirm()}>
+        {preview.data?.eligible && !error && <Button variant="contrast" type="button" disabled={busy || disabled} onClick={() => void confirm()}>
           {busy ? "Adopting..." : "Adopt"}
         </Button>}
       </DialogFooter>

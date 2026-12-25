@@ -55,7 +55,7 @@ import {
   SheetDescription,
   SheetHeader,
   SheetTitle,
-} from "../../components/ui/sheet"
+} from "@epic/web-ui/components/sheet"
 import {
   Table,
   TableBody,
@@ -494,7 +494,7 @@ export function FindingsPage({
                       >
                         <Button
                           variant="ghost"
-                          className="h-10 w-full justify-start rounded-none px-4 text-xs hover:bg-black/5 dark:hover:bg-white/5"
+                          className="h-10 w-full justify-start rounded-none px-4 text-xs hover:bg-muted dark:hover:bg-muted"
                           aria-expanded={!collapsed.has(group.key)}
 
                           onClick={() => toggleGroup(group.key)}

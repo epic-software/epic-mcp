@@ -1,4 +1,4 @@
-import { indexKey } from "../index-navigation.ts"
+import { indexKey } from "@epic/web-features/knowledge-index/navigation"
 import { createCell } from "./cell.ts"
 import type { IndexTransfer } from "./local-copy.ts"
 

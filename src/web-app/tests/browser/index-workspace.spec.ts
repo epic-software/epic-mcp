@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
 import { answerStorages, type StorageCatalog } from "./fixtures/index-storages"
-import type { DossierDraft, DossierRead } from "../../src/features/index/dossier-model"
+import type { DossierDraft, DossierRead } from "@epic/web-features/knowledge-index/dossier-model"
 
 // Records the tools the app calls through the test host, in order.
 async function recordToolCalls(page: Page) {

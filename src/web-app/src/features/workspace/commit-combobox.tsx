@@ -1,4 +1,4 @@
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { useEffect, useId, useRef, useState } from "react"
 import { ChevronsUpDown } from "lucide-react"
 

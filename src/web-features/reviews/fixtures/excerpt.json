@@ -1,0 +1,10 @@
+{
+  "excerpt": {
+    "firstLine": 41,
+    "line": 42,
+    "lines": [
+      "bool Allow(Order order) =>",
+      "  order.Paid;"
+    ]
+  }
+}

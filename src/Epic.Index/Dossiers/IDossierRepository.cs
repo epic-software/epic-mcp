@@ -71,26 +71,31 @@ public interface IDossierQueries
     Task<bool> IsRevisionUsedAsync(Guid revisionId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Finds the dossier of the workspace that owns a page identity.
+    /// Finds the dossiers of the workspace that own the given page identities.
     /// </summary>
-    /// <param name="pageId">The page identity, independent of its revisions.</param>
-    /// <param name="cancellationToken">Cancels the query.</param>
-    /// <returns>The identity of the owning dossier, or null when no dossier of the workspace has the page.</returns>
-    Task<Guid?> FindPageOwnerAsync(Guid pageId, CancellationToken cancellationToken);
+    /// <param name="pageIds">Distinct page identities, independent of their revisions.</param>
+    /// <param name="cancellationToken">Cancels the queries.</param>
+    /// <returns>The identity of the owning dossier by page; a page that no dossier of the workspace has is absent.</returns>
+    /// <remarks>The number of queries does not grow with every page: a save may name as many as a revision may have.</remarks>
+    Task<IReadOnlyDictionary<Guid, Guid>> FindPageOwnersAsync(IReadOnlyCollection<Guid> pageIds, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Finds the retained revision of a page that holds exactly the content of an admitted page.
+    /// Finds, for each admitted page, the retained revision that holds exactly its content.
     /// </summary>
-    /// <param name="head">The current revision of the dossier that owns the page.</param>
-    /// <param name="page">The admitted page with its unexpanded Markdown and statement placements.</param>
+    /// <param name="head">The current revision of the dossier that owns the pages.</param>
+    /// <param name="pages">Admitted pages with distinct identities, with their unexpanded Markdown and statement placements.</param>
     /// <param name="cancellationToken">Cancels the queries.</param>
     /// <returns>
-    /// The page revision that <paramref name="head"/> pins when its title, Markdown and placements are those of
-    /// <paramref name="page"/>; otherwise the newest retained revision of the page with that content; null when the
-    /// dossier retains none.
+    /// By page identity, the page revision that <paramref name="head"/> pins when its title, Markdown and placements are
+    /// those of the page; otherwise the newest retained revision of the page with that content. A page of which the
+    /// dossier retains no such revision is absent.
     /// </returns>
-    /// <remarks>Text is compared exactly, so two texts that differ only in spaces at their end are not the same.</remarks>
-    Task<Guid?> FindUnchangedPageAsync(ISavedDossier head, DossierPage page, CancellationToken cancellationToken);
+    /// <remarks>
+    /// Text is compared exactly, so two texts that differ only in spaces at their end are not the same. The number of
+    /// queries does not grow with every page.
+    /// </remarks>
+    Task<IReadOnlyDictionary<Guid, Guid>> FindUnchangedPagesAsync(ISavedDossier head, IReadOnlyCollection<DossierPage> pages,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads the statement revisions a dossier retains under the given identities, in one query.

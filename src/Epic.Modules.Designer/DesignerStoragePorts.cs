@@ -20,5 +20,13 @@ public enum DesignerStoragePorts
     /// The installation has the provider connections, tokens and Git checkouts of a PC, which the Workspace module
     /// gives access to. The module then offers the sources, the evidence, the traces and the work item links.
     /// </summary>
-    Providers = 1
+    Providers = 1,
+
+    /// <summary>
+    /// A host that several people share keeps the evidence and work-item links that PCs record. It registers the stores
+    /// of the sources, the evidence, the work items and the traces, and no provider access. The module then offers the
+    /// request types that fill them and registers the services that read them. It has no meaning on a PC, which has
+    /// <see cref="Providers"/>.
+    /// </summary>
+    Evidence = 2
 }

@@ -126,6 +126,8 @@ Generate a JSON entry with the absolute paths and settings from the earlier step
 
 Open **Settings > Developer > Edit Config**. For a new file, paste the generated JSON. If the file already has `mcpServers`, merge only the `epic-connected` entry into it. Keep the other entries.
 
+To let the Designer tool send the text of source lines to this host, add `EPIC_HOSTED_SOURCE_TEXT` with the same value as `EPIC_HOSTED_URL`. Leave it out otherwise: without it, evidence goes to the host with paths and line ranges only. [Connected mode settings](security-configuration.md#connected-mode) explains the choice.
+
 ### 5. Verify the connection
 
 Quit and restart the client. In a new chat, ask it to use **epic-connected** for these read-only checks.

@@ -247,10 +247,14 @@ public sealed record ProcessFlowResult(ProcessFlowDetail Flow, ProcessStepDetail
 /// <param name="Requirements">The requirements linked to those steps, with the latest assessment per Git source and branch.</param>
 /// <param name="EvidenceUnavailable">True when a provider could not be checked, so evidence from it is left out.</param>
 /// <param name="RequirementWorkItems">Work items linked to each requirement, keyed by requirement ID.</param>
+/// <param name="MoreEvidence">True when the storage has more assessments than the trace shows; null when it shows them all.</param>
+/// <param name="MoreWorkItems">True when the storage has more work-item links than the trace shows; null when it shows them all.</param>
 public sealed record ScenarioTrace(
     ScenarioDetail Scenario,
     ProcessFlowDetail[] Flows,
     ProcessStepDetail[] Steps,
     StepRequirementDetail[] Requirements,
     bool EvidenceUnavailable,
-    IReadOnlyDictionary<string, WorkItemLinkDetail[]> RequirementWorkItems);
+    IReadOnlyDictionary<string, WorkItemLinkDetail[]> RequirementWorkItems,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MoreEvidence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MoreWorkItems = null);

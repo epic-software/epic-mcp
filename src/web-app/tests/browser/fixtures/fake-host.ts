@@ -1,3 +1,4 @@
+import type { McpUiStyles } from "@modelcontextprotocol/ext-apps"
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge"
 import { parsers } from "../../web-wire-parsers"
 
@@ -46,14 +47,22 @@ function refusedByHost(name: string, args: Call["arguments"]): Result | undefine
       ? "Summaries work for local indexes only." : "The host that this installation is connected to does not offer it.") }] }
 }
 
+const hostStyles = {
+  "--color-background-primary": "#ff0000", "--color-text-primary": "#00ff00", "--font-sans": "Georgia, serif", "--font-mono": "Georgia, serif",
+  "--font-weight-medium": "900", "--font-weight-semibold": "900", "--shadow-md": "0 0 9px red",
+} as McpUiStyles
+
 /**
  * With `takesMessages` the host offers to put a message of the app in the conversation, and accepts each one. Without
  * `runsToolCalls` the host is like a client that shows the app but offers no server tools: it refuses every call.
+ * With `ownStyles` the host is dark and offers its own colours, fonts and font weights.
  */
-export function fakeHost({ tools, takesMessages = false, runsToolCalls = true }: { tools: Record<string, Tool>; takesMessages?: boolean; runsToolCalls?: boolean }) {
+export function fakeHost({ tools, takesMessages = false, runsToolCalls = true, ownStyles = false }: {
+  tools: Record<string, Tool>; takesMessages?: boolean; runsToolCalls?: boolean; ownStyles?: boolean
+}) {
   const bridge = new AppBridge(null, { name: "Epic test host", version: "1.0.0" },
     { ...(runsToolCalls ? { serverTools: {} } : {}), serverResources: {}, ...(takesMessages ? { message: { text: {} } } : {}) },
-    { hostContext: { theme: "light" } })
+    { hostContext: ownStyles ? { theme: "dark", styles: { variables: hostStyles } } : { theme: "light" } })
   if (takesMessages) bridge.onmessage = async () => ({})
   bridge.oncalltool = async ({ name, arguments: args }) => {
     if (!runsToolCalls) throw new Error("IPC not available for MCP tool call")

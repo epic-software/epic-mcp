@@ -19,7 +19,9 @@ namespace Epic.Modules.Designer;
 /// <see cref="IDesignerRequirementReader"/>. It always registers <see cref="IDesignerRequestStore"/> too, on which
 /// <c>designer_change</c> runs each typed request: the module is not composed without it. With
 /// <see cref="DesignerStoragePorts.Providers"/> it also registers the stores of the sources, the evidence and the work
-/// items, and <see cref="IDesignerReadStore{TReader}"/> for <see cref="IDesignerTraceReader"/>. The rules of the
+/// items, and <see cref="IDesignerReadStore{TReader}"/> for <see cref="IDesignerTraceReader"/>. With
+/// <see cref="DesignerStoragePorts.Evidence"/> a shared host registers the same stores without any provider access, and
+/// may register <see cref="IDesignerAuthor"/> to name the person who records an assessment. The rules of the
 /// models are not its concern: the module applies them on what the storage answers.
 /// </para>
 /// </remarks>

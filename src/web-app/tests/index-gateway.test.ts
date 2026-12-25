@@ -1,15 +1,15 @@
-import { ToolError } from "@epic/web-ui/tools"
+import { openExternalLink, ToolError } from "../src/tools/tool-client.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ProtocolErrorCode } from "@modelcontextprotocol/client"
-import { createIndexGateway, type IndexRequests } from "../src/features/index/gateway.ts"
-import { attemptUpload } from "../src/features/index/upload-attempt.ts"
+import type { UploadSourceRequest } from "@epic/web-features/knowledge-index/gateway"
+import { mcpIndexGateway } from "../src/features/index/gateway.ts"
+import { attemptUpload, type UploadRequest } from "@epic/web-features/knowledge-index/upload-attempt"
 
 test("the Index gateway calls its own MCP tools and sends the summary request through the host", async () => {
   const input = { workspaceId: "team", shortKey: "research", documentId: "abcdefgh", suggestTitle: true }
-  const gateway = createIndexGateway({
+  const gateway = mcpIndexGateway({
     getHostCapabilities: () => ({ message: { text: {} } }),
-    async openLink() { assert.fail("Opened a link during a summary request.") },
     async callServerTool(params) {
       assert.deepEqual(params, { name: "index_document_summary_request", arguments: input })
       return { content: [], structuredContent: { requestId: "request-42", suggestTitle: true } }
@@ -26,7 +26,7 @@ test("the Index gateway calls its own MCP tools and sends the summary request th
     },
   }, undefined, { summariesAvailable: true })
 
-  assert.deepEqual(await gateway.requestSummary(input), { requestId: "request-42", delivery: "accepted" })
+  assert.deepEqual(await gateway.summaries!.request(input), { requestId: "request-42", delivery: "accepted" })
 })
 
 test("a gateway names its storage in every call but the one that is found by a request ID", async () => {
@@ -39,8 +39,7 @@ test("a gateway names its storage in every call but the one that is found by a r
     index_document_summary_status: { completed: false, title: "Evidence", description: "" },
   }
   const bridge = {
-    getHostCapabilities: () => ({}),
-    async openLink() { assert.fail("Opened a link during an Index request.") },
+    getHostCapabilities: () => ({ message: { text: {} } }),
     async sendMessage() { assert.fail("Sent a message during an Index request.") },
     async callServerTool(params: { name: string; arguments?: Record<string, unknown> }) {
       sent.push(params)
@@ -61,31 +60,29 @@ test("a gateway names its storage in every call but the one that is found by a r
   ] as const
   for (const { storage, connected, sends } of pages) {
     sent.length = 0
-    const gateway = createIndexGateway(bridge, storage, { connected })
+    const gateway = mcpIndexGateway(bridge, storage, { connected, summariesAvailable: true })
     const named = sends ? { storage: sends } : {}
-    assert.equal(gateway.storage, storage)
-    assert.equal(gateway.named, sends)
-    await gateway.call("catalog", {})
-    await gateway.call("sources", index)
-    await gateway.call("dossiers", index)
-    assert.equal((await gateway.call("read", read)).markdown, "first second")
-    await gateway.call("summaryStatus", { requestId: "request-42" })
+    await gateway.catalog()
+    await gateway.sources(index)
+    await gateway.dossiers(index)
+    assert.equal((await gateway.document(read)).markdown, "first second")
+    // Summaries stand behind a conversation and a storage that has them.
+    await gateway.summaries?.status({ requestId: "request-42" })
     assert.deepEqual(sent, [
       { name: "index_catalog", arguments: { ...named } },
       { name: "index_sources", arguments: { ...index, ...named } },
       { name: "index_dossier_list", arguments: { ...index, ...named } },
       { name: "index_document_read", arguments: { ...read, ...named } },
       { name: "index_document_read", arguments: { ...read, offset: 5, ...named } },
-      { name: "index_document_summary_status", arguments: { requestId: "request-42" } },
+      ...(sends === "connected" ? [] : [{ name: "index_document_summary_status", arguments: { requestId: "request-42" } }]),
     ], `${storage ?? "own"} page, ${connected ? "connected" : "standalone"}`)
   }
 })
 
 test("an own page of a connected installation names the host in a write", async () => {
   const sent: { name: string; arguments?: Record<string, unknown> }[] = []
-  const gateway = createIndexGateway({
+  const gateway = mcpIndexGateway({
     getHostCapabilities: () => ({}),
-    async openLink() { assert.fail("Opened a link during a write.") },
     async sendMessage() { assert.fail("Sent a message during a write.") },
     async callServerTool(params) {
       sent.push(params)
@@ -93,59 +90,51 @@ test("an own page of a connected installation names the host in a write", async 
     },
   }, undefined, { connected: true })
 
-  await gateway.call("createFolder", { workspaceId: "team", shortKey: "research", name: "Sources" })
+  // No Index tool takes the ID of the attempt.
+  await gateway.createFolder({ operationId: "attempt", workspaceId: "team", shortKey: "research", name: "Sources" })
 
   assert.deepEqual(sent, [{ name: "index_folder_create", arguments: { workspaceId: "team", shortKey: "research", name: "Sources", storage: "connected" } }])
 })
 
 test("a host without conversation messages cannot reserve a summary request", async () => {
-  const gateway = createIndexGateway({
+  const gateway = mcpIndexGateway({
     getHostCapabilities: () => ({}),
-    async openLink() { assert.fail("Opened a link without user navigation.") },
     async callServerTool() { assert.fail("Reserved a summary request without a conversation host.") },
     async sendMessage() { assert.fail("Sent a message without host support.") },
   }, undefined, { summariesAvailable: true })
 
-  assert.equal(gateway.canSummarize, false)
-  await assert.rejects(gateway.requestSummary({ workspaceId: "workspace", shortKey: "KB", documentId: "document", suggestTitle: false }), /cannot send a summary request/)
+  assert.equal(gateway.summaries, undefined)
 })
 
 test("a client that takes messages can request summaries only for local storage that serves them", async () => {
   const bridge = {
     getHostCapabilities: () => ({ message: { text: {} } }),
-    async openLink() { assert.fail("Opened a link while a page was opened.") },
     async callServerTool() { assert.fail("Called a tool while a page was opened.") },
     async sendMessage() { assert.fail("Sent a message while a page was opened.") },
   }
-  const local = createIndexGateway(bridge, "local", { connected: true, summariesAvailable: true })
-  const standalone = createIndexGateway(bridge, undefined, { summariesAvailable: true })
-  assert.equal(local.canSummarize, true)
-  assert.equal(standalone.canSummarize, true)
+  const local = mcpIndexGateway(bridge, "local", { connected: true, summariesAvailable: true })
+  const standalone = mcpIndexGateway(bridge, undefined, { summariesAvailable: true })
+  assert.ok(local.summaries)
+  assert.ok(standalone.summaries)
 
   for (const gateway of [
-    createIndexGateway(bridge, undefined, { connected: true, summariesAvailable: true }),
-    createIndexGateway(bridge, "local", { connected: true, summariesAvailable: false }),
-    createIndexGateway(bridge),
-  ]) {
-    assert.equal(gateway.canSummarize, false)
-    await assert.rejects(gateway.requestSummary({ workspaceId: "workspace", shortKey: "KB", documentId: "document", suggestTitle: false }), /cannot send a summary request/)
-  }
+    mcpIndexGateway(bridge, undefined, { connected: true, summariesAvailable: true }),
+    mcpIndexGateway(bridge, "local", { connected: true, summariesAvailable: false }),
+    mcpIndexGateway(bridge),
+  ]) assert.equal(gateway.summaries, undefined)
 })
 
 test("external links use the host and surface application errors and rejected requests", async () => {
   for (const outcome of ["opened", "blocked", "rejected"]) {
     const calls: string[] = []
-    const gateway = createIndexGateway({
-      getHostCapabilities: () => ({}),
-      async callServerTool() { assert.fail("Called a server tool to open a link.") },
-      async sendMessage() { assert.fail("Sent a message to open a link.") },
-      async openLink({ url }) {
+    const host = {
+      async openLink({ url }: { url: string }) {
         calls.push(url)
         if (outcome === "rejected") throw new Error("Host unavailable.")
         return { isError: outcome === "blocked" }
       },
-    })
-    const opened = gateway.openExternalLink("https://example.com/evidence")
+    }
+    const opened = openExternalLink(host, "https://example.com/evidence")
     if (outcome === "opened") await opened
     else await assert.rejects(opened, outcome === "blocked" ? /could not open/ : /Host unavailable/)
     assert.deepEqual(calls, ["https://example.com/evidence"])
@@ -154,35 +143,36 @@ test("external links use the host and surface application errors and rejected re
 
 test("only HTTP and HTTPS destinations are passed to the host", async () => {
   const calls: string[] = []
-  const gateway = createIndexGateway({
-    getHostCapabilities: () => ({}),
-    async callServerTool() { assert.fail("Called a server tool to open a link.") },
-    async sendMessage() { assert.fail("Sent a message to open a link.") },
-    async openLink({ url }) {
+  const host = {
+    async openLink({ url }: { url: string }) {
       calls.push(url)
       return {}
     },
-  })
+  }
   for (const url of ["javascript:alert(1)", "data:text/html,hello", "file:///report.md", "mailto:reader@example.com", "/report", ""])
-    await assert.rejects(gateway.openExternalLink(url), /Only HTTP and HTTPS/)
-  await gateway.openExternalLink("http://example.com:8080/report")
+    await assert.rejects(openExternalLink(host, url), /Only HTTP and HTTPS/)
+  await openExternalLink(host, "http://example.com:8080/report")
   assert.deepEqual(calls, ["http://example.com:8080/report"])
 })
 
 function gatewayAnswering(answers: Array<() => unknown>) {
-  return createIndexGateway({
+  return mcpIndexGateway({
     getHostCapabilities: () => ({}),
-    async openLink() { assert.fail("Opened a link during an Index request.") },
     async sendMessage() { assert.fail("Sent a message during an Index request.") },
     async callServerTool() { return answers.shift()!() as never },
   })
 }
 
-const uploadRequest: IndexRequests["upload"] = {
+const send = {
+  upload: (gateway: ReturnType<typeof gatewayAnswering>, request: UploadRequest) => gateway.upload(request),
+  dossierUpload: (gateway: ReturnType<typeof gatewayAnswering>, request: UploadSourceRequest) => gateway.dossierEditing.uploadSource(request),
+}
+
+const uploadRequest: UploadRequest = {
   uploadId: "upload", workspaceId: "team", shortKey: "research", folderId: "folder",
   fileName: "Evidence.md", contentBase64: "YQ==", title: null, description: "",
 }
-const dossierUploadRequest: IndexRequests["dossierUpload"] = {
+const dossierUploadRequest: UploadSourceRequest & { folderId: string } = {
   workspaceId: uploadRequest.workspaceId, shortKey: uploadRequest.shortKey, folderId: uploadRequest.folderId,
   fileName: uploadRequest.fileName, contentBase64: uploadRequest.contentBase64, title: null,
   dossierId: "dossier", uploadRevisionId: "revision", executiveSummary: null,
@@ -202,7 +192,7 @@ test("both upload tools distinguish refused sends, ruled-out commits and unknown
       }),
     ])
     for (const expected of ["Rejected", "NotCommitted", undefined, "Unknown"]) {
-      await assert.rejects(gateway.call(operation, operation === "upload" ? uploadRequest : dossierUploadRequest), (error) => {
+      await assert.rejects(send[operation](gateway, { ...uploadRequest, ...dossierUploadRequest }), (error) => {
         assert.ok(error instanceof ToolError)
         assert.equal(error.message, "Upload could not proceed.")
         assert.equal(error.writeOutcome, expected)
@@ -221,12 +211,12 @@ test("a first pre-dispatch refusal releases the upload and preserves an already 
       const cause = refusal("Host response", code)
       const deny = () => { throw cause }
       const gateway = gatewayAnswering([deny, deny])
-      const send = (args: typeof request) => gateway.call(operation, args)
-      const first = await attemptUpload(undefined, async () => request, send)
+      const attempt = (args: typeof request): Promise<unknown> => send[operation](gateway, args)
+      const first = await attemptUpload(undefined, async () => request, attempt)
       assert.equal(first.status, "failed")
       assert.equal(first.request, typeof code === "number" && code !== ProtocolErrorCode.InternalError ? undefined : request)
       assert.equal((first.error as Error).cause ?? first.error, cause)
-      const replay = await attemptUpload(request, async () => assert.fail("Prepared the file again"), send)
+      const replay = await attemptUpload(request, async () => assert.fail("Prepared the file again"), attempt)
       assert.equal(replay.status, "failed")
       assert.equal(replay.request, request)
     }
@@ -252,19 +242,19 @@ test("a successful upload must acknowledge the requested operation, destination 
     () => ({ content: [], structuredContent: { ...dossier, revisionId: "other" } }),
     () => ({ content: [], structuredContent: dossier }),
   ])
-  await assert.rejects(gateway.call("upload", request), /receipt for a different file upload/)
-  await assert.rejects(gateway.call("upload", request), /receipt for a different file upload/)
-  const send = (args: typeof request) => gateway.call("upload", args)
+  await assert.rejects(gateway.upload(request), /receipt for a different file upload/)
+  await assert.rejects(gateway.upload(request), /receipt for a different file upload/)
+  const send = (args: typeof request) => gateway.upload(args)
   const first = await attemptUpload(undefined, async () => request, send)
   assert.equal(first.status, "failed")
   assert.equal(first.request, request)
   const replay = await attemptUpload(first.request, async () => assert.fail("Prepared the file again"), send)
   assert.equal(replay.status, "failed")
   assert.equal(replay.request, request)
-  assert.deepEqual(await gateway.call("upload", request), { receipt, created: false })
-  await assert.rejects(gateway.call("dossierUpload", dossierRequest), /revision for a different dossier upload/)
-  await assert.rejects(gateway.call("dossierUpload", dossierRequest), /revision for a different dossier upload/)
-  assert.deepEqual(await gateway.call("dossierUpload", dossierRequest), dossier)
+  assert.deepEqual(await gateway.upload(request), { receipt, created: false })
+  await assert.rejects(gateway.dossierEditing.uploadSource(dossierRequest), /revision for a different dossier upload/)
+  await assert.rejects(gateway.dossierEditing.uploadSource(dossierRequest), /revision for a different dossier upload/)
+  assert.deepEqual(await gateway.dossierEditing.uploadSource(dossierRequest), dossier)
 })
 
 function refusal(message: string, code: number | string) {
@@ -275,7 +265,7 @@ test("a client that shows the app but refuses its first request is told what tha
   const refused = refusal("MCP error -32603: IPC not available for MCP tool call", -32603)
   const gateway = gatewayAnswering([() => { throw refused }])
 
-  await assert.rejects(gateway.call("catalog", {}), (error: Error) => {
+  await assert.rejects(gateway.catalog(), (error: Error) => {
     assert.match(error.message, /^This client displayed Epic but did not run its first request/)
     assert.match(error.message, /a client that fully supports MCP Apps/)
     assert.match(error.message, /Client message: IPC not available for MCP tool call$/)
@@ -292,21 +282,21 @@ test("once a request has reached Epic, a later refusal is reported without doubt
     () => ({ isError: true, content: [{ type: "text", text: "Index access is not authorized." }] }),
   ])
 
-  assert.deepEqual(await gateway.call("catalog", {}), catalog)
-  await assert.rejects(gateway.call("dossiers", { workspaceId: "workspace", shortKey: "KB" }), (error: Error) => {
+  assert.deepEqual(await gateway.catalog(), catalog)
+  await assert.rejects(gateway.dossiers({ workspaceId: "workspace", shortKey: "KB" }), (error: Error) => {
     assert.equal(error.message, "The client did not complete this Epic request. Client message: Unknown tool")
     return true
   })
-  await assert.rejects(gateway.call("catalog", {}), { name: "ToolError", kind: "rejected", message: "Index access is not authorized." })
+  await assert.rejects(gateway.catalog(), { name: "ToolError", kind: "rejected", message: "Index access is not authorized." })
 })
 
 test("timeouts become transport failures and aborted callers skip dispatch", async () => {
   const timedOut = refusal("Request timed out", "REQUEST_TIMEOUT")
-  await assert.rejects(gatewayAnswering([() => { throw timedOut }]).call("catalog", {}), (error) => error instanceof ToolError && error.kind === "transport" && error.cause === timedOut)
+  await assert.rejects(gatewayAnswering([() => { throw timedOut }]).catalog(), (error) => error instanceof ToolError && error.kind === "transport" && error.cause === timedOut)
 
   let dispatches = 0
   const abort = new AbortController()
   abort.abort()
-  await assert.rejects(gatewayAnswering([() => { dispatches++; throw new Error("Unexpected dispatch") }]).call("catalog", {}, abort.signal), (error) => error === abort.signal.reason)
+  await assert.rejects(gatewayAnswering([() => { dispatches++; throw new Error("Unexpected dispatch") }]).catalog({ signal: abort.signal }), (error) => error === abort.signal.reason)
   assert.equal(dispatches, 0)
 })

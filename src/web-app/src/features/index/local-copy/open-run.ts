@@ -1,4 +1,5 @@
-import type { IndexScope, NamedStorage } from "../index-navigation.ts"
+import type { IndexScope } from "@epic/web-features/knowledge-index/navigation"
+import type { NamedStorage } from "../index-storage.ts"
 import { createCell } from "./cell.ts"
 import type { FetchFlow } from "./fetch-flow.ts"
 import type { IndexTransfer } from "./local-copy.ts"

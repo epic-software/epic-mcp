@@ -38,8 +38,8 @@ for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
       }
     })
     expect(surface.fits).toBe(true)
-    expect(surface.page).toBe(theme === "dark" ? "rgb(10, 10, 11)" : "rgb(248, 250, 252)")
-    expect(surface.breadcrumb).toBe(theme === "dark" ? "rgb(10, 10, 11)" : "rgb(248, 250, 252)")
+    expect(surface.page).toBe(theme === "dark" ? "rgb(8, 15, 23)" : "rgb(248, 250, 252)")
+    expect(surface.breadcrumb).toBe(theme === "dark" ? "rgb(8, 15, 23)" : "rgb(248, 250, 252)")
     await page.reload()
     await expect(detail.getByRole("heading", { level: 1 })).toBeVisible()
     await page.getByRole("button", { name: "Next flag", exact: true }).click()

@@ -240,10 +240,11 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
     Task<bool> IDossierQueries.IsRevisionUsedAsync(Guid revisionId, CancellationToken cancellationToken) =>
         Task.FromResult(_revisions.Any(saved => saved.Revision.Entry.RevisionId == revisionId));
 
-    Task<Guid?> IDossierQueries.FindPageOwnerAsync(Guid pageId, CancellationToken cancellationToken) =>
-        Task.FromResult<Guid?>(null);
+    Task<IReadOnlyDictionary<Guid, Guid>> IDossierQueries.FindPageOwnersAsync(IReadOnlyCollection<Guid> pageIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, Guid>>(new Dictionary<Guid, Guid>());
 
-    Task<Guid?> IDossierQueries.FindUnchangedPageAsync(ISavedDossier head, DossierPage page, CancellationToken cancellationToken) =>
+    Task<IReadOnlyDictionary<Guid, Guid>> IDossierQueries.FindUnchangedPagesAsync(ISavedDossier head, IReadOnlyCollection<DossierPage> pages,
+        CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No tested path pins a page of a dossier that has one.");
 
     Task<IReadOnlyDictionary<Guid, RetainedStatement>> IDossierQueries.FindStatementsAsync(ISavedDossier head,

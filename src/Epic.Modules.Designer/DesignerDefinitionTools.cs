@@ -18,7 +18,7 @@ namespace Epic.Modules.Designer;
 /// for the tool itself.
 /// </remarks>
 [McpServerToolType]
-internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions service, IWorkspaceCatalogQueryService catalog,
+internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions service, DesignerModelStorages storages,
     ICapabilityAuthorization authorization)
 {
     /// <summary>
@@ -59,30 +59,34 @@ internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions servi
     /// <summary>
     /// Offers only the workspaces the operator permits for context definitions.
     /// </summary>
+    /// <param name="storage">The storage whose workspaces are listed. Omit it to list those of this PC.</param>
     /// <param name="cancellationToken">Cancels the catalog read.</param>
     /// <returns>The workspaces, or an error result when the caller lacks the capability.</returns>
     [McpServerTool(Name = WorkspaceListName, Title = "List Designer workspaces", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerWorkspaceList))]
     [Description("Lists the Epic workspaces available to Designer. Start here: every other Designer tool needs a workspaceId from this list.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    public partial Task<CallToolResult> ListWorkspaces(CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            new DesignerWorkspaceList([.. catalog.ListWorkspaces(WorkspaceCatalogScope.OrganizationId, cancellationToken)
+    public partial Task<CallToolResult> ListWorkspaces(
+        [Description(DesignerModelStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>
+        storages.RunAsync(authorization, storage, async models =>
+            new DesignerWorkspaceList([.. (await models.Workspaces.ListWorkspacesAsync(cancellationToken).ConfigureAwait(false)).Workspaces
                 .Select(workspace => new DesignerWorkspace(workspace.Id, workspace.Code, workspace.Name))]));
 
     /// <summary>
     /// Lists authored context definitions within one Epic workspace.
     /// </summary>
     /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="storage">The storage that keeps the models. Omit it to read this PC.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The context definitions, or an error result.</returns>
     [McpServerTool(Name = DomainListName, Title = "List context definitions", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DomainList))]
     [Description("Lists the context definitions (domains) of one workspace, without their concepts. Use an ID from it as domainId.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    public partial Task<CallToolResult> ListDomains(Guid workspaceId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], async () =>
-            new DomainList(await service.ListDomainsAsync(workspaceId, cancellationToken).ConfigureAwait(false)));
+    public partial Task<CallToolResult> ListDomains(Guid workspaceId,
+        [Description(DesignerModelStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>
+        storages.RunAsync(authorization, storage, async models =>
+            new DomainList(await models.Definitions.ListDomainsAsync(workspaceId, cancellationToken).ConfigureAwait(false)));
 
     /// <summary>
     /// Reads a workspace's context definition and its concept graph.

@@ -1,7 +1,7 @@
 import { flag, list, nullable, oneOf, shape, text } from "@epic/web-ui/payload"
-import type { ToolBridge } from "@epic/web-ui/tools"
+import type { ToolBridge } from "../../../tools/tool-client.ts"
 import { workspaceToolClient } from "../../../lib/workspace-tool-client.ts"
-import type { IndexScope } from "../index-navigation.ts"
+import type { IndexScope } from "@epic/web-features/knowledge-index/navigation"
 import {
   guidKey, pairedKinds, pairedStates, transferFates, type IndexComparison, type IndexTransfer, type LocalCopyTools, type PairedThing,
   type TransferStep,

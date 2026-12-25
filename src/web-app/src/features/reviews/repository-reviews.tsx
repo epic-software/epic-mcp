@@ -1,6 +1,6 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { workspacePageContext } from "./model-context"
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { useState } from "react"
 import { AlertTriangle, Clock3, Ellipsis, ExternalLink, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
 import { Markdown } from "@epic/web-ui/components/markdown"
@@ -144,7 +144,7 @@ export function RepositoryReviews({ gateway, onOpenPullRequest }: { gateway: Wor
 
   return <section className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-6 px-4 py-8 sm:px-8">
     <header className="space-y-2">
-      <h1 className="text-3xl font-semibold tracking-tight">Pull requests</h1>
+      <h1 className="text-3xl leading-[1.1] font-semibold tracking-[-0.045em]">Pull requests</h1>
       <p className="text-sm text-muted-foreground">Active pull requests across your workspace repositories.</p>
     </header>
     <div className="flex flex-col gap-4 border-y py-5 sm:flex-row sm:items-center sm:justify-between">

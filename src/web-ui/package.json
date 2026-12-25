@@ -4,37 +4,99 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "build": "node ../../scripts/build/Build-WebPackage.mjs",
     "typecheck": "tsc --noEmit"
   },
   "exports": {
-    "./components/*": "./components/*.tsx",
-    "./utils": "./utils.ts",
-    "./theme": "./theme.ts",
-    "./brand-font": "./brand-font.ts",
-    "./diagram-renderer": "./diagram-renderer.ts",
-    "./code-highlighting": "./code-highlighting.ts",
-    "./links": "./links.ts",
-    "./model-context": "./model-context.ts",
-    "./contracts": "./contracts/epic-module.ts",
-    "./chrome/*": "./chrome/*.tsx",
-    "./router": "./router/route.ts",
-    "./scope": "./scope.ts",
-    "./tools": "./tools/tool-client.ts",
-    "./tool-read": "./tools/tool-read.ts",
-    "./launch-answers": "./tools/launch-answers.ts",
-    "./host-view": "./tools/host-view.ts",
-    "./payload": "./payload.ts",
+    "./components/*": {
+      "epic-source": "./components/*.tsx",
+      "types": "./dist/components/*.d.ts",
+      "default": "./dist/components/*.js"
+    },
+    "./utils": {
+      "epic-source": "./utils.ts",
+      "types": "./dist/utils.d.ts",
+      "default": "./dist/utils.js"
+    },
+    "./theme": {
+      "epic-source": "./theme.ts",
+      "types": "./dist/theme.d.ts",
+      "default": "./dist/theme.js"
+    },
+    "./brand-font": {
+      "epic-source": "./brand-font.ts",
+      "types": "./dist/brand-font.d.ts",
+      "default": "./dist/brand-font.js"
+    },
+    "./diagram-renderer": {
+      "epic-source": "./diagram-renderer.ts",
+      "types": "./dist/diagram-renderer.d.ts",
+      "default": "./dist/diagram-renderer.js"
+    },
+    "./deferred-page": {
+      "epic-source": "./deferred-page.ts",
+      "types": "./dist/deferred-page.d.ts",
+      "default": "./dist/deferred-page.js"
+    },
+    "./code-highlighting": {
+      "epic-source": "./code-highlighting.ts",
+      "types": "./dist/code-highlighting.d.ts",
+      "default": "./dist/code-highlighting.js"
+    },
+    "./links": {
+      "epic-source": "./links.ts",
+      "types": "./dist/links.d.ts",
+      "default": "./dist/links.js"
+    },
+    "./markdown-heading": {
+      "epic-source": "./markdown-heading.ts",
+      "types": "./dist/markdown-heading.d.ts",
+      "default": "./dist/markdown-heading.js"
+    },
+    "./model-context": {
+      "epic-source": "./model-context.ts",
+      "types": "./dist/model-context.d.ts",
+      "default": "./dist/model-context.js"
+    },
+    "./chrome/*": {
+      "epic-source": "./chrome/*.tsx",
+      "types": "./dist/chrome/*.d.ts",
+      "default": "./dist/chrome/*.js"
+    },
+    "./router": {
+      "epic-source": "./router/route.ts",
+      "types": "./dist/router/route.d.ts",
+      "default": "./dist/router/route.js"
+    },
+    "./page-drafts": {
+      "epic-source": "./page-drafts.ts",
+      "types": "./dist/page-drafts.d.ts",
+      "default": "./dist/page-drafts.js"
+    },
+    "./scope": {
+      "epic-source": "./scope.ts",
+      "types": "./dist/scope.d.ts",
+      "default": "./dist/scope.js"
+    },
+    "./payload": {
+      "epic-source": "./payload.ts",
+      "types": "./dist/payload.d.ts",
+      "default": "./dist/payload.js"
+    },
     "./theme.css": "./theme.css"
   },
+  "files": [
+    "dist",
+    "theme.css"
+  ],
   "devDependencies": {
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.5"
+    "typescript": "7.1.2",
+    "vite": "^8.4.4"
   },
   "dependencies": {
-    "@modelcontextprotocol/client": "2.4.0",
-    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@epic/web-tokens": "0.1.0",
     "mermaid": "12.3.0",
     "dompurify": "3.5.0",
     "marked": "16.4.2"
@@ -44,10 +106,10 @@
     "clsx": "^2.1.1",
     "highlight.js": "11.11.2",
     "lowlight": "3.3.0",
-    "lucide-react": "^1.66.0",
-    "radix-ui": "^1.8.1",
+    "lucide-react": "^1.93.0",
+    "radix-ui": "^1.8.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "tailwind-merge": "^3.7.0"
+    "tailwind-merge": "^3.7.3"
   }
 }

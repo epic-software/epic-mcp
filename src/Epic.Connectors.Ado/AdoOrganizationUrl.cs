@@ -46,7 +46,7 @@ internal sealed record AdoOrganizationUrl
     /// </returns>
     internal static bool TryCreate(Uri? candidate, [NotNullWhen(true)] out AdoOrganizationUrl? organization)
     {
-        string? name = ReadOrganization(candidate, hostedEndpoint: false);
+        string? name = ReadOrganization(candidate);
         organization = name is null ? null : new AdoOrganizationUrl(
             candidate!.Host == CloudHost ? new Uri(CreateCloudAddress(name)) : new Uri(candidate.GetLeftPart(UriPartial.Authority)),
             name);
@@ -79,15 +79,7 @@ internal sealed record AdoOrganizationUrl
         return TryCreate(endpoint, out AdoOrganizationUrl? owner) && owner.Key == Key;
     }
 
-    /// <summary>
-    /// Requires a literal organization name and returns a base URI for hosted API routes.
-    /// </summary>
-    internal static Uri? NormalizeHostedEndpoint(Uri? address) =>
-        ReadOrganization(address, hostedEndpoint: true) is { } name
-        && name.All(character => char.IsAsciiLetterOrDigit(character) || character == '-')
-            ? new Uri(CreateKey(name) + "/") : null;
-
-    private static string? ReadOrganization(Uri? candidate, bool hostedEndpoint)
+    private static string? ReadOrganization(Uri? candidate)
     {
         if (candidate is null || !candidate.IsAbsoluteUri || candidate.Scheme != Uri.UriSchemeHttps
             || !candidate.IsDefaultPort || candidate.UserInfo.Length != 0
@@ -104,11 +96,10 @@ internal sealed record AdoOrganizationUrl
                 return null;
             }
 
-            return hostedEndpoint ? path : Uri.UnescapeDataString(path);
+            return Uri.UnescapeDataString(path);
         }
 
-        bool legacyRoot = hostedEndpoint ? candidate.AbsolutePath == "/" : path.Length == 0;
-        return legacyRoot && IsLegacyHost(candidate.Host) ? candidate.Host[..^LegacyHostSuffix.Length] : null;
+        return path.Length == 0 && IsLegacyHost(candidate.Host) ? candidate.Host[..^LegacyHostSuffix.Length] : null;
     }
 
     /// <summary>

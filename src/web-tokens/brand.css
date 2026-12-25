@@ -1,0 +1,261 @@
+/*
+ * The one set of values of every Epic shell: the design of the portal, as its pages show it.
+ * A page loads this file and theme.css. No other file may give one of these names a value, the token check enforces it.
+ *
+ * The blocks, in this order:
+ *   1. the light values, 2. the dark values,
+ *   3. the values that follow another value of the same theme,
+ *   4. the names that take the value of another name, computed again inside an accent scope,
+ *   5. the accent scopes. The default accent is the cyan and teal --signal.
+ */
+@custom-variant dark (&:where(.dark, .dark *, .theme-dark, .theme-dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+:root, .theme-light, [data-theme="light"], html:not(.theme-light):has([data-native-theme-switch]:checked) {
+  color-scheme: light;
+  /* The landing palette. The portal sets its surfaces, text and border from it. */
+  --epic-landing-background: #f8fafc;
+  --epic-landing-card: #ffffff;
+  --epic-landing-muted: #e8eef5;
+  --epic-landing-accent: #e0eaf5;
+  --epic-landing-border: #cbd5e1;
+  --epic-landing-foreground: #111827;
+  --epic-landing-muted-foreground: #607185;
+  --epic-landing-glow: transparent;
+  --epic-landing-monochrome-filter: none;
+
+  /* The four accents of the body rule. --signal is the default accent. */
+  --signal: #006a7c;
+  --violet: #7953c1;
+  --positive: #00775d;
+  --amber: #975800;
+
+  /* Verified, partial and open in the ring, the legend and the bars of a plan: project/dashboard.js of the portal, one set for both themes. */
+  --coverage-verified: #10b981;
+  --coverage-partial: #fbbf24;
+  --coverage-open: #fb7185;
+
+  --accent-foreground: #1e293b;
+  --primary-foreground: #ffffff;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  /* The white button of the portal: bg-white with text-slate-950, in both themes. */
+  --action: #ffffff;
+  --action-foreground: #020618;
+  /* The blue button of the organization pages, under white text. It keeps its value in both themes and in every accent scope: --primary turns light in the dark. */
+  --action-primary: #155dca;
+  --action-primary-hover: #104da9;
+
+  --status-backlog: #71717a;
+  --status-todo: #0e7490;
+  --status-progress: #b45309;
+  --status-review: #a21caf;
+  --status-done: #047857;
+  --status-todo-bg: #ecfeff;
+  --status-progress-bg: #fffbeb;
+  --status-review-bg: #fdf4ff;
+  --status-done-bg: #ecfdf5;
+  --chart-1: #71717a;
+  --chart-2: #27272a;
+  --chart-3: #0891b2;
+  --chart-4: #a21caf;
+  --chart-5: #047857;
+  --chart-blue-1: oklch(80.9% 0.105 251.813);
+  --chart-blue-2: oklch(62.3% 0.214 259.815);
+  --chart-blue-3: oklch(54.6% 0.245 262.881);
+  --chart-blue-4: oklch(48.8% 0.243 264.376);
+  --chart-blue-5: oklch(42.4% 0.199 265.638);
+  --terminal: #111112;
+  --terminal-foreground: #d4d4d8;
+  --terminal-muted: #a1a1aa;
+  --terminal-accent: #67d7ff;
+  --terminal-success: #73d39c;
+  --terminal-orange: #fb9a72;
+  --font-family-sans: "Segoe UI", Arial, Helvetica, sans-serif;
+  --font-family-brand: "Silkscreen", var(--font-family-sans);
+  --font-sans: var(--font-family-sans);
+  --font-family-mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+  --font-mono: var(--font-family-mono);
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --card-padding: 1.25rem;
+  --card-gap: 1rem;
+  --radius: 0.5rem;
+  --radius-card: 0.5rem;
+  --radius-pill: 999px;
+  --text-body: 0.875rem;
+  --text-small: 0.75rem;
+  --text-title: 1.25rem;
+  --line-body: 1.5;
+  --line-title: 1.25;
+  --weight-body: 400;
+  --weight-medium: 500;
+  --weight-heading: 600;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.045);
+  --shadow-overlay: 0 12px 40px rgb(0 0 0 / 0.18);
+  --motion-fast: 120ms;
+  --motion-normal: 200ms;
+  --layer-header: 20;
+  --overlay: rgb(0 0 0 / 0.5);
+  --layer-overlay: 50;
+  --layer-toast: 70;
+}
+
+.theme-dark, .dark, [data-theme="dark"], html:not(.theme-dark):has([data-native-theme-switch]:checked) {
+  color-scheme: dark;
+  --epic-landing-background: #080f17;
+  --epic-landing-card: #101a26;
+  --epic-landing-muted: #182535;
+  --epic-landing-accent: #22364b;
+  --epic-landing-border: #26384b;
+  --epic-landing-foreground: #f2f5fa;
+  --epic-landing-muted-foreground: #a1afbf;
+  --epic-landing-glow: #162b4259;
+  --epic-landing-monochrome-filter: invert(1);
+
+  --signal: #50e2ef;
+  --violet: #bf9cff;
+  --positive: #6cf1cd;
+  --amber: #ffce78;
+
+  --accent-foreground: #fafafa;
+  --primary-foreground: #18181b;
+  --destructive: #fca5a5;
+  --destructive-foreground: #18181b;
+
+  --status-backlog: #a1a1aa;
+  --status-todo: #67e8f9;
+  --status-progress: #fcd34d;
+  --status-review: #f0abfc;
+  --status-done: #6ee7b7;
+  --status-todo-bg: #083344;
+  --status-progress-bg: #422006;
+  --status-review-bg: #3b0764;
+  --status-done-bg: #052e25;
+  --chart-1: #71717a;
+  --chart-2: #e4e4e7;
+  --chart-3: #22d3ee;
+  --chart-4: #e879f9;
+  --chart-5: #34d399;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+/* What the body rule of the portal makes of the values above, in the same words. An accent scope does not compute them again. */
+:root, .theme-light, [data-theme="light"], .theme-dark, .dark, [data-theme="dark"] {
+  --background: var(--epic-landing-background);
+  --foreground: var(--epic-landing-foreground);
+  --card: var(--epic-landing-card);
+  --muted: var(--epic-landing-muted);
+  --accent: var(--epic-landing-accent);
+  --border: var(--epic-landing-border);
+  /* body: --primary */
+  --primary: var(--signal);
+  /* body: --ring */
+  --ring: var(--signal);
+  /* body: --muted-foreground */
+  --muted-foreground: color-mix(in srgb, var(--epic-landing-muted-foreground) 90%, var(--foreground));
+  /* body: --input. The fields of the organization pages keep it too. */
+  --input: color-mix(in srgb, var(--muted-foreground) 55%, var(--border));
+  /* body: --grid, the lines of the page backdrop. */
+  --grid: color-mix(in srgb, var(--muted-foreground) 11%, transparent);
+}
+
+/* The names that take the value of another name. Each comment says where the portal shows that value. */
+:root, .theme-light, [data-theme="light"], .theme-dark, .dark, [data-theme="dark"], [data-accent] {
+  /* Text on a card: the body text. */
+  --card-foreground: var(--foreground);
+  /* The page. */
+  --surface: var(--background);
+  /* Text on the page. */
+  --surface-foreground: var(--foreground);
+  /* The navigation column has no fill of its own. */
+  --navigation-panel: var(--background);
+  /* .org-sidebar has no fill of its own. */
+  --sidebar: var(--background);
+  /* The organization name in the side column. */
+  --sidebar-foreground: var(--foreground);
+  /* The hover fill of .org-nav a. */
+  --sidebar-accent: var(--muted);
+  /* The rule beside the side column. */
+  --sidebar-border: var(--border);
+  /* The page header: bg-background. */
+  --top-navigation: var(--background);
+  /* The text of the page header. */
+  --top-navigation-foreground: var(--foreground);
+  /* The hover fill in the page header: hover:bg-muted. */
+  --top-navigation-accent: var(--muted);
+  /* The page header: border-border/80. */
+  --top-navigation-border: color-mix(in srgb, var(--border) 80%, transparent);
+  /* The dropdown menu: bg-card. */
+  --popover: var(--card);
+  /* The dropdown menu: text-foreground. */
+  --popover-foreground: var(--foreground);
+  /* .source-scroll of the code view. */
+  --code-background: var(--background);
+  /* .code-sheet code of the code view. */
+  --code-foreground: var(--foreground);
+  /* .gutter of the code view. */
+  --code-gutter: var(--muted-foreground);
+  /* .has-match of the code view. */
+  --code-highlight: var(--amber);
+  /* .hljs-keyword and its group in the code view. */
+  --syntax-keyword: var(--violet);
+  /* .hljs-string and its group in the code view. */
+  --syntax-string: var(--positive);
+  /* .hljs-number and its group in the code view. */
+  --syntax-value: var(--amber);
+  /* .hljs-title and its group in the code view. */
+  --syntax-name: var(--signal);
+  /* The quiet fill of the project pages. */
+  --scenario-surface: var(--muted);
+  /* The scenario detail: a card. */
+  --scenario-panel: var(--card);
+  /* --hairline of the scenario page. */
+  --scenario-border: var(--border);
+  /* The text of the scenario page. */
+  --scenario-foreground: var(--foreground);
+  /* The quiet text of the scenario page. */
+  --scenario-muted: var(--muted-foreground);
+  /* The glow behind the page, from the body rule. */
+  --page-tint: radial-gradient(ellipse 68% 58% at 50% 24%, var(--epic-landing-glow), transparent 80%);
+  /* The lines of .backdrop. */
+  --grid-major: var(--grid);
+  /* Candidate, to be confirmed: the portal has no vignette. This paints the fade that .backdrop gets from its mask. */
+  --canvas-vignette: linear-gradient(var(--background), transparent 35%, var(--background));
+  /* Candidate, to be confirmed: the portal has one grid and no finer one. */
+  --grid-minor: transparent;
+}
+
+/*
+ * The organization scope: the blue accent of the organization pages, with their own border, card and washes.
+ * Select it with data-accent="organization" on a container.
+ */
+[data-accent="organization"] {
+  --primary: #155dc4;
+  --ring: var(--primary);
+  --border: #dae3ef;
+  --org-wash: #edf5ff;
+  --org-tint: #f5f8fc;
+}
+
+:is(.theme-dark, .dark, [data-theme="dark"]) [data-accent="organization"], html:not(.theme-dark):has([data-native-theme-switch]:checked) [data-accent="organization"] {
+  --primary: #88bdff;
+  --border: #303e53;
+  --card: #121b2b;
+  --org-wash: #182f4b;
+  --org-tint: #152032;
+}
+
+/* The sign-up scope: the accent of the choices in the registration. Select it with data-accent="sign-up" on a container. */
+[data-accent="sign-up"] {
+  --choice: #4854b6;
+  --ring: var(--choice);
+}
+
+:is(.theme-dark, .dark, [data-theme="dark"]) [data-accent="sign-up"], html:not(.theme-dark):has([data-native-theme-switch]:checked) [data-accent="sign-up"] {
+  --choice: #a7bcff;
+}

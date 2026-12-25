@@ -11,10 +11,12 @@ namespace Epic.Designer.Addresses;
 /// <c>…/domains/{domainId}/relationships/{sourceId}/{role}</c> the relationship at a role of its source concept,
 /// <c>…/domains/{domainId}/scenarios/{scenarioId}</c> a scenario, <c>…/domains/{domainId}/flows/{flowId}</c> a flow,
 /// <c>…/flows/{flowId}/steps/{stepId}</c> a step of that flow and
-/// <c>epic://designer/{workspaceId}/requirements/{requirementId}</c> a shared requirement of the workspace.
+/// <c>epic://designer/{workspaceId}/requirements/{requirementId}</c> a shared requirement of the workspace,
+/// <c>epic://designer/{workspaceId}/sources/{sourceId}</c> a registered Git source and
+/// <c>epic://designer/{workspaceId}/updates/{updateId}</c> a recorded implementation update.
 /// </para>
 /// <para>
-/// Each address has one form. The workspace, a flow and a step are GUIDs in the form <c>D</c> with lower-case digits. Every
+/// Each address has one form. The workspace, a flow, a step, a source and an update are GUIDs in the form <c>D</c> with lower-case digits. Every
 /// other ID is text, which <see cref="Uri.EscapeDataString(string)"/> writes, so an ID with a slash or a space keeps
 /// its place. Reading refuses every other spelling: another case, an empty part, an escape that is not the one this
 /// class writes, and an ID with white space at either end, which the domain would trim to another ID.
@@ -38,6 +40,8 @@ public static class DesignerAddress
     private const string Flows = "flows";
     private const string Requirements = "requirements";
     private const string Steps = "steps";
+    private const string Sources = "sources";
+    private const string Updates = "updates";
 
     /// <summary>
     /// Gets the address of a workspace.
@@ -125,6 +129,22 @@ public static class DesignerAddress
     /// <returns>The address.</returns>
     public static string OfRequirement(Guid workspaceId, string requirementId) =>
         $"{OfWorkspace(workspaceId)}/{Requirements}/{Escape(requirementId)}";
+
+    /// <summary>
+    /// Gets the address of a registered Git source.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that owns the source.</param>
+    /// <param name="sourceId">ID of the source.</param>
+    /// <returns>The address.</returns>
+    public static string OfSource(Guid workspaceId, Guid sourceId) => $"{OfWorkspace(workspaceId)}/{Sources}/{sourceId:D}";
+
+    /// <summary>
+    /// Gets the address of a recorded implementation update.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that owns the update.</param>
+    /// <param name="updateId">ID of the update.</param>
+    /// <returns>The address.</returns>
+    public static string OfUpdate(Guid workspaceId, Guid updateId) => $"{OfWorkspace(workspaceId)}/{Updates}/{updateId:D}";
 
     /// <summary>
     /// Reads the address of a workspace.
@@ -219,6 +239,26 @@ public static class DesignerAddress
         Segments(address) is [var workspace, Requirements, var requirement] && ReadGuid(workspace) is { } workspaceId
             && ReadKey(requirement) is { } requirementId
             ? new(workspaceId, requirementId)
+            : null;
+
+    /// <summary>
+    /// Reads the address of a registered Git source.
+    /// </summary>
+    /// <param name="address">The address a caller gave.</param>
+    /// <returns>The source, or <see langword="null"/> when the address does not have exactly that form.</returns>
+    public static DesignerSourceTarget? ReadSource(string? address) =>
+        Segments(address) is [var workspace, Sources, var source] && ReadGuid(workspace) is { } workspaceId && ReadGuid(source) is { } sourceId
+            ? new(workspaceId, sourceId)
+            : null;
+
+    /// <summary>
+    /// Reads the address of a recorded implementation update.
+    /// </summary>
+    /// <param name="address">The address a caller gave.</param>
+    /// <returns>The update, or <see langword="null"/> when the address does not have exactly that form.</returns>
+    public static DesignerUpdateTarget? ReadUpdate(string? address) =>
+        Segments(address) is [var workspace, Updates, var update] && ReadGuid(workspace) is { } workspaceId && ReadGuid(update) is { } updateId
+            ? new(workspaceId, updateId)
             : null;
 
     // Writes a text ID as one part of an address. An ID that reading would refuse is a programming error.

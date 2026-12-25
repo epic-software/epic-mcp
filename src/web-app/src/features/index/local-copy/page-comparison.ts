@@ -1,4 +1,4 @@
-import { indexKey, type IndexScope } from "../index-navigation.ts"
+import { indexKey, type IndexScope } from "@epic/web-features/knowledge-index/navigation"
 import { createCell } from "./cell.ts"
 import { failureMessage, refusedWithoutHost, unknownTo, type IndexComparison, type LocalCopyTools, type ShownThings } from "./local-copy.ts"
 

@@ -1,9 +1,9 @@
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../src/tools/tool-client.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { callDesigner } from "../src/features/designer/designer-gateway.ts"
-import type { DesignerResults } from "../src/features/designer/designer-payloads.ts"
+import { GatewayError } from "@epic/web-features/errors"
+import { callDesigner, mcpConnectedDesignerGateway, mcpDesignerGateway, type DesignerResults } from "../src/features/designer/gateway.ts"
 
 type Tool = keyof DesignerResults
 
@@ -178,4 +178,87 @@ test("a Designer rejection keeps the tool's message and missing data identifies 
     assert.match(error.message, /unexpected data for designer_flow_read/)
     return true
   })
+})
+
+const place = { workspaceId: "workspace", domainId: "pricing" }
+const scenarioPlace = { ...place, scenarioId: "order" }
+
+/** Every read of the view, with the tool it calls and the arguments the view passes. */
+const reads: [tool: Tool, args: object, read: (gateway: ReturnType<typeof mcpConnectedDesignerGateway>) => Promise<unknown>][] = [
+  ["designer_workspace_list", {}, gateway => gateway.workspaces()],
+  ["designer_domain_list", { workspaceId: "workspace" }, gateway => gateway.domains({ workspaceId: "workspace" })],
+  ["designer_scenario_list", place, gateway => gateway.scenarios(place)],
+  ["designer_flow_read", { ...place, flowId: "flow" }, gateway => gateway.flow({ ...place, flowId: "flow" })],
+  ["designer_scenario_trace", scenarioPlace, gateway => gateway.trace(scenarioPlace)],
+  ["designer_implementation_update_read", { ...place, updateId: "update" }, gateway => gateway.implementation({ ...place, updateId: "update" })],
+  ["designer_scenario_work_item_list", scenarioPlace, gateway => gateway.workItems!.list(scenarioPlace)],
+]
+
+/** A server that records each call and answers a read with the valid result, with the storage it states when it states one. */
+function recording(storage?: string) {
+  const calls: { name: string; arguments?: Record<string, unknown> }[] = []
+  const bridge: Parameters<typeof callDesigner>[0] = {
+    async callServerTool(request) {
+      calls.push(request)
+      const result = valid[request.name as Tool] as Record<string, unknown>
+      return { content: [], structuredContent: storage === undefined ? result : { ...result, storage } }
+    },
+  }
+  return { calls, bridge }
+}
+
+test("every read of the models of the host names the connected storage and returns what the host answered", async () => {
+  for (const [tool, args, read] of reads) {
+    const { calls, bridge } = recording("connected")
+    assert.deepEqual(await read(mcpConnectedDesignerGateway(bridge)), { ...valid[tool] as object, storage: "connected" }, tool)
+    assert.deepEqual(calls, [{ name: tool, arguments: { ...args, storage: "connected" } }], tool)
+  }
+})
+
+test("a read of the models on this PC names no storage", async () => {
+  const { calls, bridge } = recording()
+  const gateway = mcpDesignerGateway(bridge)
+  await gateway.workspaces()
+  await gateway.domains({ workspaceId: "workspace" })
+  await gateway.scenarios(place)
+  await gateway.flow({ ...place, flowId: "flow" })
+  for (const { arguments: args } of calls) assert.equal(args && "storage" in args, false)
+  assert.equal(calls.length, 4)
+})
+
+for (const storage of ["local", undefined]) {
+  test(`an answer about the models of the host that ${storage ? "names this PC" : "names no storage"} is refused`, async () => {
+    for (const [tool, , read] of reads) {
+      await assert.rejects(read(mcpConnectedDesignerGateway(recording(storage).bridge)), error => {
+        assert.ok(error instanceof GatewayError, tool)
+        assert.equal(error.kind, "invalid-response", tool)
+        assert.equal(error.message, "Designer returned a different storage.", tool)
+        return true
+      }, tool)
+    }
+  })
+}
+
+test("the models of the host cannot be changed from the view: every write is refused and nothing is sent", async () => {
+  const { calls, bridge } = recording("connected")
+  const gateway = mcpConnectedDesignerGateway(bridge)
+  const write = { ...place, operationId: "operation" }
+  const writes: [name: string, write: () => Promise<unknown>][] = [
+    ["saveScenario", () => gateway.saveScenario({ ...write, id: "order", title: "Handle order", narrative, expectedVersion: 3 })],
+    ["reorderScenarios", () => gateway.reorderScenarios({ ...write, section: "Intake", order: [{ id: "order", expectedVersion: 3 }] })],
+    ["saveFlow", () => gateway.saveFlow({ ...write, id: "flow", name: "Order", parentFlowId: null, position: null, expectedVersion: 2, steps: [step] })],
+    ["unlink", () => gateway.workItems!.unlink({ ...write, scenarioId: "order", referenceId: "reference" })],
+  ]
+  for (const [name, write] of writes) {
+    await assert.rejects(write(), error => {
+      assert.ok(error instanceof GatewayError, name)
+      assert.equal(error.kind, "write-rejected", name)
+      assert.equal(error.writeOutcome, "NotCommitted", name)
+      assert.equal(error.message, "The models on the host cannot be changed here. Nothing was sent.", name)
+      return true
+    }, name)
+  }
+  assert.deepEqual(calls, [])
+  assert.equal(gateway.workItems!.providers, undefined)
+  assert.equal(gateway.workItems!.link, undefined)
 })

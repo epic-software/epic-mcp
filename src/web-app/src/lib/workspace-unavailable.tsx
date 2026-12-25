@@ -1,5 +1,5 @@
 import { Button } from "@epic/web-ui/components/button"
-import type { PageContext } from "@epic/web-ui/contracts"
+import type { PageContext } from "../contracts/epic-module.ts"
 
 export function WorkspaceUnavailable({ context, workspaceError, retry }: {
   context: Pick<PageContext, "catalogError" | "workspaceUnavailable" | "workspaces">

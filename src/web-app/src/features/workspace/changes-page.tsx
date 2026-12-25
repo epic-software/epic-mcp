@@ -1,5 +1,5 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { useCallback, useEffect, useState } from "react"
 import { GitBranch, RefreshCw } from "lucide-react"
 
@@ -10,7 +10,7 @@ import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import type { ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit, RepositoryComparison, RepositoryPatch, WorkspaceChangesGateway } from "./workspace-contracts"
-import type { WorkspaceRepositoryIdentity } from "@epic/web-ui/contracts"
+import type { WorkspaceRepositoryIdentity } from "../../contracts/epic-module.ts"
 import { cn } from "@epic/web-ui/utils"
 
 type Filter = "all" | "staged" | "unstaged"
@@ -61,7 +61,7 @@ export function ChangesPage({ gateway, repositories, checkout, onNavigationChang
     <section className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-6 sm:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Changes</h1>
+          <h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">Changes</h1>
           <p className="mt-1 text-sm text-muted-foreground">Inspect changes in your local checkout.</p>
         </div>
         {repository && <div className="flex flex-wrap items-center gap-2">
@@ -190,9 +190,9 @@ function PatchLines({ text }: { text: string }) {
   return <pre aria-label="Unified diff" tabIndex={0} className="max-h-[65vh] overflow-auto py-2 text-xs leading-6">
     <code className="block min-w-max">{rows.map((row, index) => <span key={index}
       className={cn("grid grid-cols-[3rem_3rem_1.5rem_minmax(0,1fr)] pr-4",
-        row.kind === "hunk" && "bg-sky-50 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200",
-        row.kind === "addition" && "bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200",
-        row.kind === "deletion" && "bg-red-50 text-red-900 dark:bg-red-950/60 dark:text-red-200",
+        row.kind === "hunk" && "bg-signal/7",
+        row.kind === "addition" && "bg-positive/7",
+        row.kind === "deletion" && "bg-destructive/7",
         row.kind === "annotation" && "text-muted-foreground",
       )}>
       <span aria-hidden="true" className="select-none pr-2 text-right text-muted-foreground">{row.oldLine}</span>

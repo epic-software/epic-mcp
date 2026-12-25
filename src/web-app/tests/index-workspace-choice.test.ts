@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { indexWorkspace } from "../src/features/index/index-navigation.ts"
+import { indexWorkspace } from "@epic/web-features/knowledge-index/navigation"
 
 // The host lists its workspaces in its own order, and the workspace selected on this PC may be any of them or none.
 const first = { id: "first", code: "FST", name: "First" }

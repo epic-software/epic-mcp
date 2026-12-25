@@ -1,4 +1,4 @@
-import type { ToolBridge } from "@epic/web-ui/tools"
+import type { ToolBridge } from "../../tools/tool-client.ts"
 import type { WorkspaceSettingsGateway } from "./workspace-contracts.ts"
 import { settingsPages, settingsValues } from "./workspace-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"

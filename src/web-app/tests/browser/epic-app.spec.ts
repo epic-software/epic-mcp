@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises"
-import { expect, type Page } from "@playwright/test"
+import { expect, type Locator, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
 import { rolldown } from "rolldown"
 import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mts"
-import type { ScenarioNarrative } from "../../src/features/designer/scenario-model"
+import type { ScenarioNarrative } from "@epic/web-features/designer/scenario-model"
 
 // Chromium quantizes the intersection of fractional CSS pixels.
 const fullViewportRatio = 0.99999
@@ -13,6 +13,43 @@ const fullViewportRatio = 0.99999
 const designerScenarios = (views = "workspace,index,designer") =>
   `/epic-app.html?view=designer&views=${views}&twoWorkspaces&linked=zulu&scenarios`
 const reviewsRoute = "/epic-app.html?view=workspace&reviews&twoWorkspaces"
+
+test("Epic takes light or dark from the host and none of its colours or fonts", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.goto(`${reviewsRoute}&views=workspace,index,designer&ownStyles`)
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("banner").getByRole("button", { name: "Switch to light theme" })).toBeVisible()
+  const root = await app.locator("html").evaluate(element => ({
+    names: Array.from(element.style).filter(name => name.startsWith("--")),
+    font: getComputedStyle(element.ownerDocument.body).fontFamily,
+    weight: getComputedStyle(element).getPropertyValue("--font-weight-semibold"),
+  }))
+  expect(root).toEqual({ names: [], font: expect.stringMatching(/^"Segoe UI", Arial/), weight: "600" })
+})
+
+test("Workspace pages and what they open take the organization accent, and Reviews keeps the default", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.goto("/epic-app.html?view=workspace&reviews&views=workspace,index&twoWorkspaces&initial=zulu&allSettings")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const accent = (locator: Locator) => locator.evaluate(element => {
+    const style = getComputedStyle(element)
+    return ["--primary", "--ring", "--border"].map(name => style.getPropertyValue(name))
+  })
+  await app.getByRole("link", { name: "Settings" }).click()
+  const settings = app.getByRole("region", { name: "Settings", exact: true })
+  await expect(settings).toBeVisible()
+  expect(await accent(settings)).toEqual(["#155dc4", "#155dc4", "#dae3ef"])
+  // The list mounts at the end of the body, outside the page that opens it.
+  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  expect(await accent(app.getByRole("listbox"))).toEqual(["#155dc4", "#155dc4", "#dae3ef"])
+  await page.keyboard.press("Escape")
+  await app.getByRole("button", { name: "Switch to dark theme" }).click()
+  expect(await accent(settings)).toEqual(["#88bdff", "#88bdff", "#303e53"])
+  await app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name: "Findings" }).click()
+  const findings = app.locator("[data-epic-page-content]:visible")
+  await expect(findings).toBeVisible()
+  expect(await accent(findings)).toEqual(["#50e2ef", "#50e2ef", "#26384b"])
+})
 
 for (const width of [375, 1100]) {
   test(`the Epic header keeps navigation and app controls in order at ${width}px`, { tag: "@requirement:epic-shell-browser-header-navigation" }, async ({ page }) => {
@@ -1224,7 +1261,7 @@ test("Designer identifies the organization when two work items have the same ID 
   await expect(panel.getByRole("button", { name: "Unlink 42 from example", exact: true })).toBeVisible()
 })
 
-test("Designer shows Work items only when the workspace has a work-item provider", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+test("Designer shows Work items only with a work-item provider or a link", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
   await page.goto(`${designerScenarios()}&workItems&noWorkItemProviders=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
@@ -1237,14 +1274,28 @@ test("Designer shows Work items only when the workspace has a work-item provider
   await expect(app.getByRole("tabpanel", { name: "Requirements" }).getByText("Keep the original order reference.")).toBeVisible()
   await expect(tabs.getByRole("tab")).toHaveText(["Overview", "Process", "Requirements"])
   await expect(app.getByRole("tabpanel", { name: "Work items" })).toHaveCount(0)
-  await expect(host).not.toHaveAttribute("data-work-item-list-reads")
+  // Without a provider only the links say whether there is something to show, so they are read although no tab asks for them.
+  await expect(host).toHaveAttribute("data-work-item-list-reads", /^\d+$/)
 
-  // Another scenario of the same workspace asks nothing again.
+  // Another scenario of the same workspace does not ask for the providers again.
   const reads = await host.getAttribute("data-work-item-provider-reads")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "Signing process", exact: true }).click()
   await expect(app.getByRole("heading", { name: "Signing process", exact: true })).toBeVisible()
   await expect(app.getByRole("tablist", { name: "Scenario views" }).getByRole("tab")).toHaveText(["Overview", "Process", "Requirements"])
   await expect(host).toHaveAttribute("data-work-item-provider-reads", reads!)
+})
+
+test("Designer keeps the links of a scenario when the workspace has no provider, and counts what it cannot load", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+  await page.goto(`${designerScenarios()}&workItems&noWorkItemProviders=1&keptWorkItems=1`)
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
+  await app.getByRole("tab", { name: "Work items" }).click()
+  const panel = app.getByRole("tabpanel", { name: "Work items" })
+  await expect(panel.getByText("Accept validated orders")).toBeVisible()
+  await expect(panel.getByLabel("Work-item ID or URL")).toHaveCount(0)
+  await expect(panel.getByRole("button", { name: /^Unlink / }).first()).toBeVisible()
+  await app.getByRole("tab", { name: "Requirements" }).click()
+  await expect(app.getByText("Referenced work-items: 44, 1 work item that could not be loaded", { exact: true }).first()).toBeVisible()
 })
 
 test("Designer interleaves requirements for nested flows and direct steps", { tag: "@requirement:designer-browser-evidence" }, async ({ page }) => {
@@ -1315,10 +1366,10 @@ test("Designer lets users select the full excerpt when the embedded launcher blo
       flows: [{ id: "flow", name: "Order", parentFlowId: null, position: null }],
       steps: [{ id: "step", processFlowId: "flow", label: "Read order", position: 0 }],
       requirements: [{ stepId: "step", requirement: { id: "ORDER-01", description: "Handle the order." }, latestUpdates: [{
-        id: "update", source: { repositoryName: "Orders" }, assessment: "Implemented", summary: "Reads the order.",
+        id: "update", source: { provider: "github", providerOrganization: "https://github.com/example", repositoryLocator: "example/orders", repositoryName: "Orders" }, assessment: "Implemented", summary: "Reads the order.",
         earlierRequirementWording: false, earlierStepWording: false,
         baseline: { refName: "refs/heads/main", scannedHeadCommit: "1".repeat(40), scannedAtUtc: "2026-11-28T11:00:00Z" },
-        gaps: null,
+        gaps: null, recordedAtUtc: "2026-11-28T11:05:00Z", recordedBy: "Reviewer",
       }] }],
       evidenceUnavailable: false,
       requirementWorkItems: {},
@@ -1377,15 +1428,25 @@ test("Designer traces shared requirements by step and opens Git evidence without
   const count = panel.getByText("1 requirement linked to 2 process steps")
   await expect(count).toBeVisible()
   await expect(count.locator("strong")).toHaveText(["1", "2"])
-  await expect(count.locator("strong").first()).toHaveCSS("font-weight", "700")
+  await expect(count.locator("strong").first()).toHaveCSS("font-weight", "600")
   await expect(panel.getByRole("heading")).toHaveText(["Verify current state", "Validate the connection"])
   await expect(panel.getByText("ORDER-01", { exact: true })).toHaveCount(2)
   await expect(panel.getByText("Keep the delivery point on the order when validation succeeds.")).toHaveCount(2)
   await expect(panel.getByText("Some implementation evidence could not be loaded.")).toBeVisible()
-  for (const [label, tone] of [["Implemented", "emerald"], ["Partially implemented", "orange"], ["Not implemented", "red"]]) {
+  for (const [label, tone] of [["Implemented", "positive"], ["Partially implemented", "amber"], ["Not implemented", "muted-foreground"]]) {
     const status = panel.getByText(label, { exact: true })
     await expect(status).toBeVisible()
-    await expect(status).toHaveClass(new RegExp(`bg-${tone}-50\\b`))
+    // The text has the tone of the portal and the pill a tenth of it over the card.
+    const [text, fill, token, tint] = await status.evaluate((element, tone) => {
+      const probe = element.parentElement!.appendChild(document.createElement("i"))
+      probe.style.color = `var(--${tone})`
+      probe.style.backgroundColor = `color-mix(in srgb, var(--${tone}) 10%, var(--card))`
+      const [own, wanted] = [getComputedStyle(element), getComputedStyle(probe)]
+      const colors = [own.color, own.backgroundColor, wanted.color, wanted.backgroundColor]
+      probe.remove()
+      return colors
+    }, tone)
+    expect([text, fill]).toEqual([token, tint])
     expect(await status.evaluate(element => {
       const header = element.parentElement!
       const padding = parseFloat(getComputedStyle(header).paddingRight)
@@ -1397,7 +1458,7 @@ test("Designer traces shared requirements by step and opens Git evidence without
 
   const assessment = panel.locator('[data-slot="collapsible"]').filter({ hasText: "The handler preserves the delivery point." })
   const evidence = assessment.getByRole("button", { name: "Show Git evidence" })
-  await expect(evidence).toHaveCSS("background-color", "rgb(224, 242, 254)")
+  await expect(evidence).toHaveCSS("background-color", "rgb(232, 238, 245)")
   await expect(evidence).toHaveAttribute("aria-expanded", "false")
   await expect(page.locator("body")).toHaveAttribute("data-implementation-reads", "[]")
   await evidence.press("Enter")
@@ -1424,7 +1485,7 @@ test("Designer traces shared requirements by step and opens Git evidence without
   expect(await panel.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
   await app.getByRole("button", { name: "Switch to dark theme" }).click()
   const hideEvidence = panel.getByRole("button", { name: "Hide Git evidence" })
-  await expect(hideEvidence).toHaveCSS("background-color", "rgb(32, 56, 71)")
+  await expect(hideEvidence).toHaveCSS("background-color", "rgb(24, 37, 53)")
   await expect(keyword).not.toHaveCSS("color", lightKeyword)
   await hideEvidence.click()
   await expect(excerpt).toBeHidden()

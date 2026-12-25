@@ -21,6 +21,8 @@ public sealed class IndexDossierSaveTests
     private static readonly Guid HeadRevisionId = new("61000000-0000-0000-0000-000000000061");
     private static readonly Guid OlderRevisionId = new("62000000-0000-0000-0000-000000000062");
     private static readonly Guid MainPageId = new("80000000-0000-0000-0000-000000000008");
+    private static readonly Guid StatementId = new("70000000-0000-0000-0000-000000000007");
+    private static readonly Guid StatementRevisionId = new("71000000-0000-0000-0000-000000000071");
     private static readonly DateTimeOffset SavedAt = new(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
 
     private readonly IndexMemoryStorage _storage = new();
@@ -184,6 +186,67 @@ public sealed class IndexDossierSaveTests
         await Assert.That(_storage.AddedPlans).IsEmpty();
     }
 
+    /// <summary>
+    /// The largest composition that a save takes is saved. One subpage or one citation more is refused in a sentence that
+    /// names the bound, and nothing is written. The storage throws when a save reads the bytes of a document.
+    /// </summary>
+    [Test]
+    [EpicRequirement("index-dossier-revisions")]
+    [Arguments(1_000, 0, null)]
+    [Arguments(0, 20_000, null)]
+    [Arguments(1_001, 0, "A dossier may have at most 1000 subpages, and this draft has 1001. Split it into smaller dossiers.")]
+    [Arguments(0, 20_001, "The statements of a dossier may list at most 20000 sources together, and this draft lists 20001. Split it into smaller dossiers.")]
+    public async Task SaveDossierAsync_AtAndOverTheBoundsOfARevision_SavesOrRefusesWithoutAWrite(int subpages, int citations, string? refusal)
+    {
+        // Arrange
+        WithIndex();
+
+        // Act
+        Func<Task> act = () => Sut.SaveDossierAsync(WorkspaceId, ShortKey, Draft(subpages, citations), CancellationToken.None);
+
+        // Assert
+        if (refusal is null)
+        {
+            await Assert.That(act).ThrowsNothing();
+            await Assert.That(_storage.AddedPlans).HasSingleItem();
+            return;
+        }
+
+        IndexRuleException rule = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(rule.Message).IsEqualTo(refusal);
+        await Assert.That(_storage.Calls).IsEquivalentTo(new[] { "ReadAsync" }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A draft too large to read back is refused for its size before the quoted document is read: the storage throws
+    /// when a save reads the bytes of a document.
+    /// </summary>
+    [Test]
+    [EpicRequirement("index-dossier-revisions")]
+    public async Task SaveDossierAsync_DraftTooLargeToReadBack_IsRefusedBeforeTheQuotedDocumentIsRead()
+    {
+        // Arrange
+        const string DocumentId = "7k3m9q2d";
+        WithIndex();
+        _storage.AddDocument(ShortKey, new(new(DocumentId, Guid.NewGuid(), "Notes", "", 12, "Notes.md"), "the digest of the notes"));
+        DossierDraft draft = Draft(subpages: 0, citations: 0);
+        draft = draft with
+        {
+            SourceIds = [DocumentId],
+            MainPage = draft.MainPage with { Embeds = [new(StatementRevisionId, 0)] },
+            Statements = [new(StatementId, StatementRevisionId, "The pump holds.",
+                [new("Notes", "Notes.md", new string('a', 11 * 1024 * 1024), SavedAt, DocumentId: DocumentId)])]
+        };
+
+        // Act
+        Func<Task> act = () => Sut.SaveDossierAsync(WorkspaceId, ShortKey, draft, CancellationToken.None);
+
+        // Assert
+        IndexRuleException rule = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(rule.Message).StartsWith("The saved dossier would be too large to read.");
+        await Assert.That(_storage.Calls).IsEquivalentTo(new[] { "ReadAsync" }, CollectionOrdering.Matching);
+    }
+
     // The hash under which a storage of its own saves the draft: what another writer that saved the same revision retained.
     private static async Task<string> RequestHashOfAsync(DossierDraft draft)
     {
@@ -196,6 +259,21 @@ public sealed class IndexDossierSaveTests
 
     private static DossierDraft Draft(Guid? expectedRevisionId) => new(DossierId, RevisionId, expectedRevisionId, "Pump review",
         "Field notes", "The pump holds.", new DossierPageDraft(MainPageId, "Overview", "The pump was checked."), [], []);
+
+    // A draft with empty subpages, and one statement on its main page that lists sources outside the index.
+    private static DossierDraft Draft(int subpages, int citations)
+    {
+        DossierDraft draft = Draft(expectedRevisionId: null) with
+        {
+            Subpages = [.. Enumerable.Range(0, subpages).Select(static number => new DossierLinkDraft(new(Guid.NewGuid(), $"Page {number}", "")))]
+        };
+        return citations == 0 ? draft : draft with
+        {
+            MainPage = draft.MainPage with { Embeds = [new(StatementRevisionId, 0)] },
+            Statements = [new(StatementId, StatementRevisionId, "The pump holds.",
+                [.. Enumerable.Range(0, citations).Select(static number => new SourceReferenceDraft("Manual", $"page {number}", "It holds.", SavedAt))])]
+        };
+    }
 
     private void WithIndex() => _storage.AddIndex(new(WorkspaceId, ShortKey, "Research", ""));
 }

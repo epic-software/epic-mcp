@@ -8,6 +8,24 @@ namespace Epic.Index.Domain;
 public sealed class DossierRevision
 {
     /// <summary>
+    /// The most subpages that a save may give one revision.
+    /// </summary>
+    /// <remarks>
+    /// A save looks up and pins every page while it holds the write of its workspace. The save applies the bound, so a
+    /// revision that was kept before it stays readable.
+    /// </remarks>
+    public const int MaximumSubpages = 1_000;
+
+    /// <summary>
+    /// The most citations that a save may give one revision: the sources of all its statements, each time it is listed.
+    /// </summary>
+    /// <remarks>
+    /// Every quoted passage is looked for in the text of its document, which can be as large as a document may be. The
+    /// save applies the bound, so a revision that was kept before it stays readable.
+    /// </remarks>
+    public const int MaximumCitations = 20_000;
+
+    /// <summary>
     /// Keeps the admitted metadata with the composition it describes.
     /// </summary>
     public Dossier Dossier { get; }

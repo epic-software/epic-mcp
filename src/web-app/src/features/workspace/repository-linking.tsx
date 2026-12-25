@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent } from "react"
 import { FolderGit2 } from "lucide-react"
-import { useToolRead } from "@epic/web-ui/tool-read"
-import { errorMessage } from "@epic/web-ui/tools"
+import { useToolRead } from "@epic/web-features/tool-read"
+import { errorMessage } from "@epic/web-features/errors"
 import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
@@ -117,7 +117,7 @@ function LinkDialog({ candidate, retry, gateway, onStart }: {
         {error && <p role="alert" className="text-sm">{error}</p>}
         <DialogFooter>
           <DialogClose asChild><Button variant="outline" type="button" disabled={busy}>Cancel</Button></DialogClose>
-          <Button type="submit" disabled={busy}>{busy ? "Starting clone..." : "Link"}</Button>
+          <Button variant="contrast" type="submit" disabled={busy}>{busy ? "Starting clone..." : "Link"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

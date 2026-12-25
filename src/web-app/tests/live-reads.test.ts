@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createLiveReads, inBatches, liveListTargets } from "../src/features/index/live-reads.ts"
+import { createLiveReads, inBatches, liveListTargets } from "../../web-features/knowledge-index/live-reads.ts"
 
 // The Index pages re-read a storage in the background only with a gap between re-reads, and show the answer of such a
 // re-read only while no read in the foreground started after it.

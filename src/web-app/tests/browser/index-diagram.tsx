@@ -1,13 +1,14 @@
-import { useRef, useState } from "react"
+import { useState } from "react"
 import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"
-import { IndexDiagramRenderer, IndexMarkdown } from "../../src/features/index/index-markdown.tsx"
+import { HostCapabilitiesProvider, type HostCapabilities } from "@epic/web-features/host"
+import { IndexMarkdown } from "../../../web-features/knowledge-index/index-markdown.tsx"
 
-const renderMermaid = createMermaidRenderer({
+const resources: Parameters<typeof createMermaidRenderer>[0] = {
   async readServerResource({ uri }) {
     const { default: text } = await import("../../dist-mcp/mermaid.js?raw")
     return { contents: [{ uri, mimeType: "text/javascript", text }] }
   },
-})
+}
 
 const specimens: Record<string, string> = {
   padded: '<rect width="100" height="100" fill="none" stroke="black" stroke-width="15"/>',
@@ -34,22 +35,27 @@ export function IndexDiagram() {
   const params = new URLSearchParams(location.search)
   const shape = params.get("shape") ?? "flow"
   const [mounted, setMounted] = useState(true)
-  const attempts = useRef(0)
   const fixture = Object.hasOwn(specimens, shape) ? specimens[shape] : undefined
   const chart = Object.hasOwn(charts, shape) ? charts[shape] : charts.flow
   const markdown = ["```mermaid", ...chart, "```"].join("\n")
-  const render: typeof renderMermaid = async (source, theme, signal) => {
-    if (params.has("failOnce") && ++attempts.current === 1) throw new Error("Initial diagram render failed.")
-    if (fixture) {
-      const box = shape === "padded" ? "-20 -20 140 140" : "0 0 100 100"
-      return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + box + '">' + fixture + "</svg>"
-    }
-    const svg = await renderMermaid(source, theme, signal)
-    if (svg) document.body.dataset.stagingViewBox = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement.getAttribute("viewBox") ?? ""
-    return svg
-  }
-  return <IndexDiagramRenderer.Provider value={render}>
+  const [host] = useState<HostCapabilities>(() => {
+    let attempts = 0
+    return { diagrams(appearance) {
+      const renderMermaid = createMermaidRenderer(resources, appearance)
+      return async (source, theme, signal) => {
+        if (params.has("failOnce") && ++attempts === 1) throw new Error("Initial diagram render failed.")
+        if (fixture) {
+          const box = shape === "padded" ? "-20 -20 140 140" : "0 0 100 100"
+          return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + box + '">' + fixture + "</svg>"
+        }
+        const svg = await renderMermaid(source, theme, signal)
+        if (svg) document.body.dataset.stagingViewBox = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement.getAttribute("viewBox") ?? ""
+        return svg
+      }
+    } }
+  })
+  return <HostCapabilitiesProvider value={host}>
     {params.has("unmount") && <button type="button" onClick={() => setMounted(false)}>Unmount diagram</button>}
     {mounted && <IndexMarkdown markdown={markdown} emptyMessage="" />}
-  </IndexDiagramRenderer.Provider>
+  </HostCapabilitiesProvider>
 }

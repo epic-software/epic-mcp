@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { launchAnswersKey, readLaunchAnswers } from "@epic/web-ui/launch-answers"
+import { launchAnswersKey, readLaunchAnswers } from "../src/tools/launch-answers.ts"
 
 const connectedCatalog = { content: [], structuredContent: { workspaces: [], indexes: [{ shortKey: "GUIDE" }] } }
 const localCatalog = { content: [], structuredContent: { workspaces: [], indexes: [{ shortKey: "notes" }] } }

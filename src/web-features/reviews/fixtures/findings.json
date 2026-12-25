@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "scanId": "5ca00000-0000-4000-8000-000000000001",
+      "findingId": "f1d00000-0000-4000-8000-000000000001",
+      "title": "Cancelling a dispatched order refunds €12.50 to “Müller & Søn”",
+      "location": "src/Orders/Rules.cs:42",
+      "state": "InProgress",
+      "publishedAt": "2026-12-14T08:31:00+00:00",
+      "updatedAt": "2026-12-16T10:15:30.5+00:00",
+      "author": "A. Reviewer"
+    },
+    {
+      "scanId": "5ca00000-0000-4000-8000-000000000002",
+      "findingId": "f1d00000-0000-4000-8000-000000000002",
+      "title": "A retry of the export sends the same invoice twice",
+      "location": "src/Billing/Export.cs:118",
+      "state": "Open",
+      "publishedAt": "2026-12-15T09:00:00+00:00",
+      "updatedAt": "2026-12-15T09:00:00+00:00",
+      "author": "B. Reviewer"
+    }
+  ],
+  "next": "1234-2"
+}

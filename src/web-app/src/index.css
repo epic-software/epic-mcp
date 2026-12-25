@@ -1,18 +1,20 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+@import "@epic/web-tokens/brand.css";
 @import "@epic/web-ui/theme.css";
-@import "./features/backlog/typography.css";
-@import "./features/index/index-styles.css";
+@import "@epic/web-features/backlog/typography.css";
+@import "@epic/web-features/knowledge-index/index-styles.css";
 @import "./features/workspace/workspace.css";
 @source "../../web-ui/components";
 @source "../../web-ui/chrome";
+@source "../../web-features/**/*.tsx";
 @source "./components";
 @source "./features";
 
-@media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        transition-duration: 0.01ms !important;
+@layer base {
+    body {
+        @apply bg-background font-sans text-sm leading-normal text-foreground antialiased;
+        margin: 0;
     }
 }

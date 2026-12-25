@@ -16,7 +16,7 @@ namespace Epic.Modules.Designer;
 /// the input schema, where a model reads it.
 /// </remarks>
 [McpServerToolType]
-internal sealed partial class DesignerProcessTools(IDesignerProcesses service, ICapabilityAuthorization authorization)
+internal sealed partial class DesignerProcessTools(IDesignerProcesses service, DesignerModelStorages storages, ICapabilityAuthorization authorization)
 {
     /// <summary>
     /// Names the tool that lists scenarios, for the prompts that guide a workflow.
@@ -55,15 +55,17 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
     /// </summary>
     /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
     /// <param name="domainId">ID of the context, from designer_domain_list.</param>
+    /// <param name="storage">The storage that keeps the models. Omit it to read this PC.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The scenarios, or an error result.</returns>
     [McpServerTool(Name = ScenarioListName, Title = "List scenarios", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ScenarioList))]
     [Description("Lists the scenarios of one context definition with their full narrative, catalogue placement, root flow and version.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    public partial Task<CallToolResult> ListScenarios(Guid workspaceId, string domainId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], async () =>
-            new ScenarioList(await service.ListScenariosAsync(workspaceId, domainId, cancellationToken).ConfigureAwait(false)));
+    public partial Task<CallToolResult> ListScenarios(Guid workspaceId, string domainId,
+        [Description(DesignerModelStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>
+        storages.RunAsync(authorization, storage, async models =>
+            new ScenarioList(await models.Processes.ListScenariosAsync(workspaceId, domainId, cancellationToken).ConfigureAwait(false)));
 
     /// <summary>
     /// Saves a scenario using its stable ID and current version. Supply a new flow ID to create and attach its root flow in the same operation.
@@ -126,15 +128,16 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
     /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
     /// <param name="domainId">ID of the context, from designer_domain_list.</param>
     /// <param name="flowId">ID of the flow, from designer_flow_list or a scenario's processFlowId.</param>
+    /// <param name="storage">The storage that keeps the models. Omit it to read this PC.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The flow with its steps, or an error result.</returns>
     [McpServerTool(Name = FlowReadName, Title = "Read a process flow", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ProcessFlowResult))]
     [Description("Reads one process flow, its own steps (retired ones included) and the positions its child flows take.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    public partial Task<CallToolResult> ReadFlow(Guid workspaceId, string domainId, Guid flowId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            service.ReadFlowAsync(workspaceId, domainId, flowId, cancellationToken));
+    public partial Task<CallToolResult> ReadFlow(Guid workspaceId, string domainId, Guid flowId,
+        [Description(DesignerModelStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>
+        storages.RunAsync(authorization, storage, models => models.Processes.ReadFlowAsync(workspaceId, domainId, flowId, cancellationToken));
 
     /// <summary>
     /// Creates or edits one flow and its supplied step changes. Supply current structure versions when editing.

@@ -1,5 +1,6 @@
 import { indexHref } from "../routes.ts"
-import type { IndexScope, IndexStorage } from "../index-navigation.ts"
+import type { IndexScope } from "@epic/web-features/knowledge-index/navigation"
+import type { IndexStorage } from "../index-storage.ts"
 
 /**
  * The index pages that the person had on screen, and the ones that the app opens for them in the other place of an

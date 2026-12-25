@@ -15,6 +15,11 @@ internal static class DesignerHostPaths
     internal const string Contract = Root + "/contract";
 
     /// <summary>
+    /// The path at which a host lists the workspaces it serves, when its contract states that it does.
+    /// </summary>
+    internal const string Catalog = Root + "/catalog";
+
+    /// <summary>
     /// The path that takes typed requests.
     /// </summary>
     internal const string Requests = Root + "/requests";
@@ -32,6 +37,25 @@ internal static class DesignerHostPaths
     internal static string Flow(Guid workspaceId, string domainId, Guid flowId) => $"{Flows(workspaceId, domainId)}/{flowId:D}";
 
     internal static string Requirements(Guid workspaceId) => $"{Workspace(workspaceId)}/requirements";
+
+    internal static string Sources(Guid workspaceId) => $"{Workspace(workspaceId)}/sources";
+
+    internal static string Source(Guid workspaceId, Guid sourceId) => $"{Sources(workspaceId)}/{sourceId:D}";
+
+    internal static string Update(Guid workspaceId, Guid updateId) => $"{Workspace(workspaceId)}/updates/{updateId:D}";
+
+    internal static string History(Guid workspaceId, Guid stepId, string requirementId) =>
+        $"{Workspace(workspaceId)}/steps/{stepId:D}/requirements/{Segment(requirementId)}/updates";
+
+    internal static string ScenarioTrace(Guid workspaceId, string domainId, string scenarioId) => $"{Scenario(workspaceId, domainId, scenarioId)}/trace";
+
+    internal static string ScenarioWorkItems(Guid workspaceId, string domainId, string scenarioId) =>
+        $"{Scenario(workspaceId, domainId, scenarioId)}/work-items";
+
+    internal static string RequirementTrace(Guid workspaceId, string requirementId) => $"{Requirements(workspaceId)}/{Segment(requirementId)}/trace";
+
+    private static string Scenario(Guid workspaceId, string domainId, string scenarioId) =>
+        $"{Scenarios(workspaceId, domainId)}/{Segment(scenarioId)}";
 
     private static string Workspace(Guid workspaceId) => $"{Root}/workspaces/{workspaceId:D}";
 

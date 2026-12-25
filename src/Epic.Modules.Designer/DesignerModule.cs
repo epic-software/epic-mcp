@@ -7,6 +7,7 @@ using Epic.Modules.Designer.Reading;
 using Epic.Modules.Designer.Requests;
 using Epic.Modules.Designer.SchemaText;
 using Epic.Requests;
+using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using ModelContextProtocol.Protocol;
@@ -132,9 +133,11 @@ public sealed class DesignerModule : IMcpModule
 
     private bool Shared => _storage.Kind == InstallationKind.Shared;
 
+    private bool KeepsEvidence => Shared && _storage.Ports.HasFlag(DesignerStoragePorts.Evidence);
+
     // The registry follows the kind of the storage. It is built on first use, as the module is composed, and stops the
     // composition when a request type has no text.
-    private RequestRegistry<DesignerRequestOperations> Requests => _requests ??= DesignerRequestCatalog.Create(_storage.Kind);
+    private RequestRegistry<DesignerRequestOperations> Requests => _requests ??= DesignerRequestCatalog.Create(_storage.Kind, KeepsEvidence);
 
     /// <inheritdoc />
     /// <remarks>
@@ -173,6 +176,12 @@ public sealed class DesignerModule : IMcpModule
         services.AddSingleton<IDesignerScenarioCreation, DesignerScenarioCreation>();
         services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
         services.TryAddSingleton<IRequirementCatalogue, DesignerRequirements>();
+        if (KeepsEvidence)
+        {
+            AddRecordedEvidence(services);
+            return;
+        }
+
         if (!Providers)
         {
             return;
@@ -184,11 +193,67 @@ public sealed class DesignerModule : IMcpModule
         // Workspace owns the provider connections and their adapters. Designer adds the evidence capture on top.
         services.TryAddSingleton<IHostedGitSourceReader, HostedGitSource>();
         services.AddSingleton<HostedSourceAccess>();
+        services.AddSingleton<ISourceVisibility>(provider => provider.GetRequiredService<HostedSourceAccess>());
         services.AddSingleton<WorkItemMetadata>();
+        services.AddSingleton<IWorkItemDetails>(provider => provider.GetRequiredService<WorkItemMetadata>());
         services.AddSingleton<IDesignerSources, DesignerSources>();
         services.AddSingleton<IDesignerEvidence, DesignerEvidence>();
         services.AddSingleton<IDesignerWorkItems, DesignerWorkItems>();
         services.AddSingleton<IDesignerTraces, DesignerTraces>();
+        if (_storage.Kind == InstallationKind.Connected)
+        {
+            AddEvidenceOfTheHost(services);
+        }
+    }
+
+    // What a host without provider access needs: the reads show what was recorded, and the request types fill it.
+    private static void AddRecordedEvidence(IServiceCollection services)
+    {
+        Type[] stores =
+        [
+            typeof(IDesignerStore<IDesignerSourceReader, IDesignerSourceWriter>), typeof(IDesignerStore<IDesignerEvidenceReader, IDesignerEvidenceWriter>),
+            typeof(IDesignerStore<IDesignerWorkItemReader, IDesignerWorkItemWriter>), typeof(IDesignerReadStore<IDesignerTraceReader>)
+        ];
+        if (stores.FirstOrDefault(store => services.All(service => service.ServiceType != store)) is { } missing)
+        {
+            throw new InvalidOperationException($"The Designer storage offers {nameof(DesignerStoragePorts.Evidence)} and registers no store for " +
+                $"{missing.GetGenericArguments()[0].Name}.");
+        }
+
+        services.AddSingleton(DesignerTraceLimits.OfHost);
+        services.AddSingleton<ISourceVisibility, RecordedSources>();
+        services.AddSingleton<IWorkItemDetails, RecordedWorkItems>();
+        services.AddSingleton<IDesignerSourceRecords, DesignerSourceRecords>();
+        services.AddSingleton<IDesignerEvidenceRecords, DesignerEvidenceRecords>();
+        services.AddSingleton<IDesignerWorkItemRecords, DesignerWorkItemRecords>();
+        services.AddSingleton<IDesignerTraces, DesignerTraces>();
+    }
+
+    // The provider is read here with the access of this PC, and the record goes to the host. The storage registers the
+    // records of the host under the same key.
+    private static void AddEvidenceOfTheHost(IServiceCollection services)
+    {
+        services.AddKeyedSingleton<IDesignerSources>(DesignerStorage.Connected, (provider, key) => new ConnectedDesignerSources(
+            provider.GetRequiredKeyedService<IDesignerSourceRecords>(key),
+            provider.GetRequiredService<IDesignerSources>(),
+            provider.GetRequiredService<IWorkspaceProviderConnections>(),
+            provider.GetRequiredService<HostedSourceAccess>(),
+            provider.GetRequiredService<IHostedGitSourceReader>(),
+            provider.GetRequiredService<TimeProvider>()));
+        services.AddKeyedSingleton<IDesignerEvidence>(DesignerStorage.Connected, (provider, key) => new ConnectedDesignerEvidence(
+            provider.GetRequiredKeyedService<IDesignerEvidenceRecords>(key),
+            provider.GetRequiredKeyedService<IDesignerSourceRecords>(key),
+            provider.GetRequiredService<IWorkspaceProviderConnections>(),
+            provider.GetRequiredService<HostedSourceAccess>(),
+            provider.GetRequiredService<IHostedGitSourceReader>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<InspectionPreviews>(),
+            provider.GetService<HostSourceText>() ?? HostSourceText.Off));
+        services.AddKeyedSingleton<IDesignerWorkItems>(DesignerStorage.Connected, (provider, key) => new ConnectedDesignerWorkItems(
+            provider.GetRequiredKeyedService<IDesignerWorkItemRecords>(key),
+            provider.GetRequiredService<IDesignerWorkItems>(),
+            provider.GetRequiredService<IWorkspaceProviderConnections>(),
+            provider.GetRequiredService<WorkItemMetadata>()));
     }
 
     /// <inheritdoc />
@@ -202,6 +267,10 @@ public sealed class DesignerModule : IMcpModule
     /// <para>
     /// The reads by address take a storage. Their storages are composed here from the services the installation
     /// registered: the local ones always, and those of a host under the key of the connected storage when there is one.
+    /// </para>
+    /// <para>
+    /// On a PC the tools that list workspaces, contexts and scenarios and read a flow take a storage too, composed in
+    /// the same way. They list the argument on a connected PC only.
     /// </para>
     /// <para>The prompts name the evidence tools, so they are offered only with the provider ports.</para>
     /// </remarks>
@@ -219,19 +288,20 @@ public sealed class DesignerModule : IMcpModule
             return;
         }
 
-        server
-            .WithDescribedTools<DesignerDefinitionTools>(DesignerSchemaText.Descriptions)
-            .WithDescribedTools<DesignerProcessTools>(DesignerSchemaText.Descriptions)
+        InstallationKind kind = _storage.Kind;
+        server.Services.AddSingleton(services => DesignerModelStorages.Compose(services, kind));
+        DesignerStorageTools.Add<DesignerDefinitionTools>(server, kind);
+        DesignerStorageTools.Add<DesignerProcessTools>(server, kind)
             .WithDescribedTools<DesignerScenarioCreationTools>(DesignerSchemaText.Descriptions)
             .WithDescribedTools<DesignerRequirementTools>(DesignerSchemaText.Descriptions);
         if (Providers)
         {
-            server
-                .WithDescribedTools<DesignerSourceTools>(DesignerSchemaText.Descriptions)
-                .WithDescribedTools<DesignerEvidenceTools>(DesignerSchemaText.Descriptions)
-                .WithDescribedTools<DesignerTraceTools>(DesignerSchemaText.Descriptions)
-                .WithDescribedTools<DesignerWorkItemTools>(DesignerSchemaText.Descriptions)
-                .WithPrompts<DesignerPrompts>();
+            server.Services.AddSingleton(services => DesignerEvidenceStorages.Compose(services, kind));
+            DesignerStorageTools.Add<DesignerSourceTools>(server, kind);
+            DesignerStorageTools.Add<DesignerEvidenceTools>(server, kind);
+            DesignerStorageTools.Add<DesignerTraceTools>(server, kind);
+            DesignerStorageTools.Add<DesignerWorkItemTools>(server, kind);
+            server.WithPrompts<DesignerPrompts>();
         }
     }
 
@@ -252,6 +322,28 @@ public sealed class DesignerModule : IMcpModule
     }
 
     /// <inheritdoc />
-    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        _storage.InitializeAsync(services, cancellationToken);
+    /// <exception cref="InvalidOperationException">
+    /// A host that keeps evidence registers a second service that decides what a trace shows. The last registration would
+    /// win without a word, so the start stops.
+    /// </exception>
+    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (KeepsEvidence)
+        {
+            RequireOne<ISourceVisibility>(services);
+            RequireOne<IWorkItemDetails>(services);
+        }
+
+        return _storage.InitializeAsync(services, cancellationToken);
+    }
+
+    private static void RequireOne<T>(IServiceProvider services) where T : notnull
+    {
+        if (services.GetServices<T>().Count() != 1)
+        {
+            throw new InvalidOperationException($"The Designer module registers {typeof(T).Name} on a host that keeps evidence, and the host registers " +
+                "it again. Remove the registration of the host.");
+        }
+    }
 }

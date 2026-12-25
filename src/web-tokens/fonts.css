@@ -1,0 +1,12 @@
+/*
+ * The brand font of the wordmark. A shell that loads this file serves the font file at this address,
+ * with the license text of this package beside it. The widget registers the same font from bundled bytes instead.
+ * Running text uses the fonts of the system, see --font-family-sans.
+ */
+@font-face {
+  font-family: "Silkscreen";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/silkscreen-latin-400.woff2") format("woff2");
+}

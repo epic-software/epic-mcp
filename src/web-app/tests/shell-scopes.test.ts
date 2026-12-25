@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { workspaceSetupDraft } from "@epic/web-ui/contracts"
+import { workspaceSetupDraft } from "../src/contracts/epic-module.ts"
 import type { ViewId } from "@epic/web-ui/router"
 import { createScope } from "@epic/web-ui/scope"
 import { settingsDraftKey, workspaceSettingsDraftKey } from "../src/features/workspace/settings-draft.ts"

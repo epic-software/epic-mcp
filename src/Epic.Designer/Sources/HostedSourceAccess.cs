@@ -16,7 +16,7 @@ namespace Epic.Designer;
 /// <param name="git">The hosted Git reader that verifies a repository identity.</param>
 /// <param name="diagnostics">Receives diagnostic events, or null to report nothing.</param>
 public sealed class HostedSourceAccess(IWorkspaceProviderConnectionReader providers, IHostedGitSourceReader git,
-    IDesignerDiagnostics? diagnostics = null)
+    IDesignerDiagnostics? diagnostics = null) : ISourceVisibility
 {
     /// <summary>
     /// Finds a provider connection in the workspace, or reports it as unavailable.
@@ -51,7 +51,7 @@ public sealed class HostedSourceAccess(IWorkspaceProviderConnectionReader provid
     /// The sources that can be read now, with their current provider labels, and whether a source could
     /// not be checked. A source that is not visible is left out without raising that signal.
     /// </returns>
-    internal async Task<VisibleSources> VisibleAsync(IEnumerable<GitRepositorySource> sources, CancellationToken cancellationToken)
+    public async Task<VisibleSources> VisibleAsync(IEnumerable<GitRepositorySource> sources, CancellationToken cancellationToken)
     {
         GitRepositorySource[] candidates = sources.DistinctBy(source => source.Id).ToArray();
         var access = new ConcurrentDictionary<Guid, SourceAccess>();
@@ -103,9 +103,4 @@ public sealed class HostedSourceAccess(IWorkspaceProviderConnectionReader provid
     };
 
     private sealed record SourceAccess(GitRepositorySource? Source, bool Unavailable);
-
-    /// <summary>
-    /// Returns readable sources and whether a provider could not be checked.
-    /// </summary>
-    internal sealed record VisibleSources(Dictionary<Guid, GitRepositorySource> Sources, bool EvidenceUnavailable);
 }

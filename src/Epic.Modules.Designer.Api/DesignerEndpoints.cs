@@ -30,8 +30,16 @@ namespace Epic.Modules.Designer.Api;
 /// so every caller with <see cref="ReadPolicy"/> reads every workspace that the catalogue serves.
 /// </para>
 /// <para>
+/// <c>GET /catalog</c> lists those workspaces, as the catalogue of the installation answers them for the request, so a
+/// PC can offer them to choose from. The contract states the route with <c>catalog</c>.
+/// </para>
+/// <para>
 /// A refusal of a read or a dry run as invalid (400) or as a conflict (409) carries the reason the service gave, as
 /// <c>{"message":"..."}</c>.
+/// </para>
+/// <para>
+/// A host whose storage keeps evidence also has the routes of the Git sources, the assessments, the traces and the
+/// work-item links. They are mapped when <see cref="IDesignerEvidenceRecords"/> is registered, and the contract then says so.
 /// </para>
 /// <para>
 /// A write is a typed request. It runs through the pipeline as a request of <see cref="RequestDoor.Http"/>, with the
@@ -93,8 +101,13 @@ public static class DesignerEndpoints
     public static void MapDesignerApi(this IEndpointRouteBuilder endpoints, Action<HttpContext, Exception>? onStorageFailure = null)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
+        bool evidence = endpoints.ServiceProvider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IDesignerEvidenceRecords));
         RouteGroupBuilder api = endpoints.MapGroup(Root).RequireAuthorization(ReadPolicy);
-        api.MapGet("/contract", () => Results.Json(new DesignerApiContract(DesignerApiContract.CurrentVersion), s_answers));
+        api.MapGet("/contract", () => Results.Json(new DesignerApiContract(DesignerApiContract.CurrentVersion, evidence, Catalog: true), s_answers));
+        // The services find a workspace in every organization of the catalogue, so the list names every one of them too.
+        api.MapGet("/catalog", (HttpContext context, [FromServices] IWorkspaceCatalogQueryService catalog, CancellationToken token) =>
+            AnswerAsync(context, () => Task.FromResult(new DesignerWorkspaceCatalog([.. catalog.ListWorkspaces(organizationId: null, token)
+                .Select(workspace => new DesignerWorkspaceEntry(workspace.Id, workspace.Code, workspace.Name))])), onStorageFailure));
         api.MapPost("/requests", (HttpContext context, [FromServices] RequestPipeline<DesignerRequestOperations> pipeline,
                 [FromServices] DesignerRequestOperations operations, [FromServices] ICapabilityAuthorization authorization,
                 [FromServices] DesignerApiSubject subject, CancellationToken token) =>
@@ -125,6 +138,38 @@ public static class DesignerEndpoints
         workspace.MapPost("/scenario-previews", (Guid workspaceId, HttpContext context, [FromServices] IDesignerScenarioCreation creation,
             CancellationToken token) =>
             PreviewAsync(workspaceId, context, creation, onStorageFailure, token));
+        if (evidence)
+        {
+            MapEvidence(workspace, onStorageFailure);
+        }
+
+        Task<IResult> Answer<T>(HttpContext context, Func<Task<T>> read) => AnswerAsync(context, read, onStorageFailure);
+    }
+
+    // What PCs recorded, as it was recorded. No route asks a provider.
+    private static void MapEvidence(RouteGroupBuilder workspace, Action<HttpContext, Exception>? onStorageFailure)
+    {
+        workspace.MapGet("/sources", (Guid workspaceId, [FromQuery] int? skip, HttpContext context, [FromServices] IDesignerSourceRecords sources,
+            CancellationToken token) => Answer(context, () => sources.ListAsync(workspaceId, skip ?? 0, token)));
+        workspace.MapGet("/sources/{sourceId:guid}", (Guid workspaceId, Guid sourceId, [FromQuery(Name = "ref")] string? refName, HttpContext context,
+            [FromServices] IDesignerSourceRecords sources, CancellationToken token) =>
+            Answer(context, () => sources.ReadAsync(workspaceId, sourceId, refName, token)));
+        workspace.MapGet("/updates/{updateId:guid}", (Guid workspaceId, Guid updateId, HttpContext context,
+            [FromServices] IDesignerEvidenceRecords evidence, CancellationToken token) =>
+            Answer(context, () => evidence.ReadUpdateAsync(workspaceId, updateId, token)));
+        workspace.MapGet("/steps/{stepId:guid}/requirements/{requirementId}/updates", (Guid workspaceId, Guid stepId, string requirementId,
+            [FromQuery] Guid sourceId, [FromQuery(Name = "ref")] string refName, [FromQuery] int? before, HttpContext context,
+            [FromServices] IDesignerEvidenceRecords evidence, CancellationToken token) =>
+            Answer(context, () => evidence.ReadHistoryAsync(workspaceId, stepId, requirementId, sourceId, refName, before, token)));
+        workspace.MapGet("/domains/{domainId}/scenarios/{scenarioId}/trace", (Guid workspaceId, string domainId, string scenarioId,
+            HttpContext context, [FromServices] IDesignerTraces traces, CancellationToken token) =>
+            Answer(context, () => traces.ReadScenarioTraceAsync(workspaceId, domainId, scenarioId, token)));
+        workspace.MapGet("/domains/{domainId}/scenarios/{scenarioId}/work-items", (Guid workspaceId, string domainId, string scenarioId,
+            HttpContext context, [FromServices] IDesignerWorkItemRecords workItems, CancellationToken token) =>
+            Answer(context, () => workItems.ReadScenarioAsync(workspaceId, domainId, scenarioId, token)));
+        workspace.MapGet("/requirements/{requirementId}/trace", (Guid workspaceId, string requirementId, HttpContext context,
+            [FromServices] IDesignerTraces traces, CancellationToken token) =>
+            Answer(context, () => traces.ReadRequirementAsync(workspaceId, requirementId, token)));
 
         Task<IResult> Answer<T>(HttpContext context, Func<Task<T>> read) => AnswerAsync(context, read, onStorageFailure);
     }

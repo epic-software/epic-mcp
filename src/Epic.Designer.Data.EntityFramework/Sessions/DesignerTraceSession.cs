@@ -16,9 +16,9 @@ public sealed class DesignerTraceSession(DbContext db) : IDesignerTraceReader
     private readonly DesignerWorkItemSession _workItems = new(db);
 
     /// <inheritdoc />
-    public Task<(string RequirementId, WorkItemReference Reference)[]> RequirementWorkItemsAsync(Guid workspaceId, string[] requirementIds,
+    public Task<(string RequirementId, WorkItemReference Reference)[]> RequirementWorkItemsAsync(Guid workspaceId, string[] requirementIds, int? most,
         CancellationToken cancellationToken) =>
-        _workItems.RequirementWorkItemsAsync(workspaceId, requirementIds, cancellationToken);
+        _workItems.RequirementWorkItemsAsync(workspaceId, requirementIds, most, cancellationToken);
 
     /// <inheritdoc />
     public Task<Scenario?> ScenarioAsync(Guid workspaceId, string domainId, string id, CancellationToken cancellationToken) =>
@@ -57,6 +57,7 @@ public sealed class DesignerTraceSession(DbContext db) : IDesignerTraceReader
         _sources.SourcesAsync(workspaceId, ids, cancellationToken);
 
     /// <inheritdoc />
-    public Task<AssessmentRecord[]> LatestUpdatesAsync(Guid workspaceId, Guid[] steps, string? requirementId, CancellationToken cancellationToken) =>
-        _evidence.LatestUpdatesAsync(workspaceId, steps, requirementId, cancellationToken);
+    public Task<AssessmentRecord[]> LatestUpdatesAsync(Guid workspaceId, Guid[] steps, string? requirementId, int? most,
+        CancellationToken cancellationToken) =>
+        _evidence.LatestUpdatesAsync(workspaceId, steps, requirementId, most, cancellationToken);
 }

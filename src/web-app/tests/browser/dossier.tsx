@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react"
-import { DossierEditor } from "../../src/features/index/dossier-editor.tsx"
-import { DossierUpload, type DossierUploadDraft } from "../../src/features/index/dossier-upload.tsx"
-import { useIndexDossiers } from "../../src/features/index/index-dossiers.ts"
-import { DossierPanel } from "../../src/features/index/dossier-panel.tsx"
-import { newDossier, type DossierDraft, type DossierRead } from "../../src/features/index/dossier-model.ts"
-import { DossierWriteRejected, type IndexGateway } from "../../src/features/index/gateway.ts"
-import { ToolError } from "@epic/web-ui/tools"
+import { DossierEditor } from "../../../web-features/knowledge-index/dossier-editor.tsx"
+import { DossierUpload, type DossierUploadDraft } from "../../../web-features/knowledge-index/dossier-upload.tsx"
+import { useIndexDossiers } from "../../../web-features/knowledge-index/index-dossiers.ts"
+import { DossierPanel } from "../../../web-features/knowledge-index/dossier-panel.tsx"
+import { newDossier, type DossierDraft, type DossierRead } from "@epic/web-features/knowledge-index/dossier-model"
+import type { IndexGateway } from "@epic/web-features/knowledge-index/gateway"
+import { ToolError } from "../../src/tools/tool-client.ts"
 import { index, indexes, workspace } from "./index-data"
 
 const emptyDraft = newDossier()
 export const initialDraft: DossierDraft = { ...emptyDraft, title: "Design", executiveSummary: "Summary",
   mainPage: { ...emptyDraft.mainPage, title: "Overview", markdown: "Body" } }
 export const dossierEntry = (draft: DossierDraft) => ({ id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description })
+
+const fail = async () => { throw new Error("Unexpected operation") }
+const unexpected = { catalog: fail, sources: fail, document: fail, dossiers: fail, dossier: fail, dossierPage: fail, dossierSource: fail,
+  dossierActivity: fail, dossierEditing: { draft: fail, save: fail, uploadSource: fail } } satisfies IndexGateway
 
 // One dossier whose first read after the first save fails.
 function createDossierFixture({ lostSave, lostRefusal, concurrentSave, holdSavedRefresh }: DossierFixtureOptions) {
@@ -29,20 +33,35 @@ function createDossierFixture({ lostSave, lostRefusal, concurrentSave, holdSaved
     const current = stored.get(initialDraft.dossierId)
     if (current) record({ ...current, revisionId: crypto.randomUUID(), title: "Newest saved revision" })
   }
-  const gateway = {
-    async call(operation: string, args: Record<string, unknown> = {}) {
-      if (operation === "dossiers") {
-        if (holdSavedRefresh && saves.length === 1 && !releaseRefresh) {
-          await new Promise<void>(resolve => {
-            releaseRefresh = resolve
-            document.body.dataset.dossierRefresh = "pending"
-          })
-          document.body.dataset.dossierRefresh = "complete"
-        }
-        return { dossiers: [...stored.values()].map(dossierEntry) }
+  function current(draft: DossierDraft | undefined, dossierId: string) {
+    if (!draft || draft.dossierId !== dossierId) throw new Error("Dossier is unavailable")
+    return draft
+  }
+  const gateway: IndexGateway = {
+    ...unexpected,
+    async dossiers() {
+      if (holdSavedRefresh && saves.length === 1 && !releaseRefresh) {
+        await new Promise<void>(resolve => {
+          releaseRefresh = resolve
+          document.body.dataset.dossierRefresh = "pending"
+        })
+        document.body.dataset.dossierRefresh = "complete"
       }
-      if (operation === "dossierSave") {
-        const next = args.draft as DossierDraft
+      return { dossiers: [...stored.values()].map(dossierEntry) }
+    },
+    async dossier({ dossierId, revisionId }) {
+      const draft = current(revisionId ? revisions.get(revisionId) : stored.get(dossierId), dossierId)
+      if (failRead) { failRead = false; throw new Error("Read unavailable") }
+      return { dossier: dossierEntry(draft), executiveSummary: draft.executiveSummary,
+        mainPage: { ...draft.mainPage, revisionId: draft.revisionId, statements: [] }, subpages: [], sources: [] } satisfies DossierRead
+    },
+    dossierEditing: {
+      ...unexpected.dossierEditing,
+      async draft({ dossierId }) {
+        const draft = current(stored.get(dossierId), dossierId)
+        return { ...draft, expectedRevisionId: draft.revisionId }
+      },
+      async save({ draft: next }) {
         const previous = stored.get(next.dossierId)
         if (concurrentSave && previous && !lost) {
           lost = true
@@ -50,7 +69,7 @@ function createDossierFixture({ lostSave, lostRefusal, concurrentSave, holdSaved
           throw new Error("Save response was lost")
         }
         if (lostRefusal && next.title === "Refused draft") {
-          if (lost) throw new DossierWriteRejected("Title was refused")
+          if (lost) throw new ToolError("write-rejected", "index_dossier_save", "Title was refused", { writeOutcome: "Rejected" })
           lost = true
           throw new Error("Save response was lost")
         }
@@ -65,19 +84,9 @@ function createDossierFixture({ lostSave, lostRefusal, concurrentSave, holdSaved
         if (lostSave && saves.length === 1) throw new Error("Save response was lost")
         failRead = !lostSave && !lostRefusal && saves.length === 1
         return dossierEntry(next)
-      }
-      const draft = typeof args.revisionId === "string" ? revisions.get(args.revisionId) : stored.get(String(args.dossierId))
-      if (!draft || draft.dossierId !== args.dossierId) throw new Error("Dossier is unavailable")
-      if (operation === "dossierEdit") return { ...draft, expectedRevisionId: draft.revisionId }
-      if (operation === "dossier") {
-        if (failRead) { failRead = false; throw new Error("Read unavailable") }
-        return { dossier: dossierEntry(draft), executiveSummary: draft.executiveSummary,
-          mainPage: { ...draft.mainPage, revisionId: draft.revisionId, statements: [] }, subpages: [], sources: [] } satisfies DossierRead
-      }
-      throw new Error("Unexpected operation " + operation)
+      },
     },
-    canSummarize: false, requestSummary: async () => {}, openLink: async () => {},
-  } as unknown as IndexGateway
+  }
   return { gateway, saves, advance, resumeRefresh: () => releaseRefresh?.() }
 }
 
@@ -89,7 +98,7 @@ type DossierFixtureOptions = {
 export function Dossier(options: DossierFixtureOptions) {
   const { lostSave, concurrentSave, holdSavedRefresh } = options
   const [{ gateway, saves, advance, resumeRefresh }] = useState(() => createDossierFixture(options))
-  const { groups, read, remember } = useIndexDossiers(gateway.call)
+  const { groups, read, remember } = useIndexDossiers(gateway)
   useEffect(() => {
     const abort = new AbortController()
     for (const target of indexes) void read(target, abort.signal)
@@ -124,21 +133,21 @@ export function PinnedDossier({ mixedEndings = false, twoPins = false }: { mixed
 export function DossierBatch({ rejectRetry = false }: { rejectRetry?: boolean }) {
   const [draft, setDraft] = useState<DossierUploadDraft>()
   const [saved, setSaved] = useState<string[]>([])
-  const [attempts, setAttempts] = useState<Record<string, unknown>[]>([])
-  const gateway = {
-    async call(operation: string, args: Record<string, unknown> = {}) {
-      if (operation !== "dossierUpload") throw new Error("Unexpected operation")
-      setAttempts(previous => [...previous, structuredClone(args)])
-      if (args.fileName === "Retry.md") {
+  const [attempts, setAttempts] = useState<object[]>([])
+  const gateway: IndexGateway = {
+    ...unexpected,
+    dossierEditing: { ...unexpected.dossierEditing, async uploadSource(request) {
+      setAttempts(previous => [...previous, structuredClone(request)])
+      if (request.fileName === "Retry.md") {
         if (rejectRetry && attempts.length) throw new ToolError("write-rejected", "index_dossier_upload", "Upload access denied.", { writeOutcome: "Rejected" })
         throw new Error("Publication could not be confirmed")
       }
-      setSaved(previous => [...previous, String(args.fileName)])
+      setSaved(previous => [...previous, request.fileName])
       return dossierEntry(initialDraft)
-    },
-  } as unknown as IndexGateway
+    } },
+  }
   return <><DossierUpload scope={{ workspaceId: workspace.id, shortKey: index.shortKey, dossierId: initialDraft.dossierId }}
-    folders={[]} gateway={gateway} needsSummary={false} disabled={false}
+    folders={[]} gateway={gateway} needsSummary={false} disabled={false} allowed
     pending={draft} onPendingChange={setDraft} onUploaded={async () => {}} />
     <output aria-label="Saved files">{JSON.stringify(saved)}</output>
     <output aria-label="Upload requests">{JSON.stringify(attempts)}</output></>

@@ -28,4 +28,14 @@ public interface IDesignerEvidenceWriter : IDesignerEvidenceReader
     /// Appends an assessment, its baseline, and its locations. It stages new records only and reads nothing.
     /// </summary>
     void Append(ImplementationUpdate value);
+
+    /// <summary>
+    /// Leaves out the excerpt of one code location of a retained update, or of all of them, and keeps the rest.
+    /// </summary>
+    /// <param name="workspaceId">The workspace of the update.</param>
+    /// <param name="id">ID of the update, as <see cref="IDesignerEvidenceReader.UpdateAsync"/> takes it.</param>
+    /// <param name="position">The place of the location in the retained order, from 0, or null for every location.</param>
+    /// <param name="cancellationToken">Ends the read of the locations.</param>
+    /// <returns>How many locations had an excerpt.</returns>
+    Task<int> LeaveOutExcerptsAsync(Guid workspaceId, Guid id, int? position, CancellationToken cancellationToken);
 }

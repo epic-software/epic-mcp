@@ -164,8 +164,13 @@ internal sealed class ReviewCheckout(IWorkspaceRepositoryAssignments assignments
     {
         ProcessStartInfo info = new("git")
         {
-            WorkingDirectory = path, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            UseShellExecute = false, StandardOutputEncoding = new UTF8Encoding(false, true), CreateNoWindow = true
+            WorkingDirectory = path,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            StandardOutputEncoding = new UTF8Encoding(false, true),
+            CreateNoWindow = true
         };
         // Opening evidence in a partial clone should never trigger a download.
         if (localOnly)

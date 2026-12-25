@@ -1,3 +1,4 @@
+using Epic.Designer.Contracts;
 using Epic.Designer.Data.Remote;
 using Epic.Designer.Data.Sql;
 using Epic.Infra.Hosted.Addressing;
@@ -31,7 +32,8 @@ internal sealed class SqliteDesignerStorage(string databasePath, HostSettings? h
     /// <remarks>
     /// The reads of the host are registered under the key of the connected storage, next to the local services, over
     /// the same signed-in connection as Index and Backlog. The read tools reach them when a call names the connected
-    /// storage. Every change is made in the database of this PC.
+    /// storage. A change of a model is made in the database of this PC. Git sources, evidence and work-item links go to
+    /// the host when a call names it.
     /// </remarks>
     public void ConfigureServices(IServiceCollection services)
     {
@@ -40,6 +42,7 @@ internal sealed class SqliteDesignerStorage(string databasePath, HostSettings? h
         {
             services.AddHostConnection(hosted);
             services.AddRemoteDesignerServices();
+            services.AddSingleton(new HostSourceText(hosted.SourceTextAllowed, hosted.SourceTextInstruction ?? HostSourceText.Off.Instruction));
         }
     }
 

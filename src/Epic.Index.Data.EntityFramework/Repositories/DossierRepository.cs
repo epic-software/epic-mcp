@@ -20,6 +20,9 @@ namespace Epic.Index.Data.EntityFramework.Repositories;
 /// <param name="actor">The account that makes the revisions this repository adds, or null when the host knows none.</param>
 internal sealed class DossierRepository(IndexDataContext db, Guid workspace, string? actor) : IDossierRepository
 {
+    // Bounds the parameters of one query, which name the pages, their titles and their texts.
+    private const int PagesPerQuery = 500;
+
     /// <inheritdoc/>
     public async Task<IReadOnlyList<DossierEntry>> ListHeadsAsync(string shortKey, CancellationToken cancellationToken) =>
         await Heads(InIndex(shortKey)).ToArrayAsync(cancellationToken).ConfigureAwait(false);
@@ -94,68 +97,138 @@ internal sealed class DossierRepository(IndexDataContext db, Guid workspace, str
         db.DossierRevisions.AnyAsync(row => row.WorkspaceId == workspace && row.RevisionId == revisionId, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<Guid?> FindPageOwnerAsync(Guid pageId, CancellationToken cancellationToken) => (
-        from pageRow in db.DossierRecordings
-        where pageRow.WorkspaceId == workspace && pageRow.RecordingId == pageId
-        join dossierRow in db.Dossiers on pageRow.DossierRowId equals dossierRow.DossierRowId
-        select (Guid?)dossierRow.DossierId).SingleOrDefaultAsync(cancellationToken);
+    public async Task<IReadOnlyDictionary<Guid, Guid>> FindPageOwnersAsync(IReadOnlyCollection<Guid> pageIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(pageIds);
+        var owners = new Dictionary<Guid, Guid>();
+        foreach (Guid[] ids in pageIds.Chunk(PagesPerQuery))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var found = await (
+                from pageRow in db.DossierRecordings
+                where pageRow.WorkspaceId == workspace && ids.Contains(pageRow.RecordingId)
+                join dossierRow in db.Dossiers on pageRow.DossierRowId equals dossierRow.DossierRowId
+                select new { pageRow.RecordingId, dossierRow.DossierId }).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var page in found)
+            {
+                owners.Add(page.RecordingId, page.DossierId);
+            }
+        }
+
+        return owners;
+    }
 
     /// <inheritdoc/>
     /// <remarks>
-    /// The page revision pinned by the current dossier revision is preferred before any history is searched. The
-    /// database compares the title and the Markdown, so neither lookup loads retained page bodies.
+    /// The database finds the rows whose title and Markdown are among those of the pages, so no other retained page body is
+    /// loaded. It can match one page with the text of another, and may compare without case or spaces at the end, so a match
+    /// counts only after an ordinal comparison here. The page revision pinned by the current dossier revision is preferred
+    /// before any history.
     /// </remarks>
-    public async Task<Guid?> FindUnchangedPageAsync(ISavedDossier head, DossierPage page, CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<Guid, Guid>> FindUnchangedPagesAsync(ISavedDossier head, IReadOnlyCollection<DossierPage> pages,
+        CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(pages);
         DossierRevisionRow current = Own(head).Revision;
-        Guid dossierRowId = current.DossierRowId;
-        Guid pageId = page.Id;
-        string title = page.Title;
-        string markdown = page.Content;
-        DossierEmbedDraft[] embeds = PageRowMapper.ToEmbeds(page);
-        IQueryable<DossierRecordingRevisionRow> matchingText = db.DossierRecordingRevisions
-            .Where(row => row.DossierRowId == dossierRowId && row.RecordingId == pageId
-                && IndexDataContext.SameText(row.Title, title) && IndexDataContext.SameText(row.Markdown, markdown));
-
-        var pinned = await matchingText
-            .Where(row => row.RecordingRevisionId == current.MainRecordingRevisionId
-                || db.DossierPageLinks.Any(link => link.RevisionRowId == current.RevisionRowId
-                    && link.RecordingRevisionId == row.RecordingRevisionId))
-            .Select(row => new { row.RecordingRevisionId, row.Embeds })
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (pinned is not null && StoredDocuments.ReadList<DossierEmbedDraft>(pinned.Embeds).SequenceEqual(embeds))
+        var unchanged = new Dictionary<Guid, Guid>();
+        foreach (DossierPage[] some in pages.Chunk(PagesPerQuery))
         {
-            return pinned.RecordingRevisionId;
+            cancellationToken.ThrowIfCancellationRequested();
+            await FindUnchangedAsync(current, some.ToDictionary(static page => page.Id), unchanged, cancellationToken).ConfigureAwait(false);
+        }
+
+        return unchanged;
+    }
+
+    private async Task FindUnchangedAsync(DossierRevisionRow current, Dictionary<Guid, DossierPage> pages, Dictionary<Guid, Guid> unchanged,
+        CancellationToken cancellationToken)
+    {
+        Guid dossierRowId = current.DossierRowId;
+        Guid[] pageIds = [.. pages.Keys];
+        string[] titles = [.. pages.Values.Select(static page => page.Title).Distinct(StringComparer.Ordinal)];
+        string[] texts = [.. pages.Values.Select(static page => page.Content).Distinct(StringComparer.Ordinal)];
+        var matches = (await db.DossierRecordingRevisions
+                .Where(row => row.DossierRowId == dossierRowId && pageIds.Contains(row.RecordingId)
+                    && titles.Contains(row.Title) && texts.Contains(row.Markdown))
+                .Select(row => new
+                {
+                    row.RecordingId,
+                    row.RecordingRevisionId,
+                    row.Title,
+                    row.Embeds,
+                    IsPinned = row.RecordingRevisionId == current.MainRecordingRevisionId
+                        || db.DossierPageLinks.Any(link => link.RevisionRowId == current.RevisionRowId
+                            && link.RecordingRevisionId == row.RecordingRevisionId)
+                })
+                .ToArrayAsync(cancellationToken).ConfigureAwait(false))
+            .Where(row => string.Equals(row.Title, pages[row.RecordingId].Title, StringComparison.Ordinal))
+            .ToArray();
+
+        HashSet<Guid> exact = await SameMarkdownAsync([.. matches.Where(static row => row.IsPinned).Select(static row => row.RecordingRevisionId)])
+            .ConfigureAwait(false);
+        foreach (var row in matches.Where(row => row.IsPinned && exact.Contains(row.RecordingRevisionId)))
+        {
+            if (StoredDocuments.ReadList<DossierEmbedDraft>(row.Embeds).SequenceEqual(PageRowMapper.ToEmbeds(pages[row.RecordingId])))
+            {
+                unchanged.Add(row.RecordingId, row.RecordingRevisionId);
+            }
         }
 
         // Compare placements by value before materializing timestamps. Unrelated history may contain unreadable times.
-        Guid[] equivalentIds = [.. (await matchingText
-                .Select(row => new { row.RecordingRevisionId, row.Embeds })
-                .ToListAsync(cancellationToken).ConfigureAwait(false))
-            .Where(row => MatchesHistoricalEmbeds(row.Embeds, embeds))
-            .Select(row => row.RecordingRevisionId)];
-        if (equivalentIds.Length == 0)
+        exact = await SameMarkdownAsync([.. matches
+            .Where(row => !row.IsPinned && !unchanged.ContainsKey(row.RecordingId)
+                && MatchesHistoricalEmbeds(row.Embeds, PageRowMapper.ToEmbeds(pages[row.RecordingId])))
+            .Select(static row => row.RecordingRevisionId)]).ConfigureAwait(false);
+        if (exact.Count == 0)
         {
-            return null;
+            return;
         }
 
         // Surface a damaged equivalent before ranking the valid candidates. SQLite otherwise sorts text
         // above integers and can let an unreadable timestamp decide which page we pin.
-        var candidate = await matchingText
-            .Where(row => equivalentIds.Contains(row.RecordingRevisionId))
+        Guid[] equivalentIds = [.. exact];
+        var ranked = await db.DossierRecordingRevisions
+            .Where(row => row.DossierRowId == dossierRowId && equivalentIds.Contains(row.RecordingRevisionId))
             .OrderBy(row => IndexDataContext.TimestampStorageClass(row.CreatedAtUtc) == "integer"
                 && row.CreatedAtUtc >= DateTimeOffset.MinValue && row.CreatedAtUtc <= DateTimeOffset.MaxValue)
             .ThenByDescending(row => row.CreatedAtUtc).ThenBy(row => row.RecordingRevisionId)
-            .Select(row => new { row.RecordingRevisionId, row.CreatedAtUtc, StorageClass = IndexDataContext.TimestampStorageClass(row.CreatedAtUtc) })
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (candidate is null)
+            .Select(row => new
+            {
+                row.RecordingId,
+                row.RecordingRevisionId,
+                row.CreatedAtUtc,
+                StorageClass = IndexDataContext.TimestampStorageClass(row.CreatedAtUtc)
+            })
+            .ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var row in ranked)
         {
-            return null;
+            IndexDataContext.RequireTimestampStorage(row.StorageClass);
+            unchanged.TryAdd(row.RecordingId, row.RecordingRevisionId);
         }
 
-        IndexDataContext.RequireTimestampStorage(candidate.StorageClass);
-        return candidate.RecordingRevisionId;
+        // The revisions whose Markdown is that of their own page. One body at a time is in memory.
+        async Task<HashSet<Guid>> SameMarkdownAsync(Guid[] revisionIds)
+        {
+            HashSet<Guid> same = [];
+            if (revisionIds.Length == 0)
+            {
+                return same;
+            }
+
+            var bodies = db.DossierRecordingRevisions
+                .Where(row => row.DossierRowId == dossierRowId && revisionIds.Contains(row.RecordingRevisionId))
+                .Select(static row => new { row.RecordingId, row.RecordingRevisionId, row.Markdown })
+                .AsAsyncEnumerable();
+            await foreach (var row in bodies.WithCancellation(cancellationToken).ConfigureAwait(false))
+            {
+                if (string.Equals(row.Markdown, pages[row.RecordingId].Content, StringComparison.Ordinal))
+                {
+                    same.Add(row.RecordingRevisionId);
+                }
+            }
+
+            return same;
+        }
     }
 
     /// <inheritdoc/>

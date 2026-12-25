@@ -76,7 +76,7 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink
           <SeverityBadge severity={content.severity} />
           <Badge variant="outline">{flag.flagState}</Badge>
         </div>
-        <h1 id="flag-title" className="wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">{content.title}</h1>
+        <h1 id="flag-title" className="wrap-anywhere text-3xl leading-[1.1] font-semibold tracking-[-0.045em] sm:text-4xl">{content.title}</h1>
       </header>
 
       <Card className="min-w-0 gap-4 shadow-none">
@@ -135,7 +135,7 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink
         {attempt && <p role="status" className="text-sm">Decision unconfirmed. Check its status before choosing another verdict.</p>}
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" disabled={Boolean(attempt) || saving || !canDecide} onClick={() => void decide("Dismissed")}>Dismiss</Button>
-          <Button disabled={Boolean(attempt) || saving || !canDecide} onClick={() => void decide("Accepted")}>Accept</Button>
+          <Button variant="contrast" disabled={Boolean(attempt) || saving || !canDecide} onClick={() => void decide("Accepted")}>Accept</Button>
           {attempt && <Button variant="outline" disabled={saving} onClick={() => void decide(attempt.verdict)}>
             {saving ? "Checking..." : "Check decision status"}
           </Button>}

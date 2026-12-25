@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Check, Copy } from "lucide-react"
-import { Button } from "./button"
+import { Button } from "./button.tsx"
 
 export function CopyButton({ text, label, onUnavailable }: { text: string; label: string; onUnavailable?: () => void }) {
   const [feedback, setFeedback] = useState("")

@@ -13,13 +13,19 @@ public interface IDesignerSourceReader : IDesignerSourceLookup
     Task<GitRepositorySource[]> SourcesAsync(Guid workspaceId, Guid[]? ids, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Lists a part of the source registrations of the workspace, by provider, repository name and ID.
+    /// </summary>
+    Task<GitRepositorySource[]> SourcePageAsync(Guid workspaceId, int skip, int count, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Resolves a registration by its stable provider identity.
     /// </summary>
     Task<GitRepositorySource?> FindSourceAsync(Guid workspaceId, Guid connectionId, string provider, string nativeRepositoryId,
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Reads the latest retained scan of a hosted ref.
+    /// Reads the scan of the assessment that was recorded last on a hosted ref. The time of the scan is not compared: it
+    /// comes from the PC that read the ref.
     /// </summary>
     Task<GitSourceBaseline?> LatestScanAsync(Guid workspaceId, Guid sourceId, string refName, CancellationToken cancellationToken);
 }

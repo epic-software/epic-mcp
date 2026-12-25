@@ -1,19 +1,24 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"
-import { createIndexGateway } from "./gateway"
-import { hostReadsOf } from "./host-reads"
-import { IndexDiagramRenderer, IndexLinkOpener } from "./index-markdown"
-import { IndexApp } from "./index-app"
+import { useModelContextReporter } from "@epic/web-ui/components/model-context"
+import { HostCapabilitiesProvider, type HostCapabilities } from "@epic/web-features/host"
+import { KnowledgeIndexes } from "@epic/web-features/knowledge-index"
+import { indexWorkspace, type IndexLocation, type IndexScope, type Workspace } from "@epic/web-features/knowledge-index/navigation"
+import { mcpIndexGateway } from "./gateway"
+import { hostLiveReads, hostReadsOf } from "./host-reads"
+import { namedStorage, type IndexStorage } from "./index-storage"
+import { localCopySlots } from "./local-copy/local-copy-slots"
+import { storedPart } from "./model-context"
 import { connectedIndexPages, indexHome, indexHref, indexPages, indexStorage } from "./routes"
-import { indexWorkspace, type IndexLocation, type IndexStorage, type KnowledgeIndex } from "./index-navigation"
-import type { EpicFeature, PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import { openExternalLink } from "../../tools/tool-client"
+import type { EpicFeature, PageContext, WorkspaceIdentity } from "../../contracts/epic-module.ts"
 import { href, navigateHash } from "@epic/web-ui/router"
 import { useStorageRoute } from "../../lib/use-storage-route"
 import { RegisterViewPicker } from "../../lib/view-picker"
 import { forgetOpened, LocalCopyServicesProvider, openedWorkspace } from "./local-copy/local-copy-services"
 
 const home = href(indexHome, {})
-type IndexScope = {
+type WorkspaceScope = {
   /** The storage the pages show. It is the one the address names, except while a draft holds the pages of the other storage. */
   storage?: IndexStorage
   requestedWorkspaceId?: string
@@ -24,13 +29,13 @@ type IndexScope = {
   preferredOwner?: string
   fixedOwner: boolean
   unavailable: boolean
-  setCatalog: (workspaces: WorkspaceIdentity[]) => void
+  setCatalog: (workspaces: readonly Workspace[]) => void
   setHasDraft: (hasDraft: boolean) => void
   openCreatedOwner: (id: string) => void
   /** Opens the page of an index of this storage, and shows the workspace of that index without selecting it on this PC. */
-  openIndex: (index: Pick<KnowledgeIndex, "workspaceId" | "shortKey">) => void
+  openIndex: (index: IndexScope) => void
 }
-const IndexWorkspace = createContext<IndexScope | undefined>(undefined)
+const IndexWorkspace = createContext<WorkspaceScope | undefined>(undefined)
 
 /** True in a connected installation. The feature that provides it is enabled only there. */
 const ConnectedInstallation = createContext(false)
@@ -54,7 +59,7 @@ function IndexStorageScope({ context, storage, opened, children }: {
   const register = useContext(RegisterViewPicker)
   // The own storage of a connected installation is the host, which has workspaces of its own and no launch catalog.
   const hosted = useContext(ConnectedInstallation) && !storage
-  const [catalog, setCatalog] = useState<WorkspaceIdentity[]>([])
+  const [catalog, setCatalog] = useState<readonly WorkspaceIdentity[]>([])
   const [override, setOverride] = useState(() => openedWorkspace(context, opened))
   const [hasDraft, setHasDraft] = useState(false)
   const [lastSelection, setLastSelection] = useState<{ workspaceId: string; requestedId?: string; discoverWorkspace: boolean }>()
@@ -136,21 +141,25 @@ function IndexPage({ context, route, hash }: { context: PageContext; route: Inde
   const page = own ? { route, hash } : last
   const connected = useContext(ConnectedInstallation)
   const summariesAvailable = context.services.indexSummariesAvailable
-  const gateway = useMemo(() => createIndexGateway(app, storage, { connected, summariesAvailable }), [app, storage, connected, summariesAvailable])
-  const renderDiagram = useMemo(() => createMermaidRenderer(app), [app])
+  const gateway = useMemo(() => mcpIndexGateway(app, storage, { connected, summariesAvailable }), [app, storage, connected, summariesAvailable])
+  const named = namedStorage(storage, connected)
+  const reporter = useModelContextReporter()
   // Each launch provides its own host reads, and a launch remounts the pages, so the reads of this page stay those of its launch.
-  const live = gateway.named === "connected" ? hostReadsOf(app) : undefined
+  const hostReads = named === "connected" ? hostReadsOf(app) : undefined
+  const host = useMemo<HostCapabilities>(() => ({
+    reportOpen: reporter && ((slot, part) => reporter.set(slot, storedPart(slot, part, named))),
+    openLink: url => openExternalLink(app, url),
+    diagrams: appearance => createMermaidRenderer(app, appearance),
+    index: { localCopies: named && localCopySlots[named], liveReads: hostReads && hostLiveReads(hostReads) },
+  }), [app, hostReads, named, reporter])
   if (!scope) throw new Error("Index requires a workspace scope.")
-  return <IndexDiagramRenderer.Provider value={renderDiagram}>
-    <IndexLinkOpener.Provider value={gateway.openExternalLink}>
-      <IndexApp gateway={gateway} live={live} requestedWorkspaceId={scope.requestedWorkspaceId} heldWorkspaceId={scope.heldWorkspaceId}
-        discoverWorkspace={scope.discoverWorkspace} preferredWorkspaceId={scope.preferredWorkspaceId}
-        preferredOwner={scope.preferredOwner} fixedOwner={scope.fixedOwner}
-        workspaceUnavailable={scope.unavailable} onWorkspaces={scope.setCatalog} onDraftChange={scope.setHasDraft}
-        onCreatedWorkspace={scope.openCreatedOwner} onOpenIndex={scope.openIndex} route={page.route} hash={page.hash}
-        onRoute={location => navigateHash(indexHref(location, storage))} />
-    </IndexLinkOpener.Provider>
-  </IndexDiagramRenderer.Provider>
+  const { requestedWorkspaceId, heldWorkspaceId, preferredWorkspaceId, discoverWorkspace, preferredOwner, fixedOwner, unavailable } = scope
+  return <HostCapabilitiesProvider value={host}>
+    <KnowledgeIndexes gateway={gateway} location={page.route} workspaceScope={context.scopes.workspace}
+      workspace={{ requestedWorkspaceId, heldWorkspaceId, preferredWorkspaceId, discoverWorkspace, preferredOwner, fixedOwner, unavailable }}
+      navigation={{ open: location => navigateHash(indexHref(location, storage)), openIndex: scope.openIndex, workspaces: scope.setCatalog,
+        createdIn: scope.openCreatedOwner, draftChanged: scope.setHasDraft }} />
+  </HostCapabilitiesProvider>
 }
 
 const render = (route: IndexLocation, context: PageContext, hash: string) => <IndexPage context={context} route={route} hash={hash} />

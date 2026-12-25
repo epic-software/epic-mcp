@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test"
-import type { DossierDraft, DossierEntry, DossierRead } from "../../../src/features/index/dossier-model"
+import type { DossierDraft, DossierEntry, DossierRead } from "@epic/web-features/knowledge-index/dossier-model"
 
 export type StorageCatalog = {
   workspaces: { id: string; code: string; name: string }[]
