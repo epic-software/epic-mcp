@@ -683,7 +683,7 @@ public sealed class IndexTextComparisonTests : IDisposable
 
     [Test]
     [EpicRequirement("index-dossier-revisions")]
-    public async Task DossiersFindUnchangedPageAsync_MarkdownWithSpaceAtTheEnd_FindsNoPageRevision()
+    public async Task DossiersFindUnchangedPagesAsync_MarkdownWithSpaceAtTheEnd_FindsNoPageRevision()
     {
         // Arrange
         await ArrangeAsync();
@@ -692,16 +692,16 @@ public sealed class IndexTextComparisonTests : IDisposable
         ISavedDossier head = (await dossiers.FindAsync(Key, s_dossier, null, CancellationToken.None))!;
 
         // Act
-        Guid? unchanged = await dossiers.FindUnchangedPageAsync(head, new DossierPage(s_mainPage, MainTitle, MainBody + " "),
+        IReadOnlyDictionary<Guid, Guid> unchanged = await dossiers.FindUnchangedPagesAsync(head, [new DossierPage(s_mainPage, MainTitle, MainBody + " ")],
             CancellationToken.None);
 
         // Assert
-        await Assert.That(unchanged).IsNull();
+        await Assert.That(unchanged).IsEmpty();
     }
 
     [Test]
     [EpicRequirement("index-dossier-revisions")]
-    public async Task DossiersFindUnchangedPageAsync_TitleInOtherCase_FindsNoPageRevision()
+    public async Task DossiersFindUnchangedPagesAsync_TitleInOtherCase_FindsNoPageRevision()
     {
         // Arrange
         await ArrangeAsync();
@@ -710,16 +710,16 @@ public sealed class IndexTextComparisonTests : IDisposable
         ISavedDossier head = (await dossiers.FindAsync(Key, s_dossier, null, CancellationToken.None))!;
 
         // Act
-        Guid? unchanged = await dossiers.FindUnchangedPageAsync(head, new DossierPage(s_mainPage, MainTitle.ToUpperInvariant(), MainBody),
+        IReadOnlyDictionary<Guid, Guid> unchanged = await dossiers.FindUnchangedPagesAsync(head, [new DossierPage(s_mainPage, MainTitle.ToUpperInvariant(), MainBody)],
             CancellationToken.None);
 
         // Assert
-        await Assert.That(unchanged).IsNull();
+        await Assert.That(unchanged).IsEmpty();
     }
 
     [Test]
     [EpicRequirement("index-dossier-revisions")]
-    public async Task DossiersFindUnchangedPageAsync_ExactTitleAndMarkdown_FindsTheMainPageRevision()
+    public async Task DossiersFindUnchangedPagesAsync_ExactTitleAndMarkdown_FindsTheMainPageRevision()
     {
         // Arrange
         await ArrangeAsync();
@@ -729,11 +729,11 @@ public sealed class IndexTextComparisonTests : IDisposable
         DossierPageSnapshot main = await head.MainPageAsync(CancellationToken.None);
 
         // Act
-        Guid? unchanged = await dossiers.FindUnchangedPageAsync(head, new DossierPage(s_mainPage, MainTitle, MainBody),
+        IReadOnlyDictionary<Guid, Guid> unchanged = await dossiers.FindUnchangedPagesAsync(head, [new DossierPage(s_mainPage, MainTitle, MainBody)],
             CancellationToken.None);
 
         // Assert
-        await Assert.That(unchanged).IsEqualTo(main.RevisionId);
+        await Assert.That(unchanged[s_mainPage]).IsEqualTo(main.RevisionId);
     }
 
     [Test]

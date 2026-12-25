@@ -392,26 +392,19 @@ public sealed partial class IndexDossiers(IIndexUnitOfWork work, IDocumentPayloa
                 cancellationToken).ConfigureAwait(false);
         IReadOnlyList<StatementRevision> added = DossierSaveRules.NewStatements(revision.Statements, retained);
 
-        DossierPagePin main = await PinAsync(revision.MainPage).ConfigureAwait(false);
-        var subpages = new DossierPagePin[revision.Subpages.Length];
-        for (var position = 0; position < subpages.Length; position++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            subpages[position] = await PinAsync(revision.Subpages[position].Page).ConfigureAwait(false);
-        }
-
-        return new(revision, head, requestHash, added, main, subpages);
-
         // An unchanged page keeps the revision the dossier retains. Only a page of this dossier can have one.
-        async Task<DossierPagePin> PinAsync(DossierPage page)
-        {
-            Guid dossierId = revision.Dossier.Id;
-            Guid? owner = await dossiers.FindPageOwnerAsync(page.Id, cancellationToken).ConfigureAwait(false);
-            Guid? unchanged = head is not null && owner == dossierId
-                ? await dossiers.FindUnchangedPageAsync(head, page, cancellationToken).ConfigureAwait(false)
-                : null;
-            return DossierSaveRules.Pin(page, dossierId, owner, unchanged);
-        }
+        Guid dossierId = revision.Dossier.Id;
+        DossierPage[] pages = [revision.MainPage, .. revision.Subpages.Select(static link => link.Page)];
+        IReadOnlyDictionary<Guid, Guid> owners =
+            await dossiers.FindPageOwnersAsync([.. pages.Select(static page => page.Id)], cancellationToken).ConfigureAwait(false);
+        DossierPage[] own = head is null ? [] : [.. pages.Where(page => owners.TryGetValue(page.Id, out Guid owner) && owner == dossierId)];
+        IReadOnlyDictionary<Guid, Guid> unchanged = head is null || own.Length == 0
+            ? new Dictionary<Guid, Guid>()
+            : await dossiers.FindUnchangedPagesAsync(head, own, cancellationToken).ConfigureAwait(false);
+        DossierPagePin[] pins = [.. pages.Select(page => DossierSaveRules.Pin(page, dossierId,
+            owners.TryGetValue(page.Id, out Guid owner) ? owner : null,
+            unchanged.TryGetValue(page.Id, out Guid retainedRevision) ? retainedRevision : null))];
+        return new(revision, head, requestHash, added, pins[0], pins[1..]);
     }
 
     // What the retained state settles for a source upload before its document is judged.
