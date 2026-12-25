@@ -93,8 +93,10 @@ public sealed partial class IndexDossiers(IIndexUnitOfWork work, IDocumentPayloa
         IndexScope scope = ScopeOf(workspaceId);
         IReadOnlyList<DocumentCitations> citations = DossierCitations.ByDocument(revision.Statements);
 
-        // On one consistent state: a repeat and a draft that no longer fits are answered, and the cited documents are found.
-        (DossierEntry? replay, PayloadReference?[] cited) = await work.ReadAsync<(DossierEntry? Replay, PayloadReference?[] Cited)>(scope, async session =>
+        string[] sourceIds = [.. revision.SourceIds.Select(static id => id.Value)];
+
+        // On one consistent state: a repeat and a draft that no longer fits are answered, and the attached documents are found.
+        (DossierEntry? replay, DossierSource[] attached) = await work.ReadAsync<(DossierEntry? Replay, DossierSource[] Attached)>(scope, async session =>
         {
             await IndexCatalogs.RequireAsync(session, shortKey, cancellationToken).ConfigureAwait(false);
             if ((await DecideSaveAsync(session, shortKey, revision, hash, cancellationToken).ConfigureAwait(false)).Replay is { } earlier)
@@ -102,15 +104,8 @@ public sealed partial class IndexDossiers(IIndexUnitOfWork work, IDocumentPayloa
                 return (earlier, []);
             }
 
-            var references = new PayloadReference?[citations.Count];
-            for (var position = 0; position < references.Length; position++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                references[position] = await session.Documents.FindAsync(shortKey, citations[position].Document.Value, cancellationToken)
-                    .ConfigureAwait(false) is { } retained ? PayloadReference.Of(scope, shortKey, retained) : null;
-            }
-
-            return (null, references);
+            DossierSaveRules.RequireBounds(revision);
+            return (null, await session.Documents.ForDossierAsync(shortKey, sourceIds, cancellationToken).ConfigureAwait(false));
         }, cancellationToken).ConfigureAwait(false);
         if (replay is not null)
         {
@@ -118,14 +113,24 @@ public sealed partial class IndexDossiers(IIndexUnitOfWork work, IDocumentPayloa
             return replay;
         }
 
-        // Outside every unit: the bytes of the quoted documents. The draft refers to them, so an absent one breaks a rule.
-        for (var position = 0; position < citations.Count; position++)
+        // Outside every unit: first what the draft itself decides, the documents it names and its size, and then the bytes of
+        // the quoted documents. Every cited document is attached, so an absent one breaks a rule.
+        Dictionary<string, DossierSource> documents = attached.ToDictionary(static source => source.Id, StringComparer.Ordinal);
+        foreach (DocumentCitations absent in citations.Where(cited => !documents.ContainsKey(cited.Document.Value)))
+        {
+            DossierCitations.RequireQuoted(absent, markdown: null, cancellationToken);
+        }
+
+        DossierSaveRules.RequireSources(sourceIds, attached);
+        DossierAnswerBounds.RequireFits(revision, attached, cancellationToken);
+        foreach (DocumentCitations cited in citations)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string? markdown = cited[position] is { } reference
-                ? Encoding.UTF8.GetString(await IndexDocuments.ReadVerifiedAsync(payloads, reference, cancellationToken).ConfigureAwait(false))
-                : null;
-            DossierCitations.RequireQuoted(citations[position], markdown);
+            DossierSource document = documents[cited.Document.Value];
+            var reference = new PayloadReference(scope.WorkspaceId, shortKey, document.Id, document.Digest, document.Size);
+            string markdown = Encoding.UTF8.GetString(await IndexDocuments.ReadVerifiedAsync(payloads, reference, cancellationToken)
+                .ConfigureAwait(false));
+            DossierCitations.RequireQuoted(cited, markdown, cancellationToken);
         }
 
         return await work.WriteAsync<DossierEntry>(scope,
@@ -140,10 +145,9 @@ public sealed partial class IndexDossiers(IIndexUnitOfWork work, IDocumentPayloa
                     return new(repeated, HasWrite: false);
                 }
 
-                string[] sourceIds = [.. revision.SourceIds.Select(static id => id.Value)];
-                DossierSource[] sources = await session.Documents.ForDossierAsync(index.ShortKey, sourceIds, cancellationToken).ConfigureAwait(false);
-                DossierSaveRules.RequireSources(sourceIds, sources);
-                DossierAnswerBounds.RequireFits(revision, sources, cancellationToken);
+                // The size was judged on these same documents before the write: a document never changes.
+                DossierSaveRules.RequireSources(sourceIds,
+                    await session.Documents.ForDossierAsync(index.ShortKey, sourceIds, cancellationToken).ConfigureAwait(false));
 
                 session.Dossiers.Add(index.ShortKey, await PlanAsync(session, revision, head, hash, cancellationToken).ConfigureAwait(false));
                 cancellationToken.ThrowIfCancellationRequested();
