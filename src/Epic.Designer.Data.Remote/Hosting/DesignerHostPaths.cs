@@ -15,6 +15,11 @@ internal static class DesignerHostPaths
     internal const string Contract = Root + "/contract";
 
     /// <summary>
+    /// The path at which a host lists the workspaces it serves, when its contract states that it does.
+    /// </summary>
+    internal const string Catalog = Root + "/catalog";
+
+    /// <summary>
     /// The path that takes typed requests.
     /// </summary>
     internal const string Requests = Root + "/requests";

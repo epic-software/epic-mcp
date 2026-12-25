@@ -30,6 +30,10 @@ namespace Epic.Modules.Designer.Api;
 /// so every caller with <see cref="ReadPolicy"/> reads every workspace that the catalogue serves.
 /// </para>
 /// <para>
+/// <c>GET /catalog</c> lists those workspaces, as the catalogue of the installation answers them for the request, so a
+/// PC can offer them to choose from. The contract states the route with <c>catalog</c>.
+/// </para>
+/// <para>
 /// A refusal of a read or a dry run as invalid (400) or as a conflict (409) carries the reason the service gave, as
 /// <c>{"message":"..."}</c>.
 /// </para>
@@ -99,7 +103,11 @@ public static class DesignerEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         bool evidence = endpoints.ServiceProvider.GetRequiredService<IServiceProviderIsService>().IsService(typeof(IDesignerEvidenceRecords));
         RouteGroupBuilder api = endpoints.MapGroup(Root).RequireAuthorization(ReadPolicy);
-        api.MapGet("/contract", () => Results.Json(new DesignerApiContract(DesignerApiContract.CurrentVersion, evidence), s_answers));
+        api.MapGet("/contract", () => Results.Json(new DesignerApiContract(DesignerApiContract.CurrentVersion, evidence, Catalog: true), s_answers));
+        // The services find a workspace in every organization of the catalogue, so the list names every one of them too.
+        api.MapGet("/catalog", (HttpContext context, [FromServices] IWorkspaceCatalogQueryService catalog, CancellationToken token) =>
+            AnswerAsync(context, () => Task.FromResult(new DesignerWorkspaceCatalog([.. catalog.ListWorkspaces(organizationId: null, token)
+                .Select(workspace => new DesignerWorkspaceEntry(workspace.Id, workspace.Code, workspace.Name))])), onStorageFailure));
         api.MapPost("/requests", (HttpContext context, [FromServices] RequestPipeline<DesignerRequestOperations> pipeline,
                 [FromServices] DesignerRequestOperations operations, [FromServices] ICapabilityAuthorization authorization,
                 [FromServices] DesignerApiSubject subject, CancellationToken token) =>

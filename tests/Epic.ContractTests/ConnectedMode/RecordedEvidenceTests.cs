@@ -117,12 +117,12 @@ public sealed class RecordedEvidenceTests
     }
 
     /// <summary>
-    /// The contract route states the evidence only when the host keeps it, and answers its old bytes otherwise.
+    /// The contract route states the evidence only when the host keeps it, next to the catalogue that every host of this build has.
     /// </summary>
     [Test]
     [EpicRequirement(Requirement)]
-    [Arguments(true, """{"version":1,"evidence":true}""", 200)]
-    [Arguments(false, """{"version":1}""", 404)]
+    [Arguments(true, """{"version":1,"evidence":true,"catalog":true}""", 200)]
+    [Arguments(false, """{"version":1,"catalog":true}""", 404)]
     public async Task Contract_StatesTheEvidenceOnlyWhenItIsKept(bool evidence, string expected, int sources, CancellationToken cancellationToken)
     {
         // Arrange

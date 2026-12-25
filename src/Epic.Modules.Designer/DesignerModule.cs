@@ -268,6 +268,10 @@ public sealed class DesignerModule : IMcpModule
     /// The reads by address take a storage. Their storages are composed here from the services the installation
     /// registered: the local ones always, and those of a host under the key of the connected storage when there is one.
     /// </para>
+    /// <para>
+    /// On a PC the tools that list workspaces, contexts and scenarios and read a flow take a storage too, composed in
+    /// the same way. They list the argument on a connected PC only.
+    /// </para>
     /// <para>The prompts name the evidence tools, so they are offered only with the provider ports.</para>
     /// </remarks>
     public void ConfigureMcp(IMcpServerBuilder server)
@@ -284,19 +288,19 @@ public sealed class DesignerModule : IMcpModule
             return;
         }
 
-        server
-            .WithDescribedTools<DesignerDefinitionTools>(DesignerSchemaText.Descriptions)
-            .WithDescribedTools<DesignerProcessTools>(DesignerSchemaText.Descriptions)
+        InstallationKind kind = _storage.Kind;
+        server.Services.AddSingleton(services => DesignerModelStorages.Compose(services, kind));
+        DesignerStorageTools.Add<DesignerDefinitionTools>(server, kind);
+        DesignerStorageTools.Add<DesignerProcessTools>(server, kind)
             .WithDescribedTools<DesignerScenarioCreationTools>(DesignerSchemaText.Descriptions)
             .WithDescribedTools<DesignerRequirementTools>(DesignerSchemaText.Descriptions);
         if (Providers)
         {
-            InstallationKind kind = _storage.Kind;
             server.Services.AddSingleton(services => DesignerEvidenceStorages.Compose(services, kind));
-            DesignerEvidenceStorages.AddTools<DesignerSourceTools>(server, _storage.Kind);
-            DesignerEvidenceStorages.AddTools<DesignerEvidenceTools>(server, _storage.Kind);
-            DesignerEvidenceStorages.AddTools<DesignerTraceTools>(server, _storage.Kind);
-            DesignerEvidenceStorages.AddTools<DesignerWorkItemTools>(server, _storage.Kind);
+            DesignerStorageTools.Add<DesignerSourceTools>(server, kind);
+            DesignerStorageTools.Add<DesignerEvidenceTools>(server, kind);
+            DesignerStorageTools.Add<DesignerTraceTools>(server, kind);
+            DesignerStorageTools.Add<DesignerWorkItemTools>(server, kind);
             server.WithPrompts<DesignerPrompts>();
         }
     }

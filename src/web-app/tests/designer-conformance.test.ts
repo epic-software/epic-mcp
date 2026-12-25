@@ -5,7 +5,7 @@ import { designerConformance, type ConformanceAnswer, type ConformanceCall, type
   type ConformanceTarget } from "@epic/web-features/designer/conformance"
 import type { DesignerGateway } from "@epic/web-features/designer/gateway"
 import { confirmedOrder, traceParser } from "@epic/web-features/designer/payloads"
-import { mcpDesignerGateway } from "../src/features/designer/gateway.ts"
+import { connectedDesignerStorage, mcpConnectedDesignerGateway, mcpDesignerGateway } from "../src/features/designer/gateway.ts"
 import { createToolClient, type ToolBridge, type ToolResult } from "../src/tools/tool-client.ts"
 
 const operations: Record<string, ConformanceCall["operation"]> = {
@@ -151,4 +151,51 @@ test("a Designer adapter whose server answers a write with a receipt reads the s
   assert.equal(names({ ...careful, confirms: false }).length, 125)
   const hasty = receipts(failure => new GatewayError("write-rejected", (failure as Error).message, { cause: failure, writeOutcome: "NotCommitted" }))
   assert.deepEqual((await failures({ ...hasty, confirms: false })).length, 4)
+})
+
+type Read = "workspaces" | "domains" | "scenarios" | "flow" | "trace" | "implementation" | "workItems"
+
+/**
+ * The adapter for the models of the host over the server of a connected PC. That server reads the storage a call names
+ * and states in its answer which storage that was. The suite compares an answer with the envelope it served, so the
+ * member is taken out again where the envelope of the suite had none. `answering` is the storage the server states.
+ */
+function hostModelsGateway(server: ConformanceServer, answering: string = connectedDesignerStorage): DesignerGateway {
+  const stated = new Set<string>()
+  const gateway = mcpConnectedDesignerGateway({
+    async callServerTool({ name, arguments: args }, options) {
+      assert.equal(args?.storage, connectedDesignerStorage, name)
+      const answer: ConformanceAnswer = await server({ operation: operations[name], signal: options?.signal })
+      if ("failure" in answer) return failed(answer.failure)
+      const envelope = answer.envelope as ToolResult["structuredContent"]
+      if (!envelope || typeof envelope !== "object" || "storage" in envelope) return { content: [], structuredContent: envelope }
+      stated.add(operations[name])
+      return { content: [], structuredContent: { ...envelope, storage: answering } }
+    },
+  })
+  async function served<T extends object>(operation: Read, answer: Promise<T>): Promise<T> {
+    const { storage, ...record } = await answer as T & { storage?: unknown }
+    return (stated.has(operation) ? record : { ...record, storage }) as T
+  }
+  return {
+    ...gateway,
+    workspaces: options => served("workspaces", gateway.workspaces(options)),
+    domains: (request, options) => served("domains", gateway.domains(request, options)),
+    scenarios: (request, options) => served("scenarios", gateway.scenarios(request, options)),
+    flow: (request, options) => served("flow", gateway.flow(request, options)),
+    trace: (request, options) => served("trace", gateway.trace(request, options)),
+    implementation: (request, options) => served("implementation", gateway.implementation(request, options)),
+    workItems: { ...gateway.workItems!, list: (request, options) => served("workItems", gateway.workItems!.list(request, options)) },
+  }
+}
+
+// The models of the host are read-only in the view, and the provider connections of the PC say nothing about them.
+const hostModels: ConformanceTarget = { connect: hostModelsGateway, hosted: true, writes: false, providers: false }
+for (const { name, run } of designerConformance(hostModels)) test("the MCP adapter of Designer for the models of the host conforms: " + name, run)
+
+test("the adapter for the models of the host refuses every answer that another storage gave", async () => {
+  const local: ConformanceTarget = { ...hostModels, connect: server => hostModelsGateway(server, "local") }
+  const failed = await failures(local)
+  for (const operation of ["workspaces", "domains", "scenarios", "flow", "trace", "implementation", "workItems"])
+    assert.ok(failed.includes(operation + " returns the value of its envelope"), operation)
 })

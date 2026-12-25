@@ -155,7 +155,7 @@ Each read answers what was recorded and asks no provider.
 | `GET /requirements/{requirementId}/trace` | `RequirementTrace`, with the same marks |
 | `GET /domains/{domainId}/scenarios/{scenarioId}/work-items` | `WorkItemLinks` |
 
-A work item is shown as it was at its last link. `recorded` gives its provider, the service URL, the time of the link and who made it; `item` has its web address. `GET /contract` answers `{"version":1,"evidence":true}` on a host that serves these routes. Without evidence the answer is `{"version":1}`, as before, and the routes do not exist.
+A work item is shown as it was at its last link. `recorded` gives its provider, the service URL, the time of the link and who made it; `item` has its web address. `GET /contract` states `"evidence":true` on a host that serves these routes, as in `{"version":1,"evidence":true,"catalog":true}`. Without evidence the answer has no `evidence` member, as before, and the routes do not exist.
 
 `designer_read` also reads the two addresses that a receipt can name: `epic://designer/{workspaceId}/sources/{sourceId}` and `epic://designer/{workspaceId}/updates/{updateId}`. On such a host `designer_read` answers a requirement with its trace, as it does on a PC.
 

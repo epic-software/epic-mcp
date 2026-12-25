@@ -60,10 +60,12 @@ internal sealed class DesignerReadingFixture(TemporaryDirectory directory, Servi
         }
     }
 
-    internal DesignerDefinitionTools DefinitionTools(ICapabilityAuthorization authorization) =>
-        new(Definitions, services.GetRequiredService<IWorkspaceCatalogQueryService>(), authorization);
+    internal DesignerDefinitionTools DefinitionTools(ICapabilityAuthorization authorization) => new(Definitions, Models, authorization);
 
-    internal DesignerProcessTools ProcessTools(ICapabilityAuthorization authorization) => new(Processes, authorization);
+    internal DesignerProcessTools ProcessTools(ICapabilityAuthorization authorization) => new(Processes, Models, authorization);
+
+    // The models of a PC on its own, as the module composes them.
+    private DesignerModelStorages Models => DesignerModelStorages.Compose(services, InstallationKind.Standalone);
 
     internal DesignerRequirementTools RequirementTools(ICapabilityAuthorization authorization) => new(Requirements, authorization);
 

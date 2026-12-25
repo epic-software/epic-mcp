@@ -13,6 +13,7 @@ public sealed class DesignerRequirementCoverageTests
                 typeof(DesignerEnvelopeTests), typeof(Requests.DesignerRequestStoreTests), typeof(DesignerReading.DesignerReadingTests),
                 typeof(DesignerRequests.DesignerRequestConformanceTests), typeof(DesignerRequests.DesignerChangeTests),
                 typeof(ConnectedMode.ConnectedDesignerTests), typeof(ConnectedMode.ConnectedDesignerStorageTests),
+                typeof(ConnectedMode.ConnectedDesignerModelReadTests),
                 typeof(ConnectedMode.ConnectedEvidenceTests), typeof(ConnectedMode.RecordedEvidenceTests),
                 typeof(ConnectedMode.RecordedEvidenceRulesTests), typeof(ConnectedMode.ConnectedEvidenceRulesTests))
             .Append(DesignerRequirementCoverage.TestCases(typeof(WorkspaceAccessTests))

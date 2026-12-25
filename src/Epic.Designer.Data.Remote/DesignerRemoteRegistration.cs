@@ -15,7 +15,8 @@ public static class DesignerRemoteRegistration
     /// <summary>
     /// Registers <see cref="IDesignerDefinitions"/>, <see cref="IDesignerProcesses"/> and <see cref="IDesignerRequirements"/>
     /// as reads of the host, under the key <see cref="DesignerStorage.Connected"/>. Their changes are refused and send
-    /// nothing. Under the same key it registers the records of the host: the Git sources, the evidence, the work-item
+    /// nothing. Under the same key it registers <see cref="IDesignerWorkspaces"/>, which lists the workspaces the host
+    /// serves, and the records of the host: the Git sources, the evidence, the work-item
     /// links and the traces, whose writes are typed requests. They need the <see cref="HostConnection"/> that
     /// <c>AddHostConnection</c> registers.
     /// </summary>
@@ -32,6 +33,7 @@ public static class DesignerRemoteRegistration
         services.AddKeyedSingleton<IDesignerDefinitions, RemoteDesignerDefinitions>(DesignerStorage.Connected);
         services.AddKeyedSingleton<IDesignerProcesses, RemoteDesignerProcesses>(DesignerStorage.Connected);
         services.AddKeyedSingleton<IDesignerRequirements, RemoteDesignerRequirements>(DesignerStorage.Connected);
+        services.AddKeyedSingleton<IDesignerWorkspaces, RemoteDesignerWorkspaces>(DesignerStorage.Connected);
         services.AddSingleton<DesignerHostRequests>();
         services.AddSingleton<IDesignerHostOperation, DesignerHostOperation>();
         services.AddKeyedSingleton<IDesignerSourceRecords, RemoteDesignerSourceRecords>(DesignerStorage.Connected);

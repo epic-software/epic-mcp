@@ -54,6 +54,12 @@ internal sealed class DesignerHost(HostConnection connection)
         "This host does not keep implementation evidence and work-item links. Choose local storage to work on this PC.";
 
     /// <summary>
+    /// What a caller is told when the host has the Designer API and does not list the workspaces it serves.
+    /// </summary>
+    internal const string CatalogNotOffered =
+        "This host does not list its Designer workspaces. Name a workspace of the host by its ID, or update the host.";
+
+    /// <summary>
     /// What a caller is told when the host speaks a newer version of the Designer API than this build reads.
     /// </summary>
     internal const string NewerContract =
@@ -83,7 +89,7 @@ internal sealed class DesignerHost(HostConnection connection)
     /// <exception cref="DesignerConflictException">The host refused the read as a conflict.</exception>
     /// <exception cref="DesignerStorageException">The host could not be reached, refused the signed-in person, or failed.</exception>
     internal Task<T> ReadAsync<T>(string path, CancellationToken cancellationToken) where T : class =>
-        ReadAsync<T>(path, [], evidence: false, cancellationToken);
+        ReadAsync<T>(path, [], Part.Models, cancellationToken);
 
     /// <summary>
     /// Reads one route that only a host with evidence has. It fails as <see cref="ReadAsync{T}(string, CancellationToken)"/>
@@ -105,9 +111,31 @@ internal sealed class DesignerHost(HostConnection connection)
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The record.</returns>
     internal Task<T> ReadEvidenceAsync<T>(string path, IReadOnlyList<KeyValuePair<string, string>> query, CancellationToken cancellationToken)
-        where T : class => ReadAsync<T>(path, query, evidence: true, cancellationToken);
+        where T : class => ReadAsync<T>(path, query, Part.Evidence, cancellationToken);
 
-    private async Task<T> ReadAsync<T>(string path, IReadOnlyList<KeyValuePair<string, string>> query, bool evidence, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads the workspaces that the host serves to the signed-in person. It fails as
+    /// <see cref="ReadAsync{T}(string, CancellationToken)"/> does, and as unavailable storage on a host that does not list them.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The workspaces, each with an ID, a code and a name, and no ID twice.</returns>
+    /// <exception cref="DesignerStorageException">
+    /// The host could not be reached, refused the signed-in person, does not list its workspaces, or answered a list
+    /// that local Epic cannot read.
+    /// </exception>
+    internal async Task<DesignerWorkspaceCatalog> ReadCatalogAsync(CancellationToken cancellationToken)
+    {
+        DesignerWorkspaceCatalog catalog =
+            await ReadAsync<DesignerWorkspaceCatalog>(DesignerHostPaths.Catalog, [], Part.Catalog, cancellationToken).ConfigureAwait(false);
+        // A list that names a workspace twice, or without an ID or a name, would let a person choose something that no read finds.
+        return catalog.Workspaces is { } workspaces
+            && workspaces.All(workspace => workspace is { Code: not null } && workspace.Id != Guid.Empty && !string.IsNullOrWhiteSpace(workspace.Name))
+            && workspaces.DistinctBy(workspace => workspace.Id).Count() == workspaces.Length
+                ? catalog
+                : throw new DesignerStorageException(Unreadable, outcomeUnknown: false);
+    }
+
+    private async Task<T> ReadAsync<T>(string path, IReadOnlyList<KeyValuePair<string, string>> query, Part part, CancellationToken cancellationToken)
         where T : class
     {
         HostAnswer answer;
@@ -142,12 +170,14 @@ internal sealed class DesignerHost(HostConnection connection)
         if (answer.Status == 404)
         {
             DesignerHostContract contract = await RequireContractAsync(cancellationToken).ConfigureAwait(false);
-            if (evidence && !contract.Evidence)
+            throw part switch
             {
-                throw new DesignerStorageException(EvidenceNotOffered, outcomeUnknown: false);
-            }
-
-            throw new DesignerNotFoundException("The workspace or the item is unavailable. Read the list again.");
+                Part.Evidence when !contract.Evidence => new DesignerStorageException(EvidenceNotOffered, outcomeUnknown: false),
+                Part.Catalog when !contract.Catalog => new DesignerStorageException(CatalogNotOffered, outcomeUnknown: false),
+                // The route has no workspace and no item that could be missing, so a host that states it has to serve it.
+                Part.Catalog => Failed(answer.Status),
+                _ => new DesignerNotFoundException("The workspace or the item is unavailable. Read the list again.")
+            };
         }
 
         throw answer.Status switch
@@ -282,4 +312,17 @@ internal sealed class DesignerHost(HostConnection connection)
         new($"The connected Designer answered with status {status}. Try again later.", outcomeUnknown: false);
 
     private static bool IsJson(HostAnswer answer) => string.Equals(answer.MediaType, Json, StringComparison.OrdinalIgnoreCase);
+
+    // What a route belongs to, which decides what a 404 of a host of version 1 means.
+    private enum Part
+    {
+        // The models, which every host of version 1 serves.
+        Models,
+
+        // The evidence and the work-item links, which a host serves when its contract states them.
+        Evidence,
+
+        // The list of workspaces, which a host serves when its contract states it.
+        Catalog
+    }
 }

@@ -43,13 +43,13 @@ public sealed class DesignerReadingTests
         var authorization = new RecordingAuthorization();
         (string address, CallToolResult replaced) = read switch
         {
-            "domains" => ($"{Base}/domains", await app.DefinitionTools(authorization).ListDomains(s_workspace, cancellationToken)),
+            "domains" => ($"{Base}/domains", await app.DefinitionTools(authorization).ListDomains(s_workspace, cancellationToken: cancellationToken)),
             "domain" => ($"{Base}/domains/{model.Domain}", await app.DefinitionTools(authorization).ReadDomain(s_workspace, model.Domain, cancellationToken)),
             "scenarios" => ($"{Base}/domains/{model.Domain}/scenarios",
-                await app.ProcessTools(authorization).ListScenarios(s_workspace, model.Domain, cancellationToken)),
+                await app.ProcessTools(authorization).ListScenarios(s_workspace, model.Domain, cancellationToken: cancellationToken)),
             "flows" => ($"{Base}/domains/{model.Domain}/flows", await app.ProcessTools(authorization).ListFlows(s_workspace, model.Domain, cancellationToken)),
             "flow" => ($"{Base}/domains/{model.Domain}/flows/{s_acquisition:D}",
-                await app.ProcessTools(authorization).ReadFlow(s_workspace, model.Domain, s_acquisition, cancellationToken)),
+                await app.ProcessTools(authorization).ReadFlow(s_workspace, model.Domain, s_acquisition, cancellationToken: cancellationToken)),
             "requirements" => ($"{Base}/requirements", await app.RequirementTools(authorization).ListRequirements(s_workspace, cancellationToken)),
             _ => ($"{Base}/requirements/REQ-02", await app.TraceTools(authorization).ReadRequirementAsync(s_workspace, "REQ-02",
                 cancellationToken: cancellationToken))

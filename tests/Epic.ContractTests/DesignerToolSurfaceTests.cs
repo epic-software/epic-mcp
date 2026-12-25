@@ -125,6 +125,43 @@ public sealed partial class DesignerToolSurfaceTests
     }
 
     /// <summary>
+    /// On a connected PC the tools that list workspaces, contexts and scenarios and read a flow take storage, and
+    /// their results declare the storage that answered. On a PC on its own they list no storage, in or out.
+    /// </summary>
+    /// <param name="tool">The tool.</param>
+    /// <param name="kind">The kind of installation on a PC.</param>
+    /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
+    [Test]
+    [EpicRequirement("designer-connected-model-reads")]
+    [MatrixDataSource]
+    public async Task ListAsync_ModelReadToolOnAPc_TakesAndDeclaresStorageOnlyWhenConnected(
+        [Matrix("designer_workspace_list", "designer_domain_list", "designer_scenario_list", "designer_flow_read")] string tool,
+        [Matrix(Epic.Requests.InstallationKind.Standalone, Epic.Requests.InstallationKind.Connected)] Epic.Requests.InstallationKind kind,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        DesignerModule module = Module(kind);
+        bool connected = kind == Epic.Requests.InstallationKind.Connected;
+
+        // Act
+        IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
+
+        // Assert
+        Tool listed = tools.Single(candidate => candidate.Name == tool);
+        string? description = listed.InputSchema.GetProperty("properties").TryGetProperty("storage", out JsonElement storage)
+            ? storage.GetProperty("description").GetString()
+            : null;
+        JsonElement output = listed.OutputSchema!.Value;
+        await Assert.That((description, output.GetProperty("properties").TryGetProperty("storage", out _),
+                output.GetProperty("required").EnumerateArray().Any(member => member.GetString() == "storage")))
+            .IsEqualTo((connected
+                ? "Where the models are kept: local for the database on this PC, connected for the host this installation is connected to. " +
+                  "The two hold separate models with IDs of the same form. Omit it to read this PC, where every change of a model is made. " +
+                  "Pass connected only to read the host's models, which this PC does not change. The IDs in the call must come from the same storage."
+                : null, connected, connected));
+    }
+
+    /// <summary>
     /// On a connected PC the target of designer_change says that it is an address read from this PC, because a read
     /// of the host gives addresses of the same form that the tool does not change.
     /// </summary>

@@ -1,5 +1,6 @@
 import type { DesignerGateway, DesignerWorkItems } from "@epic/web-features/designer/gateway"
 import { confirmedFlow, confirmedOrder, confirmedScenario, designerParsers as parsers } from "@epic/web-features/designer/payloads"
+import { GatewayError } from "@epic/web-features/errors"
 import type { Parser } from "@epic/web-ui/payload"
 import { createToolClient, type ToolBridge } from "../../tools/tool-client.ts"
 
@@ -59,5 +60,44 @@ export function mcpDesignerGateway(bridge: ToolBridge): DesignerGateway & Requir
       confirmedOrder(await call("designer_scenario_reorder", { request }, signal), request.order),
     saveFlow: async ({ operationId: _, ...request }, { signal } = {}) =>
       confirmedFlow(await call("designer_flow_save", { request }, signal), request.id),
+  }
+}
+
+/** The storage that every call for the models of the host names, and that every answer to it must name. */
+export const connectedDesignerStorage = "connected"
+
+/**
+ * Designer over the same tools, for the models on the host that the installation is connected to. Every call names that
+ * storage, because a call that names none reads this PC, and an answer that names another storage is refused: it would
+ * show the models of this PC as those of the host. The answer keeps the storage, as it keeps every member the server sends.
+ *
+ * It only reads. The saves of the tools write on this PC, so a save that arrives is refused here and nothing is sent.
+ * The provider connections are those of the PC and say nothing about a workspace of the host, so `workItems` lists what
+ * was recorded and offers no new link.
+ */
+export function mcpConnectedDesignerGateway(bridge: ToolBridge): DesignerGateway & Required<Pick<DesignerGateway, "workspaces" | "implementation">> {
+  async function call<K extends keyof DesignerResults>(name: K, args: object, signal?: AbortSignal): Promise<DesignerResults[K]> {
+    const result = await callDesigner(bridge, name, { ...args, storage: connectedDesignerStorage }, signal)
+    if ((result as { storage?: unknown }).storage !== connectedDesignerStorage)
+      throw new GatewayError("invalid-response", "Designer returned a different storage.")
+    return result
+  }
+  const refuse = (): Promise<never> => Promise.reject(new GatewayError("write-rejected",
+    "The models on the host cannot be changed here. Nothing was sent.", { writeOutcome: "NotCommitted" }))
+
+  return {
+    workspaces: ({ signal } = {}) => call("designer_workspace_list", {}, signal),
+    domains: (request, { signal } = {}) => call("designer_domain_list", request, signal),
+    scenarios: (request, { signal } = {}) => call("designer_scenario_list", request, signal),
+    flow: async (request, { signal } = {}) => confirmedFlow(await call("designer_flow_read", request, signal), request.flowId),
+    trace: (request, { signal } = {}) => call("designer_scenario_trace", request, signal),
+    implementation: (request, { signal } = {}) => call("designer_implementation_update_read", request, signal),
+    workItems: {
+      list: (request, { signal } = {}) => call("designer_scenario_work_item_list", request, signal),
+      unlink: refuse,
+    },
+    saveScenario: refuse,
+    reorderScenarios: refuse,
+    saveFlow: refuse,
   }
 }

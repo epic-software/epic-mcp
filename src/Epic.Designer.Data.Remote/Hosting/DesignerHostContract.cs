@@ -5,4 +5,5 @@ namespace Epic.Designer.Data.Remote.Hosting;
 /// </summary>
 /// <param name="Version">The version of the contract.</param>
 /// <param name="Evidence">Whether the host keeps implementation evidence and work-item links. A host that does not leaves it out.</param>
-internal sealed record DesignerHostContract(int Version, bool Evidence = false);
+/// <param name="Catalog">Whether the host lists the workspaces it serves. A host that does not leaves it out.</param>
+internal sealed record DesignerHostContract(int Version, bool Evidence = false, bool Catalog = false);
