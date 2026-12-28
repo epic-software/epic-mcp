@@ -1,4 +1,3 @@
-using System.IO.Pipelines;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -6,9 +5,6 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Epic.Modules.Index;
 using Epic.Modules.Workspace;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -122,7 +118,7 @@ public sealed class AppResourceTests(AppResourceHost host)
     public async Task ReadResource_WorkspaceAlone_StillServesTheDiagramRenderer(CancellationToken cancellationToken)
     {
         // Arrange
-        await using AppResourceHost workspaceOnly = await AppResourceHost.StartAsync(includeIndex: false);
+        await using AppResourceHost workspaceOnly = await AppResourceHost.StartAsync(includeIndex: false, cancellationToken);
 
         // Act
         ReadResourceResult result = await workspaceOnly.Client.ReadResourceAsync(RendererUri, cancellationToken: cancellationToken);
@@ -139,60 +135,42 @@ public sealed class AppResourceTests(AppResourceHost host)
 /// </summary>
 public sealed class AppResourceHost : IAsyncInitializer, IAsyncDisposable
 {
-    private IHost? _host;
+    private InMemoryMcpSession? _session;
 
-    internal McpClient Client { get; private set; } = null!;
+    internal McpClient Client => _session!.Client;
 
     /// <summary>
     /// Starts the composition that carries both views.
     /// </summary>
     /// <returns>A task that completes when the client is connected.</returns>
-    public async Task InitializeAsync() => await ConnectAsync(includeIndex: true);
+    public Task InitializeAsync() => ConnectAsync(includeIndex: true, CancellationToken.None);
 
     /// <summary>
     /// Starts a host for one composition and connects a client to it.
     /// </summary>
     /// <param name="includeIndex">Whether the Index module registers its resources next to Workspace.</param>
+    /// <param name="cancellationToken">Cancels startup on behalf of the resource test.</param>
     /// <returns>A started host that the caller disposes.</returns>
-    internal static async Task<AppResourceHost> StartAsync(bool includeIndex)
+    internal static async Task<AppResourceHost> StartAsync(bool includeIndex, CancellationToken cancellationToken)
     {
         var started = new AppResourceHost();
-        await started.ConnectAsync(includeIndex);
+        await started.ConnectAsync(includeIndex, cancellationToken);
         return started;
     }
 
-    private async Task ConnectAsync(bool includeIndex)
+    private async Task ConnectAsync(bool includeIndex, CancellationToken cancellationToken)
     {
-        var input = new Pipe();
-        var output = new Pipe();
-        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-        builder.Logging.ClearProviders();
-        IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
-        // Reading a resource resolves no module service, so the registrations run without the modules' storage.
-        new WorkspaceModule().ConfigureMcp(mcp);
-        if (includeIndex)
+        _session = await InMemoryMcpSession.StartAsync((_, mcp) =>
         {
-            new IndexModule().ConfigureMcp(mcp);
-        }
-
-        _host = builder.Build();
-        await _host.StartAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        Client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
-            cancellationToken: timeout.Token);
+            // Resource reads resolve no module service, so they can run without module storage.
+            new WorkspaceModule().ConfigureMcp(mcp);
+            if (includeIndex)
+            {
+                new IndexModule().ConfigureMcp(mcp);
+            }
+        }, cancellationToken);
     }
 
-    /// <summary>
-    /// Closes the client before the host so no request is cut off.
-    /// </summary>
-    /// <returns>A task that completes when both are released.</returns>
-    public async ValueTask DisposeAsync()
-    {
-        await Client.DisposeAsync();
-        if (_host is not null)
-        {
-            await _host.StopAsync();
-            _host.Dispose();
-        }
-    }
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => _session?.DisposeAsync() ?? ValueTask.CompletedTask;
 }

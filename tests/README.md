@@ -37,10 +37,10 @@
 - The process project stays outside `Epic.slnx`. CI restores, audits and formats it and the fixture-host project explicitly.
 - `CompositionCases` lives in `tests/Fixtures` because both in-process wire tests and process tests use its independent expected values.
 - `RepositoryPaths` provides source discovery without bringing the process harness into structural tests.
-- Unit and connector tests exercise branching behavior at the owning service. SQLite contracts cover queries, transaction failures and migrations. Published tests cover representative user workflows, protocol wiring and process lifetime.
+- Unit and connector tests exercise branching behavior at the owning service. SQLite contracts cover queries, transaction failures and migrations. The in-memory and SQLite checkout stores run the same port cases for rollback, scope retained by open handles, and normalized checkout name order. Published tests cover representative user workflows, protocol wiring and process lifetime.
 - [Snapshot publication](Epic.ContractTests/SnapshotPublicationTests.cs) races two completed SQLite snapshots at the destination and checks that the sole winner's contents survive. A Unix publication failure reports the destination and native cause. A cleanup failure reports the remaining stage path while preserving the original backup error.
-- Each test owns its mutable inputs. Tests that need a clean SQLite database copy an empty schema prepared with the production migrator. Upgrade and recovery cases run the real migrations against their own files.
-- Reviews cases have separate setup and operation deadlines. The default one-minute operation budget allows for concurrent Windows CI runs, and cleanup releases only the case's SQLite pools.
+- Each test owns its mutable inputs. Current-schema tests copy an empty SQLite template prepared with the production migrator. Upgrade and recovery cases run real migrations against their own files. Canceling one test stops its wait for the template without canceling preparation for other tests. A case publishes its copy only after the write succeeds. Cleanup clears the pools for the case’s database files. Wire fixtures attempt every cleanup step and report each failure.
+- Reviews cases have separate setup and operation deadlines. The default one-minute operation budget allows for concurrent Windows CI runs. Reviews wire cases that write use separate databases so registration replay and resource reads start from the state each case arranges.
 
 - An installed host with no permitted Workspace shows an unavailable view and lets the user switch to another enabled module.
 - [Workspace access contracts](Epic.ContractTests/WorkspaceAccessTests.cs) exercise the host limit and hosted metadata for both assignment readers.
@@ -120,7 +120,7 @@
 - `PreparedPackages` validates files, configuration, platform and matching Epic assemblies before any case starts. It performs no publication and never deletes the packages.
 - TUnit’s `Application` parallel group shares one published host and MCP client for compatible workflows. Tests use distinct workspace, thread or operation identities. The `Published hosts` group covers startup configurations, process recovery and cross-process writes. Up to four scenarios run at once, bounded by the available processor count.
 - Kestrel assigns a loopback port to each live host. Mutable databases and files live under the run’s work directory.
-- Host stderr and failed-start stdout/stderr are retained beside the case's work files. No persistent package cache is selected automatically.
+- Host stderr and failed-start stdout/stderr are retained beside the case's work files. Canceled startup probes join the child before saving both streams, so the failure includes its evidence. No persistent package cache is selected automatically.
 - Direct process-project execution without preparation fails with the command needed to prepare it.
 
 ## Prepared packages and IDE runs
@@ -137,13 +137,14 @@
 
 | Path | Evidence |
 | --- | --- |
-| `artifacts/test-results/` | Default-suite per-module TRX reports from `epic.ps1`. |
+| `artifacts/test-results/<run-id>/` | Default-suite per-module TRX reports and case inventory from `epic.ps1`. |
 | `artifacts/integration/<run-id>/timings.json` | Status, configuration, preparation seconds, execution seconds and failure phase. |
 | `artifacts/integration/<run-id>/logs/` | Build, production publish, fixture publish and test execution output. |
-| `artifacts/integration/<run-id>/results/` | Process-suite TRX reports. |
+| `artifacts/integration/<run-id>/results/` | Process-suite TRX reports and case inventory. |
 | `artifacts/integration/<run-id>/work/` | Isolated databases, workspaces, shutdown evidence and host logs. |
 | `artifacts/integration/<run-id>/packages/` | The prepared production and fixture packages, plus preparation metadata. |
 
+- Full solution and Process runs enforce the test-case floors in [the test inventory](../scripts/tests/test-inventory.json). The solution also checks that both providers produce the same contract rows. Update the floors when intentionally removing or moving cases, and preserve the requirement mapping.
 - CI runs integration on Windows and Ubuntu in parallel with the default .NET jobs. Frontend and browser jobs remain separate. The Ubuntu browser job also opens the published Index over the stdio bridge and renders an uploaded diagram using its packaged resource.
 - Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
