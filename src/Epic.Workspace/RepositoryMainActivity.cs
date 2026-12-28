@@ -26,7 +26,7 @@ public interface IRepositoryHistoryReader
 /// <summary>
 /// Keeps the chosen default ref with the branch name and its recent commits.
 /// </summary>
-/// <param name="BaseRef">The locally available default ref, including its remote prefix when applicable.</param>
+/// <param name="BaseRef">The selected default ref, retained even when its target is missing locally.</param>
 /// <param name="Branch">The underlying branch name, if the default ref resolves.</param>
 /// <param name="Commits">Recent first-parent commits, in Git history order.</param>
 public sealed record RepositoryBranchHistory(string? BaseRef, string? Branch, RepositoryCommit[] Commits);

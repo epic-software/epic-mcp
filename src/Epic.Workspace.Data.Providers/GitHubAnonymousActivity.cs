@@ -1,20 +1,23 @@
+using System.Globalization;
 using Epic.Workspace.Contracts;
 
 namespace Epic.Workspace.Data.Providers;
 
 /// <summary>
-/// Reuses short-lived anonymous GitHub activity checks and reserves request capacity for other hosted reads.
+/// Reuses short-lived anonymous GitHub activity checks and backs off as the shared quota runs low.
 /// </summary>
 internal sealed class GitHubAnonymousActivity(TimeProvider clock)
 {
     private const int CacheCapacity = 16;
     private const int RequestLimit = 36;
+    private const int OtherReadsReserve = 24;
     private static readonly TimeSpan s_observationLifetime = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan s_requestWindow = TimeSpan.FromHours(1);
 
     private readonly Dictionary<View, Observations> _views = new();
     private readonly Queue<long> _requests = new();
     private readonly Lock _sync = new();
+    private DateTimeOffset _pausedUntil;
 
     /// <summary>
     /// Restores completed checks for the same admitted view and lets the provider retry only unfinished checks.
@@ -103,7 +106,35 @@ internal sealed class GitHubAnonymousActivity(TimeProvider clock)
     }
 
     /// <summary>
-    /// Reserves one HTTP attempt within the shared rolling allowance for anonymous activity.
+    /// Pauses new reads when the IP address has little anonymous quota left.
+    /// </summary>
+    internal void ObserveQuota(HttpResponseMessage response)
+    {
+        if (!response.Headers.TryGetValues("X-RateLimit-Remaining", out IEnumerable<string>? values)
+            || !int.TryParse(values.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out int remaining)
+            || remaining > OtherReadsReserve)
+        {
+            return;
+        }
+
+        DateTimeOffset now = clock.GetUtcNow();
+        DateTimeOffset until = response.Headers.TryGetValues("X-RateLimit-Reset", out IEnumerable<string>? resets)
+            && long.TryParse(resets.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out long reset)
+            && reset > now.ToUnixTimeSeconds() && reset <= (now + s_requestWindow).ToUnixTimeSeconds()
+                ? DateTimeOffset.FromUnixTimeSeconds(reset)
+                : now + s_observationLifetime;
+        lock (_sync)
+        {
+            // Parallel responses can arrive out of order.
+            if (until > _pausedUntil)
+            {
+                _pausedUntil = until;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Reserves one HTTP attempt within this host's rolling allowance for anonymous activity.
     /// </summary>
     internal void ReserveRequest()
     {
@@ -115,7 +146,7 @@ internal sealed class GitHubAnonymousActivity(TimeProvider clock)
                 _requests.Dequeue();
             }
 
-            if (_requests.Count >= RequestLimit)
+            if (_requests.Count >= RequestLimit || clock.GetUtcNow() < _pausedUntil)
             {
                 throw WorkspaceProviderException.Unavailable("The anonymous GitHub activity request budget is exhausted.");
             }

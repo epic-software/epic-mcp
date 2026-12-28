@@ -39,7 +39,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// Binds the hosted reader to one provider so another provider's pipeline stays lazy.
     /// </summary>
     internal HostedProviderHttp(GitHubTransport transport, IProviderCredentials credentials, TimeProvider clock, ILogger? logger)
-        : this((_, route, mediaType, credential, read, token) => route.SingleAttempt
+        : this((_, route, mediaType, credential, read, token) => route.AnonymousActivity is not null
             ? transport.ReadOnceAsync(route.Address, route.Template, mediaType, credential, s_readBudget, read, token)
             : transport.ReadAsync(route.Address, route.Template, mediaType, credential, s_readBudget, read, token),
             credentials, clock, logger)
@@ -86,7 +86,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     internal async Task<JsonElement?> GitHubActivityJsonAsync(WorkspaceProviderConnection connection, HostedProviderRoute route,
         ProviderCredential credential, bool allowMissingCommit, CancellationToken cancellationToken)
     {
-        (JsonElement value, _) = await ReadJsonAsync(connection, route with { SingleAttempt = credential.IsAnonymous }, HttpStatusCode.OK,
+        (JsonElement value, _) = await ReadJsonAsync(connection, route, HttpStatusCode.OK,
             readContinuations: false, allowMissingCommit, cancellationToken, credential).ConfigureAwait(false);
         return value.ValueKind == JsonValueKind.Undefined ? null : value;
     }
@@ -207,6 +207,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             HttpResponseMessage response, CancellationToken token)
         {
             refused = null;
+            route.AnonymousActivity?.ObserveQuota(response);
             if (await IsRateLimitedAsync(connection, response, token).ConfigureAwait(false))
             {
                 TimeSpan? delay = connection.Provider == "GitHub" ? ProviderThrottling.GitHubWait(response, clock.GetUtcNow())
@@ -349,9 +350,9 @@ internal readonly record struct HostedProviderRoute(Uri Address, string Template
     internal AdoCommitPullRequestQuery? PullRequestQuery { get; init; }
 
     /// <summary>
-    /// Keeps a budgeted anonymous GitHub read to one dispatch.
+    /// Keeps an anonymous GitHub read to one dispatch and reports its quota to the same budget.
     /// </summary>
-    internal bool SingleAttempt { get; init; }
+    internal GitHubAnonymousActivity? AnonymousActivity { get; init; }
 }
 
 /// <summary>

@@ -128,10 +128,10 @@ internal sealed record RepositoryCommitResult(
 /// <summary>
 /// Keeps the default ref and the commit sequence together for Main activity.
 /// </summary>
-/// <param name="BaseRef">The locally available default branch, or null when none is available.</param>
+/// <param name="BaseRef">The selected default ref, or null when no default is known.</param>
 /// <param name="Commits">Recent commits in first-parent order.</param>
 internal sealed record RepositoryMainActivityResult(
-    [property: Description("Locally available default branch, or null when it has no ref.")] string? BaseRef,
+    [property: Description("Selected default ref, including a known ref missing locally, or null when unknown.")] string? BaseRef,
     [property: Description("Up to 25 locally available first-parent commits.")] IReadOnlyList<RepositoryCommitResult> Commits)
 {
     /// <summary>
@@ -146,14 +146,16 @@ internal sealed record RepositoryMainActivityResult(
 /// </summary>
 /// <param name="Links">Verified browser links keyed by full commit ID.</param>
 /// <param name="Incomplete">Whether some provider checks could not finish.</param>
+/// <param name="LocalOnly">Whether the checkout has no registered hosted repository.</param>
 internal sealed record RepositoryMainActivityLinksResult(
     [property: Description("Verified browser links keyed by full commit ID.")] IReadOnlyDictionary<string, RepositoryActivityLink> Links,
-    [property: Description("Whether some provider checks could not finish.")] bool Incomplete)
+    [property: Description("Whether some provider checks could not finish.")] bool Incomplete,
+    [property: Description("Whether the checkout has no registered hosted repository.")] bool LocalOnly)
 {
     /// <summary>
     /// Retains confirmed links alongside the availability of the read.
     /// </summary>
-    internal static RepositoryMainActivityLinksResult From(RepositoryActivityLinksRead result) => new(result.Links, result.Incomplete);
+    internal static RepositoryMainActivityLinksResult From(RepositoryActivityLinksRead result) => new(result.Links, result.Incomplete, result.LocalOnly);
 }
 
 /// <summary>

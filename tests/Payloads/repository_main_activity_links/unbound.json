@@ -1,4 +1,5 @@
 {
   "links": {},
-  "incomplete": false
+  "incomplete": false,
+  "localOnly": true
 }

@@ -10,8 +10,8 @@ namespace Epic.Workspace;
 public sealed class RepositoryMainActivityLinks(IWorkspaceHostedCheckoutReader remotes, IWorkspaceCheckoutOriginReader origins,
     IRepositoryHistoryReader reader, IWorkspaceProviderConnectionReader connections, IRepositoryActivityLinks links, TimeProvider clock)
 {
-    private static readonly RepositoryActivityLinksRead s_empty = new(FrozenDictionary<string, RepositoryActivityLink>.Empty, Incomplete: false);
-    private static readonly RepositoryActivityLinksRead s_incomplete = s_empty with { Incomplete = true };
+    private static readonly RepositoryActivityLinksRead s_localOnly = new(FrozenDictionary<string, RepositoryActivityLink>.Empty, Incomplete: false, LocalOnly: true);
+    private static readonly RepositoryActivityLinksRead s_incomplete = new(FrozenDictionary<string, RepositoryActivityLink>.Empty, Incomplete: true);
 
     /// <summary>
     /// Reads links for the displayed history only while its checkout and hosted binding still match.
@@ -37,7 +37,7 @@ public sealed class RepositoryMainActivityLinks(IWorkspaceHostedCheckoutReader r
 
         if (checkout.HostedRepositories.Count == 0)
         {
-            return s_empty;
+            return s_localOnly;
         }
 
         if (HostedCheckoutOrigin.VerifiedPin(checkout) is not { } pin)

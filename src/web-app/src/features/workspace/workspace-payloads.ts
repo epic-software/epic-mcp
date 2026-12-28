@@ -47,6 +47,7 @@ export const repositoryMainActivity = shape<RepositoryMainActivity>({
 
 export const repositoryMainActivityLinks = shape<RepositoryMainActivityLinks>({
   incomplete: flag,
+  localOnly: flag,
   links: dictionary(shape<RepositoryMainActivityLinks["links"][string]>({
     commitUrl: nullable(text), pullRequestNumber: nullable(number), pullRequestUrl: nullable(text),
   })),

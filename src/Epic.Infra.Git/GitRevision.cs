@@ -18,17 +18,17 @@ internal static class GitRevision
     /// Resolves a comparison base even when the checkout has no copy of its recorded default branch.
     /// </summary>
     internal static async Task<(string Name, string Commit)?> BaseAsync(GitCheckout checkout, CancellationToken cancellationToken) =>
-        await ResolveBaseAsync(checkout, respectKnownDefault: false, cancellationToken).ConfigureAwait(false) is { } branch
-            ? (branch.Name, branch.Commit)
+        await ResolveBaseAsync(checkout, respectKnownDefault: false, cancellationToken).ConfigureAwait(false) is { Commit: { } commit } branch
+            ? (branch.Name, commit)
             : null;
 
     /// <summary>
     /// Resolves the default branch for Main activity so another branch cannot appear as its history.
     /// </summary>
-    internal static Task<(string Name, string Commit, string Branch)?> DefaultBranchAsync(GitCheckout checkout, CancellationToken cancellationToken) =>
+    internal static Task<(string Name, string? Commit, string Branch)?> DefaultBranchAsync(GitCheckout checkout, CancellationToken cancellationToken) =>
         ResolveBaseAsync(checkout, respectKnownDefault: true, cancellationToken);
 
-    private static async Task<(string Name, string Commit, string Branch)?> ResolveBaseAsync(GitCheckout checkout, bool respectKnownDefault,
+    private static async Task<(string Name, string? Commit, string Branch)?> ResolveBaseAsync(GitCheckout checkout, bool respectKnownDefault,
         CancellationToken cancellationToken)
     {
         string? originHead = await ResolveAsync(checkout, ["symbolic-ref", "--quiet", OriginPrefix + "HEAD"], cancellationToken).ConfigureAwait(false);
@@ -51,7 +51,10 @@ internal static class GitRevision
             }
         }
 
-        return null;
+        // Keep the symbolic target so Main activity can explain a stale origin/HEAD after a rename.
+        return respectKnownDefault && originHead?.StartsWith(OriginPrefix, StringComparison.Ordinal) == true
+            ? (originHead[RemoteRefPrefix.Length..], null, originHead[OriginPrefix.Length..])
+            : null;
     }
 
     /// <summary>

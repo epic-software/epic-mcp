@@ -100,7 +100,7 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
     repository_main_activity: args => {
       checkScope(args)
       mark("mainActivity", args)
-      if (args?.repositoryId === "external") return reply({ baseRef: null, commits: [] })
+      if (args?.repositoryId === "external") return reply({ baseRef: params.has("staleDefault") ? "origin/gone" : null, commits: [] })
       return reply({ baseRef: sections.baseRef, commits: [
         { sha: activityHead, shortSha: activityHead.slice(0, 7), subject: "Improve checkout layouts", author: "Example author",
           committedAt: "2026-12-07T10:01:00Z" },
@@ -120,6 +120,7 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
         throw new Error("Main activity link lookup must use the visible repository, branch and head commit.")
       const request = ++activityLinkReads
       mark("mainActivityLinkReads", request)
+      if (params.has("localOnly")) return reply({ localOnly: true, incomplete: false, links: {} })
       let number = 42
       if (params.has("holdMainActivityLinks")) {
         if (request === 1) {
@@ -129,10 +130,10 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
         } else if (request === 2) {
           return { isError: true, content: [{ type: "text", text: "The provider did not respond." }] }
         } else if (request === 4) {
-          return reply({ incomplete: true, links: {} })
+          return reply({ localOnly: false, incomplete: true, links: {} })
         }
       }
-      return reply({ incomplete: params.has("holdMainActivityLinks") && request === 3, links: { [activityHead]: {
+      return reply({ localOnly: false, incomplete: params.has("holdMainActivityLinks") && request === 3, links: { [activityHead]: {
         commitUrl: `${providerUrl}/commit/${activityHead}`, pullRequestNumber: number, pullRequestUrl: `${providerUrl}/pull/${number}`,
       } } })
     },

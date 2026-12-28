@@ -268,7 +268,7 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
 
         await Git(checkout, "update-ref", "-d", "refs/remotes/origin/trunk");
         JsonElement absent = await Activity();
-        await Assert.That(absent.GetProperty("baseRef").GetString()).IsNull();
+        await Assert.That(absent.GetProperty("baseRef").GetString()).IsEqualTo("origin/trunk");
         await Assert.That(CommitIds(absent)).IsEmpty();
         JsonElement comparison = Data(await Sut.Client.CallToolAsync("repository_changes_list",
             new Dictionary<string, object?>(scope) { ["comparison"] = "againstMain" }, cancellationToken: token));

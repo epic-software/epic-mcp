@@ -12,10 +12,10 @@ import type { createWorkspaceTools } from "./workspace-tools"
 
 const commitDate = new Intl.DateTimeFormat(undefined, { dateStyle: "long" })
 
-function CommitTable({ commits, links, linksComplete, openLink }: {
+function CommitTable({ commits, links, missingPullRequest, openLink }: {
   commits: RepositoryCommit[]
   links?: RepositoryMainActivityLinks["links"]
-  linksComplete: boolean
+  missingPullRequest: "No hosted connection" | "None verified" | "Unknown"
   openLink: (url: string) => Promise<void>
 }) {
   const dates = commits.map(({ committedAt }) => {
@@ -53,7 +53,7 @@ function CommitTable({ commits, links, linksComplete, openLink }: {
             <TableCell>
               {link?.pullRequestUrl && link.pullRequestNumber !== null
                 ? <ProviderLink url={link.pullRequestUrl} openLink={openLink} inline><span className="sr-only">Pull request </span>#{link.pullRequestNumber}</ProviderLink>
-                : <span className="whitespace-normal text-muted-foreground">{linksComplete ? "None verified" : "Unknown"}</span>}
+                : <span className="whitespace-normal text-muted-foreground">{missingPullRequest}</span>}
             </TableCell>
             <TableCell className="pe-4 text-end">
               {link?.commitUrl
@@ -122,7 +122,10 @@ export function MainActivity({ workspaceId, gateway, catalog, openLink }: {
     {hostedLinks.data?.incomplete && <p role="status" className="text-sm text-muted-foreground">Some hosted links are unavailable.</p>}
     {activity.data && (activity.data.commits.length
       ? <CommitTable commits={activity.data.commits} links={hostedLinks.data?.links}
-        linksComplete={hostedLinks.status === "ready" && hostedLinks.data?.incomplete === false} openLink={openLink} />
-      : <p role="status">No default branch commits are available in this checkout.</p>)}
+        missingPullRequest={hostedLinks.status !== "ready" || !hostedLinks.data || hostedLinks.data.incomplete
+          ? "Unknown" : hostedLinks.data.localOnly ? "No hosted connection" : "None verified"} openLink={openLink} />
+      : <p role="status" className="wrap-anywhere">{baseRef
+        ? <>{baseRef} is missing locally. Fetch the default branch. If it was renamed, run <code>git remote set-head origin --auto</code> and refresh.</>
+        : "No default branch commits are available in this checkout."}</p>)}
   </section>
 }

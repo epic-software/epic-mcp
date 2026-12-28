@@ -185,6 +185,11 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader, IRepository
             return new(null, null, []);
         }
 
+        if (branch.Commit is null)
+        {
+            return new(branch.Name, null, []);
+        }
+
         string output = await ListOutputAsync(repository, ["log", "--first-parent", "--max-count=25", CommitFormat, branch.Commit, "--"], cancellationToken);
         var commits = new List<RepositoryCommit>();
         AddCommits(output, commits);

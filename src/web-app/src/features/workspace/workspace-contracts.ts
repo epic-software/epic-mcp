@@ -34,6 +34,7 @@ export interface RepositoryMainActivity {
 export interface RepositoryMainActivityLinks {
   links: Record<string, { commitUrl: string | null; pullRequestNumber: number | null; pullRequestUrl: string | null }>
   incomplete: boolean
+  localOnly: boolean
 }
 
 export type RepositoryPatch = { state: "text"; text: string }

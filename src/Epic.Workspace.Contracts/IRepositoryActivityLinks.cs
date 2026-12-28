@@ -22,7 +22,8 @@ public interface IRepositoryActivityLinks
 /// </summary>
 /// <param name="Links">Verified browser links keyed by full commit ID.</param>
 /// <param name="Incomplete">Whether the provider could not complete checks for the displayed history.</param>
-public sealed record RepositoryActivityLinksRead(IReadOnlyDictionary<string, RepositoryActivityLink> Links, bool Incomplete);
+/// <param name="LocalOnly">Whether the checkout has no registered hosted repository to ask.</param>
+public sealed record RepositoryActivityLinksRead(IReadOnlyDictionary<string, RepositoryActivityLink> Links, bool Incomplete, bool LocalOnly = false);
 
 /// <summary>
 /// Supplies browser destinations for one commit and, where identifiable, its merge pull request.

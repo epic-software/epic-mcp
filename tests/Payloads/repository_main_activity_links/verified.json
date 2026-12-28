@@ -6,5 +6,6 @@
       "pullRequestUrl": "https://github.com/original/billing/pull/42"
     }
   },
-  "incomplete": false
+  "incomplete": false,
+  "localOnly": false
 }

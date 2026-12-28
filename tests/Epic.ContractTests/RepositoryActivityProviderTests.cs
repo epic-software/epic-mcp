@@ -59,6 +59,31 @@ public sealed class RepositoryActivityProviderTests
     }
 
     [Test]
+    public async Task GitHub_FullAssociationPageCannotProveOneMerge()
+    {
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+        var endpoint = new Uri("https://github.com/");
+        var browser = new Uri(endpoint, "team/repository");
+        var identity = new ProviderRepositoryDto("github", "https://github.com/team", "42");
+        using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(request => request.RequestUri!.PathAndQuery switch
+        {
+            "/repos/team/repository/commits/" + Tip + "/pulls?per_page=10" =>
+                Json(Enumerable.Range(1, 10).Select(number => GitHubPull(number, number == 1 ? "main" : "other")).ToArray()),
+            "/repositories/42/git/commits/" + Tip => Json(new { sha = Tip }),
+            _ => throw new InvalidOperationException("Unexpected GitHub route.")
+        }), new FixedProviderCredentials(() => "synthetic-token"));
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", endpoint);
+        var repository = new HostedRemoteIdentity(identity, "team/repository", browser) { BrowserAddress = new(endpoint, browser, null) };
+        var reader = new RepositoryActivityLinks(services.Reader, TimeProvider.System);
+
+        RepositoryActivityLinksRead result = await reader.ResolveAsync(connection, repository, "main", [ReadId(Tip)], token);
+
+        await Assert.That(result.Incomplete).IsTrue();
+        await Assert.That(result.Links[Tip].PullRequestNumber).IsNull();
+        await Assert.That(result.Links[Tip].PullRequestUrl).IsNull();
+    }
+
+    [Test]
     public async Task GitHub_ConcurrentOpenAndRefreshReuseTheSameAnonymousHistory()
     {
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
@@ -263,6 +288,51 @@ public sealed class RepositoryActivityProviderTests
     }
 
     [Test]
+    [Arguments(true, 10)]
+    [Arguments(false, 5)]
+    public async Task GitHub_AnonymousActivityPausesOnSharedQuotaUntilReset(bool reportsReset, int waitMinutes)
+    {
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+        var clock = new ActivityClock();
+        int requests = 0;
+        var endpoint = new Uri("https://github.com/");
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", endpoint);
+        const string Origin = "https://github.com/team/repository";
+        using var handler = new DesignerProviderTests.CallbackHandler(request =>
+        {
+            requests++;
+            HttpResponseMessage response = request.RequestUri!.AbsolutePath == "/repos/team/repository"
+                ? Json(new { id = 42, name = "repository", owner = new { login = "team" } })
+                : Json(new[] { GitHubPull(7) });
+            response.Headers.Add("X-RateLimit-Remaining", requests == 1 ? "24" : "59");
+            if (reportsReset)
+            {
+                long reset = clock.GetUtcNow().AddMinutes(10).ToUnixTimeSeconds();
+                response.Headers.Add("X-RateLimit-Reset", reset.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            return response;
+        });
+        using var transport = new GitHubTransport(handler, clock);
+        var http = new HostedProviderHttp(transport, new FixedProviderCredentials(() => null), clock, null);
+        var provider = new HostedRepositoryReader(() => http, () => throw new InvalidOperationException("Unexpected Azure provider."));
+        var links = new RepositoryActivityLinks(provider, clock);
+        HostedRemoteIdentity? repository = await links.ResolveOriginAsync(connection, Origin, token);
+
+        RepositoryActivityLinksRead paused = await links.ResolveAsync(connection, repository!, "main", [ReadId(Tip)], token);
+        await Assert.That(paused.Incomplete).IsTrue();
+        await Assert.That(paused.Links).IsEmpty();
+        clock.Advance(TimeSpan.FromMinutes(waitMinutes - 1));
+        await Assert.That(() => links.ResolveOriginAsync(connection with { WorkspaceId = Guid.NewGuid() }, Origin, token))
+            .ThrowsExactly<WorkspaceProviderException>();
+        await Assert.That(requests).IsEqualTo(1);
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        RepositoryActivityLinksRead resumed = await links.ResolveAsync(connection, repository!, "main", [ReadId(Tip)], token);
+        await Assert.That(resumed.Links[Tip].PullRequestNumber).IsEqualTo(7);
+        await Assert.That(requests).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task GitHub_AnonymousCacheSaturationLeavesOtherViewsIncomplete()
     {
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
@@ -349,6 +419,7 @@ public sealed class RepositoryActivityProviderTests
         private long _time;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => _time;
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddTicks(_time);
         internal void Advance(TimeSpan by) => _time += by.Ticks;
     }
 

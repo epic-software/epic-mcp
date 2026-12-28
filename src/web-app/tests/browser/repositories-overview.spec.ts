@@ -103,6 +103,26 @@ test("Main activity shows scoped commit history and opens its pull request witho
   await expect(app.getByText("No default branch commits are available in this checkout.")).toBeVisible()
 })
 
+test("Main activity distinguishes a local checkout from a missing default ref", { tag: activity }, async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto(overview + "&noReviews&overviewReadOnly&repositoryLifecycle&localOnly&staleDefault&page=%23%2Fworkspace%2Frepositories%2Fmain-activity")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const table = app.getByRole("table", { name: "Recent default branch commits" })
+  const commit = table.getByRole("row", { name: /Improve checkout layouts/ })
+  await expect(commit.getByRole("cell", { name: "No hosted connection" })).toBeVisible()
+  await expect(table.getByText("None verified")).toHaveCount(0)
+  await expect(table.getByRole("button")).toHaveCount(0)
+  expect(await table.evaluate(node => node.ownerDocument.documentElement.scrollWidth)).toBeLessThanOrEqual(375)
+
+  await app.getByRole("combobox", { name: "Repository" }).click()
+  await app.getByRole("option", { name: "External" }).click()
+  await expect(app.getByText("origin/gone", { exact: true })).toBeVisible()
+  const status = app.getByRole("status").filter({ hasText: "origin/gone is missing locally" })
+  await expect(status).toContainText("git remote set-head origin --auto")
+  await expect(table).toHaveCount(0)
+  await expect(page.locator("html")).toHaveAttribute("data-main-activity-link-reads", "1")
+})
+
 test("Main activity keeps local history usable when hosted links are pending or fail", { tag: activity }, async ({ page }) => {
   await page.goto(overview + "&noReviews&holdMainActivityLinks&page=%23%2Fworkspace%2Frepositories%2Fmain-activity")
   const app = page.frameLocator("iframe[title=Epic]")

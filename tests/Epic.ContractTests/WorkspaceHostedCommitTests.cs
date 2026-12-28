@@ -78,6 +78,11 @@ public sealed class WorkspaceHostedCommitTests
         });
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
 
+        RepositoryActivityLinksRead renamed = await activity.ReadAsync(CatalogSeed.Workspace, CatalogSeed.Repository, "origin/main", Commit, token);
+        await Assert.That(renamed.Links).IsEmpty();
+        await Assert.That(renamed.Incomplete).IsTrue();
+        await Assert.That(arranged.Requests).IsEmpty();
+
         RepositoryActivityLinksRead stale = await activity.ReadAsync(CatalogSeed.Workspace, CatalogSeed.Repository, "origin/trunk", OtherCommit, token);
         await Assert.That(stale.Links).IsEmpty();
         await Assert.That(stale.Incomplete).IsTrue();

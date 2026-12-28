@@ -65,7 +65,7 @@ const valid: Record<string, unknown> = {
   repository_main_activity: { baseRef: "origin/main", commits: [{
     sha: activityHead, shortSha: "4f8a2c1", subject: "Retry", author: "Author", committedAt: "2026-01-01T00:00:00+01:00",
   }] },
-  repository_main_activity_links: { incomplete: false, links: {
+  repository_main_activity_links: { localOnly: false, incomplete: false, links: {
     [activityHead]: { commitUrl: `https://github.com/team/repository/commit/${activityHead}`,
       pullRequestNumber: 7, pullRequestUrl: "https://github.com/team/repository/pull/7" },
   } },
@@ -178,6 +178,7 @@ const mismatches: [operation: string, path: string, value: unknown, message: Reg
   ["repository_changes_patch", "state", "image", /repository_changes_patch: state must be one of binary, conflict, tooLarge, empty, directory/],
   ["repository_commits_list", "commits.0.committedAt", 1767222000, /repository_commits_list: commits\[0\]\.committedAt must be text/],
   ["repository_main_activity", "commits.0.sha", undefined, /repository_main_activity: commits\[0\]\.sha must be text/],
+  ["repository_main_activity_links", "localOnly", undefined, /repository_main_activity_links: localOnly must be true or false/],
   ["repository_main_activity_links", "incomplete", undefined, /repository_main_activity_links: incomplete must be true or false/],
   ["repository_main_activity_links", "links", [], /repository_main_activity_links: links must be an object/],
   ["repository_main_activity_links", `links.${activityHead}.pullRequestUrl`, 42, /repository_main_activity_links: links\.[a-f0-9]+\.pullRequestUrl must be text/],

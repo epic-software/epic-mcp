@@ -152,6 +152,7 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
         if (credential.IsAnonymous)
         {
             _anonymous.ReserveRequest();
+            route = route with { AnonymousActivity = _anonymous };
         }
 
         return http.GitHubActivityJsonAsync(connection, route, credential, allowMissing, cancellationToken);
