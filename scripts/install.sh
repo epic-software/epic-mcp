@@ -71,12 +71,12 @@ PYTHON
 version=
 beta=0
 client=
-database=${EPIC_DATABASE:-${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db}
+database=${EPIC_DATABASE:-}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version) [ "$#" -ge 2 ] || { echo '--version needs a tag.' >&2; exit 2; }; version=$2; shift 2 ;;
     --beta) beta=1; shift ;;
-    --database) [ "$#" -ge 2 ] || { echo '--database needs an absolute path.' >&2; exit 2; }; database=$2; shift 2 ;;
+    --database) [ "$#" -ge 2 ] && [ -n "$2" ] || { echo '--database needs an absolute path.' >&2; exit 2; }; database=$2; shift 2 ;;
     --client)
       case "${2:-}" in
         codex|claude|junie|skip) client=$2; shift 2 ;;
@@ -85,7 +85,6 @@ while [ "$#" -gt 0 ]; do
     *) echo 'Usage: install.sh [--beta | --version TAG] [--database /absolute/epic.db] [--client codex|claude|junie|skip]' >&2; exit 2 ;;
   esac
 done
-case "$database" in /*) ;; *) echo 'EPIC_DATABASE must be an absolute path.' >&2; exit 1 ;; esac
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) rid=linux-x64; native_library=libe_sqlite3.so ;;
   Darwin-arm64) rid=osx-arm64; native_library=libe_sqlite3.dylib ;;
@@ -103,7 +102,6 @@ fi
 repo=https://github.com/epic-software/epic-mcp
 api=https://api.github.com/repos/epic-software/epic-mcp/releases
 base=${XDG_DATA_HOME:-$HOME/.local/share}/epic-mcp
-case "$database" in "$base"|"$base"/*) echo 'Keep EPIC_DATABASE outside the epic-mcp installation directory so updates can replace binaries safely.' >&2; exit 1 ;; esac
 current=$base/current
 lock=$base/.install-lock
 mkdir -p "$base"
@@ -177,6 +175,42 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+
+reuse_database=0
+if [ -z "$database" ] && [ -e "$current" ]; then
+  reuse_database=1
+  database=$(python3 - "$current/DATABASE" "$base" <<'PYTHON'
+import re
+import sys
+from pathlib import Path
+
+record, base = map(Path, sys.argv[1:])
+recovery = f"Restore {record} or rerun with --database /absolute/epic.db."
+if not record.is_file():
+    sys.exit(f"Missing database record. {recovery}")
+try:
+    contents = record.read_text(encoding="utf-8")
+except (OSError, UnicodeError):
+    sys.exit(f"Cannot read the recorded database path. {recovery}")
+match = re.fullmatch(r"(/[^\n\x00]*)\n?", contents)
+if not match:
+    sys.exit(f"Invalid recorded database path. {recovery}")
+path = match[1]
+if base.resolve() in Path(path).resolve().parents:
+    sys.exit(f"Recorded database is inside the installation directory. {recovery}")
+print(path)
+PYTHON
+)
+  if [ ! -f "$database" ]; then
+    echo "Recorded database not found: $database. Restore it or rerun with --database /absolute/epic.db." >&2
+    exit 1
+  fi
+elif [ -z "$database" ]; then
+  database=${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db
+fi
+case "$database" in /*) ;; *) echo 'EPIC_DATABASE must be an absolute path.' >&2; exit 1 ;; esac
+case "$database" in "$base"|"$base"/*) echo 'Keep EPIC_DATABASE outside the epic-mcp installation directory so updates can replace binaries safely.' >&2; exit 1 ;; esac
+
 stage=$(mktemp -d "$base/.install.XXXXXXXX")
 if [ -z "$version" ] && [ "$beta" -eq 0 ]; then
   echo '[1/4] Finding the latest stable release...'
@@ -200,8 +234,13 @@ elif [ -z "$version" ]; then
   version=$(python3 -c 'import re,sys; tags=open(sys.argv[1]).read().splitlines(); print(max(tags,key=lambda t: tuple(map(int,re.findall(r"\d+",t))),default=""))' "$stage/tags")
   [ -n "$version" ] || { echo 'No beta release is available.' >&2; exit 1; }
 fi
-if [ -f "$current/VERSION" ] && [ "$(tr -d '\r\n' < "$current/VERSION")" = "$version" ] &&
-   [ -f "$current/DATABASE" ] && [ "$(tr -d '\r\n' < "$current/DATABASE")" = "$database" ] && [ -f "$database" ]; then
+
+same_database() {
+  [ -f "$database" ] && [ -f "$current/DATABASE" ] || return 1
+  [ "$reuse_database" -eq 1 ] || printf '%s\r\n' "$database" | cmp -s - "$current/DATABASE"
+}
+
+if [ -f "$current/VERSION" ] && [ "$(tr -d '\r\n' < "$current/VERSION")" = "$version" ] && same_database; then
   printf 'Already installed: %s\n' "$version"
 else
   printf '[2/4] Downloading and verifying %s...\n' "$version"
@@ -244,7 +283,8 @@ else
   database_stage=$(mktemp -d "$(dirname "$database")/.epic-install.XXXXXXXX")
   candidate=$database_stage/epic.db
   maintenance=$contents/Epic.Database.Migrations
-  if [ -f "$database" ]; then
+  # If the recorded database disappears during download, let the copy fail.
+  if [ "$reuse_database" -eq 1 ] || [ -f "$database" ]; then
     run_with_activity 'Copying your database...' "$maintenance" copy "$database" "$candidate"
   fi
   run_with_activity 'Preparing your database...' "$maintenance" prepare "$candidate"
