@@ -15,7 +15,7 @@ import { enabledViews } from "./registry"
 import { pageNavigation, pageSection, resolvePage, useEpicRoutes, type EpicView, type Resolution, type ViewFeature } from "./routes"
 import type { ShellScopes } from "./scopes"
 import { RegisterViewPicker, type ViewPicker } from "../lib/view-picker"
-import { AppSelector, WorkspaceControls, WorkspaceDialogs } from "./workspace-controls"
+import { WorkspaceControls, WorkspaceDialogs } from "./workspace-controls"
 import { settingsHref } from "../features/workspace/routes"
 import { useWorkspaceLaunch } from "./workspace-launch"
 
@@ -131,8 +131,8 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
     <WorkspaceNavigation.Provider value={workspaceNavigation}><PageNavigation.Provider value={leavePage}>
     <PageHeaderControls.Provider value={<WorkspaceControls workspace={workspace} linkContext={linkContext} canLinkWorkspaces={launch.canLinkWorkspaces}
       selection={selection} blocked={blocked} showWorkspaceLinks={showWorkspaceLinks} displayControl={displayControl} />}>
-    <EpicChrome home={routes.active.home} navigation={navigation} settings={settings}
-      appSelector={<AppSelector views={views} active={routes.active.id} selectView={selectView} />} onNavigate={leavePage}>
+    <EpicChrome home={routes.active.home} modules={views} active={routes.active.id} navigation={navigation} settings={settings}
+      onSelectModule={view => view === routes.active.id ? leavePage(routes.active.home) : selectView(view)} onNavigate={leavePage}>
       {views.map(view => {
         const active = view.id === routes.active.id
         const hash = active ? routes.pageHash : routes.routes[view.id]

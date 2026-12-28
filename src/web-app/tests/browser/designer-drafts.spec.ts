@@ -1,5 +1,6 @@
 import { expect, type FrameLocator, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
+import { moduleTitle, openModuleHome, switchModule } from "./fixtures/modules"
 
 test.use({ viewport: { width: 1920, height: 1080 } })
 
@@ -11,21 +12,20 @@ for (const departure of ["view", "workspace"] as const) {
   test(`a Designer save that finishes after a ${departure} change leaves the current page in place`, { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
     await page.goto(`${designer}&holdScenarioSave`)
     const app = page.frameLocator("iframe")
-    const views = app.getByRole("combobox", { name: "Epic module" })
     await app.getByRole("button", { name: "Edit scenario" }).click()
     const draft = app.getByRole("dialog", { name: "Edit scenario" })
     await draft.getByLabel("Title", { exact: true }).fill("CRM renamed")
     await draft.getByRole("button", { name: "Save scenario", exact: true }).click()
     await expect(page.locator("html")).toHaveAttribute("data-held-scenario-save", "true")
-    await views.selectOption("index")
+    await switchModule(app, "index")
     await expect.poll(() => appHash(app)).toBe("#/index")
 
     if (departure === "view") {
       await releaseSave(page)
       await expect(app.locator("[data-epic-module=designer] [data-scenario=CRM]")).toHaveText("CRM renamed")
-      await expect(views).toHaveValue("index")
+      await expect(moduleTitle(app)).toHaveAccessibleName("Epic Index")
       expect(await appHash(app)).toBe("#/index")
-      await views.selectOption("designer")
+      await switchModule(app, "designer")
       await expect(app.getByRole("heading", { name: "CRM renamed", level: 1 })).toBeVisible()
       await expect(draft).toHaveCount(0)
       return
@@ -38,7 +38,7 @@ for (const departure of ["view", "workspace"] as const) {
     await guard.getByRole("button", { name: "Discard drafts" }).click()
     await expect(workspaces).toHaveText("Alpha")
     await releaseSave(page)
-    await views.selectOption("designer")
+    await switchModule(app, "designer")
     await expect(app.getByRole("combobox", { name: "Context definition" })).toHaveText("Select context definition")
     expect(await appHash(app)).toBe("#/designer")
     await expect(app.getByText("The requested context definition is unavailable.")).toHaveCount(0)
@@ -88,7 +88,7 @@ test("Designer keeps the page behind an open scenario editor out of reach", { ta
   await expect(app.getByRole("heading", { name: "MEZ", level: 1 })).toBeVisible()
 })
 
-test("Designer keeps an open scenario draft on Back and when the user keeps it on Epic home",{ tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+test("Designer keeps an open scenario draft on Back and when the user keeps it from the module menu",{ tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
   await page.goto(`${designer}&anotherContext&page=${encodeURIComponent("#/designer")}`)
   const app = page.frameLocator("iframe")
   const context = app.getByRole("combobox", { name: "Context definition" })
@@ -106,13 +106,13 @@ test("Designer keeps an open scenario draft on Back and when the user keeps it o
   await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.forward())
   await expect.poll(() => appHash(app)).toBe("#/designer/pricing")
 
-  await title.fill("Kept after Epic home")
-  await app.getByRole("link", { name: "Epic home" }).click()
+  await title.fill("Kept after the module menu")
+  await openModuleHome(app)
   const guard = app.getByRole("dialog", { name: "Discard drafts?" })
   await expect(guard).toContainText("Leaving this page discards the open draft in Designer.")
   await guard.getByRole("button", { name: "Keep drafts" }).click()
   expect(await appHash(app)).toBe("#/designer/pricing")
-  await expect(title).toHaveValue("Kept after Epic home")
+  await expect(title).toHaveValue("Kept after the module menu")
   await expect(context).toHaveText("GES Pricing")
   await draft.getByRole("button", { name: "Cancel", exact: true }).click()
   await expect(draft).toHaveCount(0)

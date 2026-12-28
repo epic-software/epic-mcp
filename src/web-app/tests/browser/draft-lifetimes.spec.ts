@@ -1,5 +1,6 @@
 import { expect, type FrameLocator, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
+import { showModule, switchModule, type ModuleId } from "./fixtures/modules"
 
 // The lifetime matrix of the drafts that a scope holds. Each kind of draft has a driver, and the kinds take the same
 // exits from the page that shows the draft: a view switch, a page link, Back, Forward and a workspace switch.
@@ -26,9 +27,9 @@ interface Driver {
   requirement: string
   url: string
   /** The view that shows the draft. */
-  view: string
+  view: ModuleId
   /** Another view, where a view switch goes. */
-  away: string
+  away: ModuleId
   /** The page a view switch comes back on when no draft is open. Left out when that is the page of the draft. */
   withoutDraft?: string
   /** Goes to the page of the draft and opens its editor. The page gets a history entry of its own, so Back has a page to go to. */
@@ -58,7 +59,6 @@ interface Driver {
 const hash = (app: FrameLocator) => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)
 const back = (app: FrameLocator) => app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.back())
 const forward = (app: FrameLocator) => app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.forward())
-const views = (app: FrameLocator) => app.getByRole("combobox", { name: "Epic module" })
 const workspaces = (app: FrameLocator) => app.getByRole("combobox", { name: "Switch workspace" })
 const guard = (app: FrameLocator) => app.getByRole("dialog", { name: "Discard drafts?" })
 
@@ -78,9 +78,9 @@ const workspaceSetup: Driver = {
   away: "index",
   // Setup shows on every page of the Workspace view, so the page before it is the Index view.
   async open(app) {
-    await views(app).selectOption("index")
+    await switchModule(app, "index")
     await expect.poll(() => hash(app)).toBe("#/index")
-    await views(app).selectOption("workspace")
+    await switchModule(app, "workspace")
     await expect(setupName(app)).toBeVisible()
   },
   fill: app => setupName(app).fill("Unfinished workspace"),
@@ -93,7 +93,7 @@ const workspaceSetup: Driver = {
   // Setup has no Cancel. Blank input is no draft.
   discard: app => setupName(app).fill(""),
   // Setup hides the page links of its view, so it has no page link exit. epic-app.spec.ts pins that the home link stays on setup.
-  async returnByLink(app) { await views(app).selectOption("workspace") },
+  returnByLink: app => showModule(app, "workspace"),
   asks: { "a workspace switch": "Switching workspaces discards the open draft in Workspace setup." },
   // Setup does not show again after a committed workspace change, so the browser sees that setup is left, not that the draft is gone.
   // shell-scopes.test.ts pins that the commit discards the draft.
@@ -191,9 +191,9 @@ const designerStep: Driver = {
   away: "workspace",
   // The Index view comes before Designer in history: Back from the scenario stays in Designer, the next Back leaves it.
   async open(app) {
-    await views(app).selectOption("index")
+    await switchModule(app, "index")
     await expect.poll(() => hash(app)).toBe("#/index")
-    await views(app).selectOption("designer")
+    await switchModule(app, "designer")
     await expect.poll(() => hash(app)).not.toBe("#/index")
     await scenarios(app).getByRole("button", { name: "External order", exact: true }).click()
     await expect.poll(() => hash(app)).toBe("#/designer/pricing/External%20order")
@@ -229,7 +229,7 @@ const designerStep: Driver = {
     await expect(scenarioHeading(app)).toHaveText("MEZ")
   },
   async returnByLink(app) {
-    await views(app).selectOption("designer")
+    await showModule(app, "designer")
     await scenarios(app).getByRole("button", { name: "External order", exact: true }).click()
     await expect(scenarioHeading(app)).toHaveText("External order")
   },
@@ -256,9 +256,9 @@ async function takeExit(app: FrameLocator, driver: Driver, exit: Exit, { open, a
   if (exit === "a view switch") {
     if (held) await driver.releaseChrome?.(app)
     const shown = await hash(app)
-    await views(app).selectOption(driver.away)
+    await switchModule(app, driver.away)
     await expect.poll(() => hash(app)).not.toBe(shown)
-    await views(app).selectOption(driver.view)
+    await switchModule(app, driver.view)
     // A view comes back on the page it showed, and Settings without a draft gives way to the page before it.
     // A held page comes back with its editor, which hides the chrome again: the draft on screen is then the sign that the view is back.
     const passed = open ? undefined : driver.withoutDraft
@@ -286,7 +286,7 @@ async function takeExit(app: FrameLocator, driver: Driver, exit: Exit, { open, a
     await prompt()
     if (kept) {
       await expect(workspaces(app)).not.toHaveText("Alpha")
-      if (held) await views(app).selectOption(driver.view)
+      if (held) await switchModule(app, driver.view)
     } else await expect(workspaces(app)).toHaveText("Alpha")
   }
 }

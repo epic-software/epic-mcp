@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
+import { moduleTitle, switchModule } from "./fixtures/modules"
 import type { DossierDraft, DossierRead } from "../../src/features/index/dossier-model"
 
 // Records the tools the app calls through the test host, in order.
@@ -298,7 +299,7 @@ test("Back to an index of the previous workspace keeps the selected workspace an
   await expect(app.getByRole("button", { name: "Create dossier" })).toHaveCount(0)
 })
 
-test("Back during a dossier draft waits for Save and then shows the saved dossier, and Epic home asks first", async ({ page }) => {
+test("Back during a dossier draft waits for Save and then shows the saved dossier, and the title link asks first", async ({ page }) => {
   const host = await interceptDossierWrites(page)
   await page.goto("/epic-app.html?guide&dossier&initial=research")
   const app = page.frameLocator("iframe[title=Epic]")
@@ -307,7 +308,7 @@ test("Back during a dossier draft waits for Save and then shows the saved dossie
   await expect.poll(hash).toBe("#/index/workspace-1/GUIDE")
   await app.getByRole("button", { name: "Create dossier" }).click()
   await app.getByLabel("Dossier title").fill("Saved after home")
-  await app.getByRole("link", { name: "Epic home", exact: true }).click()
+  await app.getByRole("link", { name: "Epic Index home", exact: true }).click()
   const guard = app.getByRole("dialog", { name: "Discard drafts?" })
   await guard.getByRole("button", { name: "Keep drafts" }).click()
   expect(await hash()).toBe("#/index/workspace-1/GUIDE")
@@ -324,7 +325,7 @@ test("Back during a dossier draft waits for Save and then shows the saved dossie
   await expect(app.getByRole("button", { name: "Edit dossier" })).toBeVisible()
   await expect(app.getByRole("button", { name: "Dashboard", exact: true })).toHaveCount(0)
   expect(await hash()).toBe("#/index")
-  await app.getByRole("link", { name: "Epic home", exact: true }).click()
+  await app.getByRole("link", { name: "Epic Index home", exact: true }).click()
   await expect(app.getByRole("button", { name: "Dashboard", exact: true })).toBeVisible()
 })
 
@@ -436,7 +437,7 @@ test("a failed default Workspace launch still lets the caller open Index", async
   await page.goto("/epic-app.html?view=workspace&views=workspace,index&noCatalog&deniedWorkspace")
   const app = page.frameLocator("iframe[title=Epic]")
   await expect(app.getByRole("alert")).toHaveText("Workspace access is not authorized.")
-  await app.getByRole("combobox", { name: "Epic module" }).selectOption("index")
+  await switchModule(app, "index")
   await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
   expect(await calls("index_catalog")).toBeGreaterThan(0)
 })
@@ -558,13 +559,12 @@ test("an active dossier batch completes while Index is hidden", { tag: "@require
   await dropFiles(page, ["Held.md", "Last.md"])
   const sent = async () => (await host.log()).uploads.map(upload => upload.fileName)
   await expect.poll(sent).toEqual(["Held.md"])
-  const modules = app.getByRole("combobox", { name: "Epic module" })
-  await modules.selectOption("workspace")
+  await switchModule(app, "workspace")
   await expect(app.getByRole("heading", { name: "Changes", exact: true })).toBeVisible()
   await host.release()
   await expect.poll(sent).toEqual(["Held.md", "Last.md"])
-  await expect(modules).toHaveValue("workspace")
-  await modules.selectOption("index")
+  await expect(moduleTitle(app)).toHaveAccessibleName("Epic Workspace")
+  await switchModule(app, "index")
   await expect(app.getByRole("list", { name: "Files to upload" })).toHaveCount(0)
 })
 
@@ -596,12 +596,11 @@ test("Designer discovery hydrates the selected workspace's repositories", { tag:
   })
   await page.goto("/epic-app.html?view=workspace&views=workspace,designer&workspaceEmpty")
   const app = page.frameLocator("iframe[title=Epic]")
-  const modules = app.getByRole("combobox", { name: "Epic module" })
-  await modules.selectOption("designer")
+  await switchModule(app, "designer")
   await app.getByRole("button", { name: "Refresh workspaces" }).click()
   await app.getByRole("combobox", { name: "Switch workspace" }).click()
   await app.getByRole("option", { name: "Discovered workspace" }).click()
-  await modules.selectOption("workspace")
+  await switchModule(app, "workspace")
   await expect(page.locator("body")).toHaveAttribute("data-scoped-workspace-read", discovered.id)
   await expect(app.getByRole("combobox", { name: "Repository", exact: true })).toHaveText("Discovered checkout")
 })

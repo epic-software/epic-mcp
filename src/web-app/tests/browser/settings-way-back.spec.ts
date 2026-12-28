@@ -1,5 +1,6 @@
 import { expect, type FrameLocator } from "@playwright/test"
 import { test } from "./fixtures/test"
+import { moduleTitle, switchModule } from "./fixtures/modules"
 
 // The way back from Settings to the page it was opened from. The other exits of a Settings draft are in draft-lifetimes.spec.ts.
 
@@ -11,7 +12,6 @@ const onFinding = `${app}&reviews&findingDraft&page=${encodeURIComponent(finding
 const hash = (frame: FrameLocator) => frame.locator("body").evaluate(body => body.ownerDocument.location?.hash)
 const gear = (frame: FrameLocator) => frame.getByRole("banner").getByRole("link", { name: "Settings", exact: true })
 const back = (frame: FrameLocator) => frame.getByRole("button", { name: "Back", exact: true })
-const modules = (frame: FrameLocator) => frame.getByRole("combobox", { name: "Epic module" })
 const guard = (frame: FrameLocator) => frame.getByRole("dialog", { name: "Discard drafts?" })
 const edit = (frame: FrameLocator) => frame.getByRole("checkbox", { name: "Ask before linking" })
 
@@ -40,18 +40,18 @@ for (const [name, way] of [["Back", back], ["the Settings icon", gear]] as const
     await frame.getByRole("button", { name: /Research brief/ }).click()
     await expect(frame.getByRole("heading", { name: "Research brief" })).toBeVisible()
     await openSettings(frame)
-    await expect(modules(frame)).toHaveValue("workspace")
+    await expect(moduleTitle(frame)).toHaveAccessibleName("Epic Workspace")
 
     await way(frame).click()
 
-    await expect(modules(frame)).toHaveValue("index")
+    await expect(moduleTitle(frame)).toHaveAccessibleName("Epic Index")
     await expect(frame.getByRole("heading", { name: "Research brief" })).toBeVisible()
   })
 
   test(`${name} asks before it discards an unsaved edit in Settings`, { tag }, async ({ page }) => {
     await page.goto(`${app}&initial=zulu`)
     const frame = page.frameLocator("iframe")
-    await modules(frame).selectOption("index")
+    await switchModule(frame, "index")
     await openSettings(frame)
     await edit(frame).check()
 
@@ -97,36 +97,36 @@ test("Back opens the list in the new workspace after a workspace change in Setti
   await expect.poll(() => hash(frame)).toBe("#/workspace/review")
 })
 
-test("the app selector reopens Workspace on its last page before Settings", { tag }, async ({ page }) => {
+test("Workspace in the module menu reopens it on its last page before Settings", { tag }, async ({ page }) => {
   await page.goto(onFinding)
   const frame = page.frameLocator("iframe")
   await expect(frame.getByRole("button", { name: "Open issue", exact: true })).toBeVisible()
   await openSettings(frame)
-  await modules(frame).selectOption("index")
+  await switchModule(frame, "index")
   await expect.poll(() => hash(frame)).toBe("#/index")
-  await modules(frame).selectOption("workspace")
+  await switchModule(frame, "workspace")
   await expect.poll(() => hash(frame)).toBe(finding)
 })
 
-test("the app selector opens the start page of Workspace when only Settings was open there", { tag }, async ({ page }) => {
+test("Workspace in the module menu opens its start page when only Settings was open there", { tag }, async ({ page }) => {
   await page.goto("/epic-app.html?view=index&views=index,workspace&twoWorkspaces&initial=zulu&workspaceDetails")
   const frame = page.frameLocator("iframe")
   await openSettings(frame)
-  await modules(frame).selectOption("index")
+  await switchModule(frame, "index")
   await expect.poll(() => hash(frame)).toBe("#/index")
-  await modules(frame).selectOption("workspace")
+  await switchModule(frame, "workspace")
   await expect.poll(() => hash(frame)).toBe("#/workspace/changes")
 })
 
-test("the app selector reopens Settings while it holds an unsaved edit", { tag }, async ({ page }) => {
+test("Workspace in the module menu reopens Settings while it holds an unsaved edit", { tag }, async ({ page }) => {
   await page.goto(onFinding)
   const frame = page.frameLocator("iframe")
   await expect(frame.getByRole("button", { name: "Open issue", exact: true })).toBeVisible()
   await openSettings(frame)
   await edit(frame).check()
-  await modules(frame).selectOption("index")
+  await switchModule(frame, "index")
   await expect.poll(() => hash(frame)).toBe("#/index")
-  await modules(frame).selectOption("workspace")
+  await switchModule(frame, "workspace")
   await expect.poll(() => hash(frame)).toBe("#/workspace/settings")
   await expect(edit(frame)).toBeChecked()
 })
