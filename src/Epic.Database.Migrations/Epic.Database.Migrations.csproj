@@ -9,6 +9,7 @@
     <!-- An installer must be able to start Epic with the same runtime before it prepares a database. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="Epic.ContractTests" />
+    <InternalsVisibleTo Include="Epic.Process.Tests" />
     <InternalsVisibleTo Include="Epic.Reviews.Tests" />
     <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />

@@ -14,7 +14,7 @@ public sealed class WirePayloadTests
     [Test]
     public async Task EpicOpen_CatalogOnlyHost_PublishesNoView(CancellationToken cancellationToken)
     {
-        await using ServerProcess host = await ServerProcess.StartAsync("workspace-catalog", Sut);
+        await using ServerProcess host = await ServerProcess.StartAsync("workspace-catalog", Sut, cancellationToken: cancellationToken);
         await WebPayload.CaptureAsync(host.Client, "epic_open", "no-view", new(), cancellationToken);
     }
 
@@ -25,7 +25,7 @@ public sealed class WirePayloadTests
     {
         string actions = readable ? "workspace.read,index.read" : "index.read";
         await using ServerProcess host = await ServerProcess.StartAsync("index,designer", Sut, seedCatalog: true,
-            extra: new() { ["MCP_ALLOWED_ACTIONS"] = actions });
+            extra: new() { ["MCP_ALLOWED_ACTIONS"] = actions }, cancellationToken: cancellationToken);
         CallToolResult opened = await host.Client.CallToolAsync("epic_open", new Dictionary<string, object?> { ["module"] = "index" },
             cancellationToken: cancellationToken);
         await WebPayload.MatchAsync("epic_open", scenario, opened, cancellationToken);
@@ -48,7 +48,7 @@ public sealed class WirePayloadTests
     public async Task Designer_CapturesTheWorkspacePickerCatalog(CancellationToken cancellationToken)
     {
         await using ServerProcess host = await ServerProcess.StartAsync("designer", Sut, seedCatalog: true,
-            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read,designer.read" });
+            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read,designer.read" }, cancellationToken: cancellationToken);
         await WebPayload.CaptureAsync(host.Client, "designer_workspace_list", "seeded", new(), cancellationToken);
     }
 
@@ -57,7 +57,7 @@ public sealed class WirePayloadTests
     {
         ClientCapabilities? capabilities = JsonSerializer.Deserialize<ClientCapabilities>(
             """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""");
-        await using ServerProcess host = await ServerProcess.StartAsync("index", Sut, seedCatalog: true, capabilities: capabilities);
+        await using ServerProcess host = await ServerProcess.StartAsync("index", Sut, seedCatalog: true, capabilities: capabilities, cancellationToken: cancellationToken);
         Dictionary<string, object?> scope = new() { ["workspaceId"] = CatalogSeed.Workspace, ["shortKey"] = "wire" };
         Dictionary<string, string> generated = new(StringComparer.OrdinalIgnoreCase);
         Guid uploadId = new("10000000-0000-0000-0000-000000000021");
@@ -141,7 +141,7 @@ public sealed class WirePayloadTests
         ClientCapabilities? capabilities = JsonSerializer.Deserialize<ClientCapabilities>(
             """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""");
         await using ServerProcess host = await ServerProcess.StartAsync("workspace,index,reviews,workspace-catalog", Sut,
-            seedCatalog: true, capabilities: capabilities);
+            seedCatalog: true, capabilities: capabilities, cancellationToken: cancellationToken);
         Dictionary<string, string> generated = new();
         var context = new { authority = "wire-tests", threadId = "thread", projectId = "project" };
         Task<JsonElement> Capture(string tool, string scenario, Dictionary<string, object?> arguments) =>
