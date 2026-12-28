@@ -20,7 +20,13 @@ Reviews selects the provider from each repository's Git origin. The connector su
 
 ## Codex CLI on Windows and Linux
 
-Start with an existing local Epic stdio registration. In `~/.codex/config.toml`, add this line under `[mcp_servers.epic]`, before any `[mcp_servers.epic.env]` table. If `env_vars` already exists, append the name to that list. Remove any literal token from the registration. [Codex forwards variables by name](https://developers.openai.com/codex/mcp/#configure-with-configtoml).
+Run `codex mcp list` to find the name of your local Epic stdio server. In `~/.codex/config.toml`, edit its **existing** `[mcp_servers.<server-name>]` table. The installer uses `[mcp_servers.epic]` by default. The [manual setup](client-setup.md) uses `[mcp_servers.epic-alpha]`.
+
+If you used the old Windows or Linux launcher, restore the original host `command` and `args` first. Keep `EPIC_DATABASE`, `MCP_MODULES` and other non-secret settings. The old launcher overwrites the token you enter below with the stored token.
+
+On Windows, changing the command leaves SecretStore settings unchanged. If you disabled password protection for Epic, check `Get-SecretStoreConfiguration` and [restore password authentication](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.secretstore/set-secretstoreconfiguration#-authentication) with `Set-SecretStoreConfiguration -Authentication Password -Interaction Prompt`. This affects the whole vault.
+
+Add this line alongside `command`, before any `[mcp_servers.<server-name>.env]` table. If `env_vars` already exists, append the name to that list. Remove any literal token from the registration. [Codex forwards variables by name](https://developers.openai.com/codex/mcp/#configure-with-configtoml).
 
 ```toml
 env_vars = ["EPIC_ADO_PAT"]
@@ -43,8 +49,8 @@ Repeat the launch for each session. The token stays out of shell history and con
 
 Ask the client to make a read-only request through Epic for data that requires authentication.
 
-- **Azure DevOps** — Call `workspace_work_item_read` with the `workItemId` of a known private work item. Check its title.
-- **GitHub** — With Reviews enabled, call `workspace_catalog` for the `workspaceId`, then `reviews_catalog` with that ID. Check for a known open pull request in a registered private repository and inspect any `loadError`. Listing local workspaces alone does not verify authentication.
+- **Pull requests (Azure DevOps or GitHub)** — With Reviews enabled, call `workspace_catalog` for the `workspaceId`, then `reviews_catalog` with that ID. Check for a known open pull request in a registered private repository and inspect any `loadError`. Listing local workspaces alone does not verify authentication.
+- **Azure DevOps work item reports** — With **Work Items (Read)**, call `workspace_work_item_read` with the `workItemId` of a known private work item. Check its title.
 
 ## Provider credential scopes
 
@@ -52,6 +58,12 @@ Workspace owns provider access for the host. Pull requests, repositories, commen
 
 ```powershell
 $env:EPIC_PROVIDER_CREDENTIAL_SCOPES = '<workspace-id>=https://github.com,<workspace-id>=https://dev.azure.com/<organization>'
+```
+
+For private repository discovery with Codex CLI, set the scopes in the same PowerShell session before launching Codex. Append `EPIC_PROVIDER_CREDENTIAL_SCOPES` to the server’s existing `env_vars` list so Epic receives both settings. For example, a GitHub registration can use this list.
+
+```toml
+env_vars = ["EPIC_GITHUB_TOKEN", "EPIC_PROVIDER_CREDENTIAL_SCOPES"]
 ```
 
 The endpoint is `https://github.com` or an Azure DevOps Services organization. Get the workspace ID from `workspace_catalog` in Reviews or `designer_workspace_list` in Designer. An approved GitHub endpoint gets `EPIC_GITHUB_TOKEN` and an approved Azure DevOps endpoint gets `EPIC_ADO_PAT`, so an approval covers every repository that token can read. The host does not start with an entry in another form, whichever modules are selected. The host log then names the variable and the position of the entry, never its value.

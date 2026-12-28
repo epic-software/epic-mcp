@@ -28,7 +28,7 @@ Start with an existing Epic stdio registration. This example uses an Azure DevOp
    account=$(/usr/bin/id -un)
    if ! EPIC_ADO_PAT=$(/usr/bin/security find-generic-password -a "$account" -s epic-ado-pat -w) ||
        [ -z "$EPIC_ADO_PAT" ]; then
-       printf '%s\n' 'Epic could not read a nonempty Azure DevOps token from Keychain.' >&2
+       printf '%s\n' 'Epic could not read a nonempty provider token from Keychain.' >&2
        exit 1
    fi
    export EPIC_ADO_PAT
@@ -82,6 +82,10 @@ Check that Keychain returns a nonempty value. This command reports whether the l
 ```
 
 Restart your client and [verify provider access](provider-access.md#verify-provider-access) with a read-only request for private data.
+
+## Upgrade a packaged host
+
+After a [macOS package update](macos-package.md), keep the client’s `command` pointing to the launcher. Put the new `Epic.Mcp.Host` path in the launcher’s `exec` line instead. Restart the client and repeat the [private provider check](provider-access.md#verify-provider-access).
 
 ## Rotate an existing token
 
