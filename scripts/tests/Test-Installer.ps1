@@ -357,12 +357,47 @@ try {
   Assert-Failure 'Database preparation failed' { & $installer -Database $future }
   if ((Get-FileHash -LiteralPath $future -Algorithm SHA256).Hash -ne $futureHash) { throw 'Failed migration changed the original database.' }
   Assert-Preserved $databaseHash
-  & $installer
+
+  $record = Join-Path $installed 'DATABASE'
+  $originalRecord = [IO.File]::ReadAllText($record)
+  $customDatabase = $env:EPIC_DATABASE
+  $env:EPIC_DATABASE = $null
+  Remove-Item -LiteralPath $record
+  Assert-Failure '-Database' { & $installer }
+  $missing = Join-Path $root 'missing.db'
+  foreach ($invalid in '', 'relative.db', "$customDatabase`nextra", $missing) {
+    [IO.File]::WriteAllText($record, $invalid)
+    Assert-Failure '-Database' { & $installer }
+  }
+  if (Test-Path -LiteralPath $missing) { throw 'Update recreated the missing database.' }
+  $env:EPIC_DATABASE = $customDatabase
+  Assert-Preserved $databaseHash
+  [IO.File]::WriteAllText($record, $originalRecord)
+
+  $env:EPIC_DATABASE = $null
+  $updated = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
+  if (-not $updated.Contains("EPIC_DATABASE=" + $customDatabase.Replace("'", "''"))) { throw 'Update changed the registration command.' }
+  if ([IO.File]::ReadAllText($record).Trim() -cne $customDatabase) { throw 'Update changed the recorded database.' }
+  if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Epic/epic.db')) { throw 'Update created the default database.' }
+  $env:EPIC_DATABASE = $customDatabase
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'v0.0.2') { throw 'Update did not activate.' }
   $backups = @(Get-ChildItem -LiteralPath (Split-Path $env:EPIC_DATABASE -Parent) -Filter 'epic.db.previous-*')
   if ($backups.Count -ne 1 -or (Get-FileHash -LiteralPath $backups[0].FullName -Algorithm SHA256).Hash -ne $databaseHash) { throw 'Update did not retain the previous database.' }
   Assert-Failure 'mutually exclusive' { & $installer -Beta -Version 'v0.0.1' }
+
+  $localData = $env:LOCALAPPDATA
+  $env:LOCALAPPDATA = Join-Path $root 'fresh'
+  $env:EPIC_DATABASE = $null
+  & $installer
+  if (-not (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Epic/epic.db') -PathType Leaf)) { throw 'Fresh install missed the default database.' }
+  $env:LOCALAPPDATA = $localData
+  $env:EPIC_DATABASE = $customDatabase
+  $override = Join-Path $root 'override.db'
+  [IO.File]::WriteAllText($record, '')
+  & $installer -Database $override
+  if ([IO.File]::ReadAllText($record).Trim() -cne $override) { throw 'The database argument did not override the environment.' }
   & $installer -Beta
+  if ([IO.File]::ReadAllText($record).Trim() -cne $customDatabase) { throw 'EPIC_DATABASE did not override the recorded path.' }
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'v0.0.3-beta.101') { throw 'Beta did not select the highest published beta across pages.' }
   if ($source -cnotmatch '(?m)^\$manifestPolicy = ''required''') { throw 'The verification fixture did not enable enforcement.' }
   if ([IO.File]::ReadAllText($rolloutInstaller) -cmatch '(?m)^\$manifestPolicy = ''rollout''') {
