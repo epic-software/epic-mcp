@@ -29,7 +29,11 @@ public static class ModuleHost
 
             IHostApplicationBuilder builder = uiEndpoint is null && dashboard is null
                 ? Microsoft.Extensions.Hosting.Host.CreateApplicationBuilder(args)
-                : WebApplication.CreateBuilder(args);
+                : WebApplication.CreateBuilder(new WebApplicationOptions
+                {
+                    Args = args,
+                    ContentRootPath = dashboardMode ? AppContext.BaseDirectory : null
+                });
             if (builder is WebApplicationBuilder web)
             {
                 web.WebHost.PreferHostingUrls(false);

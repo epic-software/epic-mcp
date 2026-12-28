@@ -1,14 +1,20 @@
 import assert from "node:assert/strict"
-import { execFileSync, spawn } from "node:child_process"
+import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { delimiter, dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 import { DatabaseSync } from "node:sqlite"
+import { setTimeout as delay } from "node:timers/promises"
 
 const [, , action, database, bin] = process.argv
 const organization = "99b7162e-af26-46ca-90bf-1c4b4363538a"
 const selected = "10000000-0000-0000-0000-000000000002"
+
+const windows = process.platform === "win32"
+const command = windows ? [process.env.ComSpec, "/d", "/c", "epic"] : ["epic"]
+const cwd = dirname(database)
 
 if (action === "seed") {
   const db = new DatabaseSync(database)
@@ -23,26 +29,50 @@ if (action === "seed") {
 } else {
   assert.equal(action, "launch")
   const override = join(dirname(database), "override.db")
-  const windows = process.platform === "win32"
   const migrations = join(bin, "../current/Epic.Database.Migrations" + (windows ? ".exe" : ""))
   execFileSync(migrations, ["prepare", override])
-  await launch(undefined, "workspace")
-  await launch(override, "setup")
-}
-
-async function launch(override, mode) {
-  const env = { ...process.env, PATH: bin + delimiter + process.env.PATH }
-  env.EPIC_DASHBOARD_NO_BROWSER = "1"
+  const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, EPIC_DASHBOARD_NO_BROWSER: "1" }
   delete env.EPIC_DATABASE
   delete env.MCP_MODULES
-  if (override) env.EPIC_DATABASE = override
-  const windows = process.platform === "win32"
-  const command = windows ? [process.env.ComSpec, "/d", "/c", "epic", "dashboard"] : ["epic", "dashboard"]
+
+  function run(...args) {
+    const result = spawnSync(command[0], [...command.slice(1), ...args], { env, cwd, encoding: "utf8", timeout: 15000 })
+    if (result.error) throw result.error
+    return result
+  }
+  for (const args of [["--help"], ["dashboard", "--help"], ["dashbord"], ["dashboard", "extra"]]) {
+    const result = run(...args)
+    assert.equal(result.status, args.includes("--help") ? 0 : 2)
+    assert.match(result.stdout, /Usage: epic dashboard/)
+  }
+
+  const settings = join(cwd, "appsettings.json")
+  writeFileSync(settings, '{"AllowedHosts":"localhost;backend.example.org"}')
+  await launch(env, database, "workspace")
+
+  const record = join(bin, "../current/DATABASE")
+  const original = readFileSync(record)
+  try {
+    unlinkSync(record)
+    for (const contents of [undefined, "", "relative.db", database + "\nextra"]) {
+      if (contents !== undefined) writeFileSync(record, contents)
+      const result = run("dashboard")
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /Restore .*DATABASE.*EPIC_DATABASE/)
+    }
+    writeFileSync(settings, "{")
+    await launch({ ...env, EPIC_DATABASE: override }, override, "setup")
+  } finally {
+    writeFileSync(record, original)
+  }
+}
+
+async function launch(env, expectedDatabase, mode) {
   // A headless browser opener can echo the private link to stderr.
-  const child = spawn(command[0], command.slice(1), { env, cwd: dirname(database), stdio: ["ignore", "pipe", "ignore"] })
+  const child = spawn(command[0], [...command.slice(1), "dashboard"], { env, cwd, stdio: ["ignore", "pipe", "ignore"] })
   const closed = once(child, "close")
   const signal = AbortSignal.timeout(60000)
-  let url
+  let url, view
   try {
     let reportedDatabase
     const output = createInterface({ input: child.stdout, signal })
@@ -54,7 +84,15 @@ async function launch(override, mode) {
       }
     }
     assert(url, "Installed dashboard did not start")
-    assert.equal(reportedDatabase, override ?? database)
+    assert.equal(reportedDatabase, expectedDatabase)
+    const shell = await fetch(url, { signal })
+    assert.equal(shell.status, 200)
+    const html = await shell.text()
+    view = new URL(html.match(/data-view-url="([^"]+)"/)[1])
+    assert.notEqual(view.port, url.port)
+    const frame = await fetch(view, { signal })
+    assert.equal(frame.status, 200)
+    await frame.body.cancel()
     const response = await fetch(new URL("/launch", url), {
       method: "POST", signal, body: "{}",
       headers: { Origin: url.origin, "Content-Type": "application/json", "X-Epic-Bridge": url.hash.slice("#key=".length) },
@@ -62,7 +100,7 @@ async function launch(override, mode) {
     assert.equal(response.status, 200)
     const entry = (await response.json()).structuredContent.workspaceEntry
     assert.equal(entry.mode, mode)
-    if (!override) {
+    if (mode === "workspace") {
       assert.equal(entry.workspace.id, selected)
       assert.equal(entry.selectionSource, "recent")
     }
@@ -77,11 +115,22 @@ async function launch(override, mode) {
     }
     await closed
   }
-  // A pooled HTTP socket can reset after shutdown. Probe the listener with a new connection.
-  const probe = createConnection({ host: url.hostname, port: Number(url.port) })
-  try {
-    await assert.rejects(once(probe, "connect"), { code: "ECONNREFUSED" })
-  } finally {
-    probe.destroy()
+  await Promise.all([waitForShutdown(url), waitForShutdown(view)])
+}
+
+async function waitForShutdown({ hostname, port }) {
+  // Windows can briefly accept connections after the launcher exits.
+  const signal = AbortSignal.timeout(3000)
+  while (true) {
+    const probe = createConnection({ host: hostname, port: Number(port), signal })
+    try {
+      await once(probe, "connect")
+    } catch (error) {
+      if (error.code === "ECONNREFUSED") return
+      throw error
+    } finally {
+      probe.destroy()
+    }
+    await delay(25, undefined, { signal })
   }
 }

@@ -316,7 +316,9 @@ try {
 
     const launcher = readFileSync(binCommand)
     writeFileSync(binCommand, "# unrelated command\n")
-    assert.match(run({}, undefined, ["--client", "skip"]), /An existing command is already at/)
+    const fallback = run({}, undefined, ["--client", "skip"])
+    assert.match(fallback, /An existing command is already at/)
+    assert(fallback.includes(`run ${quote(join(current, "Epic.Mcp.Host"))} dashboard.`))
     assert.equal(readFileSync(binCommand, "utf8"), "# unrelated command\n")
     writeFileSync(binCommand, launcher)
   }

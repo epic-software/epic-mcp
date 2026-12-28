@@ -1,5 +1,15 @@
 using Epic.Mcp.Host;
 
+if (args is ["--epic-cli", ..])
+{
+    args = args[1..];
+    if (args is not ["dashboard"])
+    {
+        Console.WriteLine("Usage: epic dashboard");
+        return args is [] or ["--help" or "-h"] or ["dashboard", "--help" or "-h"] ? 0 : 2;
+    }
+}
+
 bool dashboard = args is ["dashboard"];
 return await ModuleHost.RunAsync(dashboard ? [] : args, () =>
 {
@@ -9,10 +19,15 @@ return await ModuleHost.RunAsync(dashboard ? [] : args, () =>
     }
     if (dashboard && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("EPIC_DATABASE")))
     {
-        var installedDatabase = Path.Combine(AppContext.BaseDirectory, "DATABASE");
-        if (File.Exists(installedDatabase))
+        string directory = AppContext.BaseDirectory;
+        string record = Path.Combine(directory, "DATABASE");
+        if (File.Exists(Path.Combine(directory, "VERSION")))
         {
-            Environment.SetEnvironmentVariable("EPIC_DATABASE", File.ReadAllText(installedDatabase).TrimEnd('\r', '\n'));
+            Environment.SetEnvironmentVariable("EPIC_DATABASE", ReadInstalledDatabase(record));
+        }
+        else if (File.Exists(record))
+        {
+            Environment.SetEnvironmentVariable("EPIC_DATABASE", File.ReadAllText(record).TrimEnd('\r', '\n'));
         }
     }
     var configuration = Environment.GetEnvironmentVariable("MCP_MODULES")
@@ -28,3 +43,20 @@ return await ModuleHost.RunAsync(dashboard ? [] : args, () =>
     var defaultModule = Environment.GetEnvironmentVariable("MCP_DEFAULT_MODULE")?.Trim();
     return ModuleComposition.Create(backend, ModuleCatalog.ForApp(enabled, defaultModule));
 }, dashboard);
+
+static string ReadInstalledDatabase(string record)
+{
+    const string recovery = "Restore the installation's DATABASE file and database, or set EPIC_DATABASE to the absolute database path.";
+    try
+    {
+        if (File.ReadAllLines(record) is [string path] && Path.IsPathFullyQualified(path) && File.Exists(path))
+        {
+            return path;
+        }
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+    {
+        throw new ModuleException("MOD020", recovery, error);
+    }
+    throw new ModuleException("MOD020", recovery);
+}

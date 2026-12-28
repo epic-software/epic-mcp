@@ -331,7 +331,7 @@ if [ ! -f "$current/dashboard-host.js" ]; then
   echo 'This installed Epic release does not include the dashboard.' >&2
   exit 1
 fi
-exec "$current/Epic.Mcp.Host" "$@"
+exec "$current/Epic.Mcp.Host" --epic-cli "$@"
 """
 if bin_dir.is_symlink():
     sys.exit(f"Epic command directory is a symbolic link: {bin_dir}")
@@ -378,7 +378,7 @@ else:
     print(f"Open a new terminal and run epic dashboard. Installed command: {command}")
 PYTHON
   then
-    printf 'Epic is installed. To open the dashboard, run "%s/Epic.Mcp.Host" dashboard.\n' "$current" >&2
+    python3 -c 'import shlex, sys; print(f"Epic is installed. To open the dashboard, run {shlex.quote(sys.argv[1])} dashboard.")' "$current/Epic.Mcp.Host" >&2
   fi
 fi
 

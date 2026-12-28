@@ -95,6 +95,18 @@ function Invoke-InstallStep([string]$Activity, [scriptblock]$Action) {
   }
 }
 
+function Send-UserEnvironmentChanged {
+  if (-not ('Epic.EnvironmentChange' -as [type])) {
+    Add-Type -Namespace Epic -Name EnvironmentChange -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint message, System.IntPtr wParam,
+    string setting, uint flags, uint timeout, out System.IntPtr result);
+'@
+  }
+  $result = [IntPtr]::Zero
+  [void][Epic.EnvironmentChange]::SendMessageTimeout([IntPtr]0xffff, 0x001a, [IntPtr]::Zero, 'Environment', 2, 1000, [ref]$result)
+}
+
 function Install-EpicCommand {
   $bin = Join-Path $base 'bin'
   $command = Join-Path $bin 'epic.cmd'
@@ -108,7 +120,7 @@ if not exist "%~dp0..\current\dashboard-host.js" (
   echo This installed Epic release does not include the dashboard. 1>&2
   exit /b 1
 )
-"%~dp0..\current\Epic.Mcp.Host.exe" %*
+"%~dp0..\current\Epic.Mcp.Host.exe" --epic-cli %*
 '@
   $launcher = ($launcher -replace '\r?\n', "`r`n") + "`r`n"
   if ($bin.Contains(';')) { throw "The Epic bin path contains the Windows PATH separator: $bin" }
@@ -140,16 +152,7 @@ if not exist "%~dp0..\current\dashboard-host.js" (
       $updatedPath = if (-not $userPath) { $bin } elseif ($userPath.EndsWith(';')) { $userPath + $bin } else { $userPath + ';' + $bin }
       Set-ItemProperty -LiteralPath $environmentKey -Name Path -Value $updatedPath -Type $kind
       if ($registry -is [Microsoft.Win32.RegistryKey]) {
-        # Notify Explorer so new terminals see the updated user environment.
-        if (-not ('Epic.EnvironmentChange' -as [type])) {
-          Add-Type -Namespace Epic -Name EnvironmentChange -MemberDefinition @'
-[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-public static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint message, System.IntPtr wParam,
-    string setting, uint flags, uint timeout, out System.IntPtr result);
-'@
-        }
-        $result = [IntPtr]::Zero
-        [void][Epic.EnvironmentChange]::SendMessageTimeout([IntPtr]0xffff, 0x001a, [IntPtr]::Zero, 'Environment', 2, 1000, [ref]$result)
+        Send-UserEnvironmentChanged
       }
     }
   }
