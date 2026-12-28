@@ -46,7 +46,7 @@ installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/
 
 Open a new terminal and run `epic dashboard` to open Epic in your browser. Check the printed database path. A nonempty `EPIC_DATABASE` overrides the recorded installation path. Unset it to return to the installed database. Updates reuse the recorded path unless you set that variable or pass `--database` (PowerShell `-Database`), which takes priority over both. A fresh install defaults to the local Epic database.
 
-The dashboard restores the last workspace selected for this installation when available. Keep the link private and press Ctrl+C in the terminal to stop the dashboard.
+The dashboard restores the last workspace selected for this installation when available. Set `EPIC_DASHBOARD_NO_BROWSER=1` to print the link without opening a browser. Keep the link private and press Ctrl+C in the terminal to stop the dashboard.
 
 For [management](docs/security-configuration.md), launch the installed `current/Epic.Mcp.Host` (`Epic.Mcp.Host.exe` on Windows) without the `dashboard` argument. Set `EPIC_DATABASE` to the same absolute path, `MCP_MODULES=reviews,index,workspace-catalog`, `MCP_UI_URL=http://127.0.0.1:5050` and `MCP_UI_TOKEN` to a private random token of at least 32 characters in that host’s environment. Open that URL and enter the token. Workspace deletion, in builds that include it, uses this separate listener. The dashboard ignores `MCP_UI_URL`.
 

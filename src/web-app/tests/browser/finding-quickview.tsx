@@ -247,7 +247,7 @@ function Quickview() {
   const detail = route?.record?.kind === "Finding" ? findingDetail(liveModel, route.record.id) : null
   const feed: ReviewPageFeed = { model: liveModel, detailStatus: "ready", retryDetail: async () => {},
     overviewLoading: false, loadError: false, refreshFailedAfterDecision: false, refresh: async () => {}, hasMore: false, loadMore: async () => {},
-    decideFlag: async () => { throw new Error("Unexpected decision") }, decisionAttempts: {}, readDetail,
+    readDetail,
     postComment,
     readIssueTarget, openIssue, readIssueAttempts }
   return <>

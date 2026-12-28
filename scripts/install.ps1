@@ -20,22 +20,10 @@ $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToSt
 if ($arch -ne 'X64') { throw "Unsupported Windows architecture: $arch" }
 $base = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'EpicMcp'))
 $current = Join-Path $base 'current'
-$databaseFile = Join-Path $current 'DATABASE'
-if (-not $Database -and (Test-Path -LiteralPath $databaseFile -PathType Leaf)) {
-  $Database = [IO.File]::ReadAllText($databaseFile).TrimEnd("`r", "`n")
-}
-if (-not $Database) { $Database = Join-Path $env:LOCALAPPDATA 'Epic/epic.db' }
-if ($Database -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])') { throw 'EPIC_DATABASE must be an absolute path.' }
-$Database = [IO.Path]::GetFullPath($Database)
-if ($Database.StartsWith($base + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $Database -eq $base) {
-  throw 'Keep EPIC_DATABASE outside the EpicMcp installation directory so updates can replace binaries safely.'
-}
 $lock = Join-Path $base '.install-lock'
 $stage = Join-Path $base ('.install-' + [Guid]::NewGuid().ToString('N'))
 $backup = Join-Path $base ('.previous-' + [Guid]::NewGuid().ToString('N'))
-$databaseStage = Join-Path ([IO.Path]::GetDirectoryName($Database)) ('.epic-install-' + [Guid]::NewGuid().ToString('N'))
-$candidate = Join-Path $databaseStage 'epic.db'
-$databaseBackup = $Database + '.previous-' + [Guid]::NewGuid().ToString('N')
+$databaseStage = $null
 
 function Remove-InstallDirectory([string]$Path, [string]$Parent) {
   $resolved = [IO.Path]::GetFullPath($Path)
@@ -288,6 +276,38 @@ $oldMoved = $false
 $databaseMoved = $false
 $newDatabaseMoved = $false
 try {
+  $databaseFile = Join-Path $current 'DATABASE'
+  $recordedDatabase = $null
+  $hasInstallation = Test-Path -LiteralPath $current
+  if ($hasInstallation) {
+    try {
+      $lines = [IO.File]::ReadAllLines($databaseFile, [Text.UTF8Encoding]::new($false, $true))
+      if ($lines.Length -eq 1 -and -not $lines[0].Contains([char]0)) { $recordedDatabase = $lines[0] }
+    }
+    catch {
+      if (-not $Database) { throw "Cannot read $databaseFile. Restore it or rerun with -Database C:\path\epic.db." }
+    }
+  }
+
+  $reuseDatabase = $hasInstallation -and -not $Database
+  if ($reuseDatabase) {
+    if (-not $recordedDatabase) { throw "Invalid database record in $databaseFile. Restore it or rerun with -Database C:\path\epic.db." }
+    $Database = $recordedDatabase
+  }
+  elseif (-not $Database) { $Database = Join-Path $env:LOCALAPPDATA 'Epic/epic.db' }
+
+  if ($Database -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])') { throw 'EPIC_DATABASE must be an absolute path. Rerun with -Database C:\path\epic.db.' }
+  $Database = [IO.Path]::GetFullPath($Database)
+  if ($Database.StartsWith($base + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $Database -eq $base) {
+    throw 'Keep EPIC_DATABASE outside the EpicMcp installation directory so updates can replace binaries safely.'
+  }
+  if ($reuseDatabase -and -not [IO.File]::Exists($Database)) {
+    throw "Recorded database not found: $Database. Restore it or rerun with -Database C:\path\epic.db."
+  }
+  $databaseStage = Join-Path ([IO.Path]::GetDirectoryName($Database)) ('.epic-install-' + [Guid]::NewGuid().ToString('N'))
+  $candidate = Join-Path $databaseStage 'epic.db'
+  $databaseBackup = $Database + '.previous-' + [Guid]::NewGuid().ToString('N')
+
   $stableTag = 'v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}'
   if ($Version -and $Beta) { throw '-Beta and -Version are mutually exclusive.' }
   if ($Version -and $Version -cnotmatch "^(?:main-[0-9]+-[0-9]+|$stableTag(?:-beta\.[1-9][0-9]*)?)$") { throw 'Version must be a stable, beta, or legacy main release tag.' }
@@ -314,8 +334,7 @@ try {
   }
   $versionFile = Join-Path $current 'VERSION'
   $upToDate = (Test-Path -LiteralPath $versionFile) -and (Get-Content -LiteralPath $versionFile -Raw).Trim() -eq $Version -and
-    (Test-Path -LiteralPath $databaseFile) -and (Get-Content -LiteralPath $databaseFile -Raw).Trim() -eq $Database -and
-    (Test-Path -LiteralPath $Database -PathType Leaf)
+    $recordedDatabase -eq $Database -and (Test-Path -LiteralPath $Database -PathType Leaf)
   if ($upToDate) { Write-Host "Already installed: $Version" }
   else {
     Write-Host "[2/4] Downloading and verifying $Version..."
@@ -362,7 +381,7 @@ try {
     New-Item -ItemType Directory -Force -Path $databaseStage | Out-Null
     $maintenance = Join-Path $contents 'Epic.Database.Migrations.exe'
     Invoke-InstallStep 'Preparing your database...' {
-      if (Test-Path -LiteralPath $Database -PathType Leaf) {
+      if ($reuseDatabase -or (Test-Path -LiteralPath $Database -PathType Leaf)) {
         & $maintenance copy $Database $candidate
         if ($LASTEXITCODE) { throw 'Database copy failed. The active installation was kept.' }
       }
@@ -481,7 +500,7 @@ try {
 finally {
   try {
     Remove-InstallDirectory $stage $base
-    Remove-InstallDirectory $databaseStage ([IO.Path]::GetDirectoryName($Database))
+    if ($databaseStage) { Remove-InstallDirectory $databaseStage ([IO.Path]::GetDirectoryName($Database)) }
   }
   finally { Remove-InstallDirectory $lock $base }
 }

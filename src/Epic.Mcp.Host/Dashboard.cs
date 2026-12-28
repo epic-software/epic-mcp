@@ -64,6 +64,11 @@ internal sealed class Dashboard : IAsyncDisposable
         var url = $"{Origin(_hostListener)}/#key={_token}";
         Console.WriteLine($"Database: {EpicDatabase.ResolvePath()}");
         Console.WriteLine($"Epic dashboard: {url}");
+        if (Environment.GetEnvironmentVariable("EPIC_DASHBOARD_NO_BROWSER") == "1")
+        {
+            return;
+        }
+
         try
         {
             using var browser = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

@@ -87,7 +87,7 @@ function run(extra = {}, expected, args = [], source = installer) {
     mv() { if [ "\${FAIL_ACTIVATION:-0}" = 1 ] && [ "\${1##*/}" = contents ]; then echo 'Injected activation failure' >&2; return 1; fi; command mv "$@"; }
     ${source}
   `
-  const result = spawnSync(shell, ["-c", command, "install.sh", ...args], { cwd: root, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
+  const result = spawnSync(shell, ["-s", "--", ...args], { input: command, cwd: root, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
   const output = result.stdout + result.stderr
   if (expected) {
     assert.notEqual(result.status, 0, output)
@@ -391,13 +391,36 @@ try {
   run({ EPIC_DATABASE: posix(future) }, /schema|migration/i)
   assert.equal(hash(future), futureHash)
   preserved(previousHash)
+  const record = join(current, "DATABASE")
+  const defaultDatabase = join(localData, "Epic", "epic.db")
+  const noOverride = { EPIC_DATABASE: undefined }
+  const originalRecord = readFileSync(record)
+  rmSync(record)
+  run(noOverride, /--database/)
+  for (const invalid of ["", "relative.db", posix(database) + "\nextra", posix(join(root, "missing.db"))]) {
+    writeText(record, invalid)
+    run(noOverride, /--database/)
+    preserved(previousHash)
+  }
+  assert(!existsSync(join(root, "missing.db")))
+  writeFileSync(record, originalRecord)
+
   // An installation made before the installer set a umask is open to other users. The update closes it.
   if (checksModes) {
     chmodSync(base, 0o755)
     chmodSync(database, 0o644)
   }
-  run({ EPIC_DATABASE: undefined })
-  assert.equal(readFileSync(join(current, "DATABASE"), "utf8").trim(), posix(database))
+  const updated = run(noOverride)
+  assert(updated.includes(quote(`EPIC_DATABASE=${posix(database)}`)))
+  assert.equal(readFileSync(record, "utf8").trim(), posix(database))
+  assert(!existsSync(defaultDatabase))
+  if (process.platform === "linux") {
+    const registration = readFileSync(join(root, "claude-args"), "utf8").split("\n")
+    assert(registration.includes(`EPIC_DATABASE=${database}`))
+  }
+  const reopened = new DatabaseSync(database, { readOnly: true })
+  assert.equal(reopened.prepare("SELECT Name FROM Workspaces WHERE Code = 'SECOND'").get().Name, "Second")
+  reopened.close()
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), state.version)
   const backups = readdirSync(dirname(database)).filter(file => file.startsWith("epic.db.previous-"))
   assert.equal(backups.length, 1)
@@ -406,7 +429,17 @@ try {
   if (process.platform !== "win32") {
     execFileSync(process.execPath, [dashboard, "launch", database, join(base, "bin")], { env, stdio: "inherit" })
   }
+
+  const fresh = join(root, "fresh")
+  run({ ...noOverride, XDG_DATA_HOME: posix(fresh) })
+  assert(existsSync(join(fresh, "Epic", "epic.db")))
+  const override = join(root, "override.db")
+  writeText(record, "")
+  run({}, undefined, ["--database", posix(override)])
+  assert.equal(readFileSync(record, "utf8").trim(), posix(override))
+  assert(existsSync(override))
   run({}, undefined, ["--beta"])
+  assert.equal(readFileSync(record, "utf8").trim(), posix(database))
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "v0.0.3-beta.101")
   let finalVersion = "v0.0.3-beta.101"
   if (/^manifest_policy=rollout$/m.test(rolloutInstaller)) {

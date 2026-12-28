@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent } from "react"
+import { createElement, useEffect, useMemo, useState, type ComponentType, type MouseEvent, type ReactNode } from "react"
 import createDOMPurify from "dompurify"
 import { marked } from "marked"
 
@@ -28,18 +28,48 @@ if (purifier.isSupported) {
   })
 }
 
-export function Markdown({ markdown, emptyMessage, openLink }: {
+function renderSanitizedNode(node: Node, key: number, MermaidDiagram: MarkdownDiagram | undefined): ReactNode {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent
+  if (!(node instanceof HTMLElement)) return null
+
+  if (MermaidDiagram && node.localName === "pre") {
+    const code = node.querySelector(":scope > code.language-mermaid")
+    const source = code?.textContent
+    if (source?.trim()) return <MermaidDiagram key={`${key}:${source}`} source={source} />
+  }
+
+  // DOMPurify has already limited these to the Markdown attribute allowlist.
+  const props: Record<string, string | number> = { key }
+  for (const { name, value } of node.attributes) props[name === "class" ? "className" : name] = value
+  const children = Array.from(node.childNodes, (child, index) => renderSanitizedNode(child, index, MermaidDiagram))
+  return createElement(node.localName, props, ...children)
+}
+
+type MarkdownDiagram = ComponentType<{ source: string }>
+
+export function Markdown({ markdown, emptyMessage, openLink, MermaidDiagram }: {
   markdown: string
   emptyMessage: string
   /** Opens an HTTP or HTTPS link through the MCP host. Without one, the reader gets the URL to copy. */
   openLink: ((url: string) => Promise<void>) | undefined
+  MermaidDiagram?: MarkdownDiagram | undefined
 }) {
-  const html = useMemo(() => purifier.isSupported ? purifier.sanitize(marked.parse(markdown, { async: false, renderer }), {
-    ALLOWED_TAGS: ["a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
-      "li", "ol", "p", "pre", "span", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul"],
-    ALLOWED_ATTR: ["href", "title", "align", "start", "class"],
-    ALLOW_DATA_ATTR: false,
-  }).trim() : "", [markdown])
+  const content = useMemo(() => {
+    if (!purifier.isSupported) return ""
+    const html = purifier.sanitize(marked.parse(markdown, { async: false, renderer }), {
+      ALLOWED_TAGS: ["a", "blockquote", "br", "code", "del", "em", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
+        "li", "ol", "p", "pre", "span", "strong", "table", "tbody", "td", "th", "thead", "tr", "ul"],
+      ALLOWED_ATTR: ["href", "title", "align", "start", "class"],
+      ALLOW_DATA_ATTR: false,
+    }).trim()
+    if (!html || !MermaidDiagram) return html
+
+    // Only diagram readers need React children. Parse the sanitized HTML in a detached template
+    // so block whitespace is preserved and React can own every mounted diagram and disclosure.
+    const template = document.createElement("template")
+    template.innerHTML = html
+    return Array.from(template.content.childNodes, (node, index) => renderSanitizedNode(node, index, MermaidDiagram))
+  }, [markdown, MermaidDiagram])
   const [blockedUrl, setBlockedUrl] = useState<string>()
   const [linkError, setLinkError] = useState<string>()
 
@@ -68,10 +98,13 @@ export function Markdown({ markdown, emptyMessage, openLink }: {
     } catch { setBlockedUrl(url) }
   }
 
-  if (!html) return <p className="text-sm text-muted-foreground">{emptyMessage}</p>
+  if (!content.length) return <p className="text-sm text-muted-foreground">{emptyMessage}</p>
+  const linkEvents = { onClick: followLink, onAuxClick: followLink }
   return <>
-    {/* biome-ignore lint/security/noDangerouslySetInnerHtml: DOMPurify sanitizes the marked output before rendering the preview. */}
-    <div className="markdown-content" onClick={followLink} onAuxClick={followLink} dangerouslySetInnerHTML={{ __html: html }} />
+    {typeof content === "string"
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: DOMPurify sanitizes the Marked output.
+      ? <div className="markdown-content" {...linkEvents} dangerouslySetInnerHTML={{ __html: content }} />
+      : <div className="markdown-content" {...linkEvents}>{content}</div>}
     {linkError && <p role="alert" className="text-xs text-destructive">{linkError}</p>}
     {blockedUrl && <ExternalLinkFallback url={blockedUrl} />}
   </>

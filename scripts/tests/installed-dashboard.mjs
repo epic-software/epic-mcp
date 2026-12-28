@@ -31,6 +31,7 @@ if (action === "seed") {
 
 async function launch(override, mode) {
   const env = { ...process.env, PATH: bin + delimiter + process.env.PATH }
+  env.EPIC_DASHBOARD_NO_BROWSER = "1"
   delete env.EPIC_DATABASE
   delete env.MCP_MODULES
   if (override) env.EPIC_DATABASE = override
