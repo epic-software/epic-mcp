@@ -107,6 +107,34 @@ test("A comparison chosen before the first read of a worktree stays chosen", { t
   await expect(app.getByRole("button", { name: "Working tree", exact: true })).toHaveAttribute("aria-pressed", "true")
 })
 
+test("A worktree row leaves no blank space that ignores a click", { tag: section }, async ({ page }) => {
+  const app = page.frameLocator("iframe[title=Epic]")
+  for (const width of [1280, 375]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto(overview + "&page=%23%2Fworkspace%2Frepositories")
+    await app.getByRole("button", { name: "Show 1 more" }).click()
+    for (const row of await app.getByRole("list", { name: "Repository worktrees" }).getByRole("listitem").all()) {
+      // Neither row can be deleted, so the place of Delete is blank.
+      await expect(row.getByRole("button")).toHaveCount(0)
+      await row.scrollIntoViewIfNeeded()
+      expect(await row.evaluate(node => {
+        const box = node.getBoundingClientRect()
+        const ignored: string[] = []
+        // The card's rounded corners cut the first pixels off the row.
+        for (let x = box.left + 6; x < box.right - 6; x += 4) for (let y = box.top + 6; y < box.bottom - 6; y += 4) {
+          if (!document.elementFromPoint(x, y)?.closest("a, button")) ignored.push(`${Math.round(x)},${Math.round(y)}`)
+        }
+        return ignored
+      })).toEqual([])
+    }
+    const actions = app.getByRole("listitem").filter({ hasText: "feature/outside" }).getByRole("group", { name: "Worktree actions" })
+    const box = await actions.boundingBox()
+    if (!box) throw new Error("The worktree actions must be visible.")
+    await actions.click({ position: { x: box.width - 16, y: box.height / 2 }, force: true })
+    await expect(app.getByRole("region", { name: "Worktree", exact: true })).toBeVisible()
+  }
+})
+
 async function backToOverview(app: FrameLocator) {
   await app.getByRole("navigation", { name: "breadcrumb", exact: true }).getByRole("link", { name: "Repositories" }).click()
   await app.getByRole("button", { name: "Show 1 more" }).click()

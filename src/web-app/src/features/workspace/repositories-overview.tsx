@@ -228,7 +228,7 @@ function WorktreeItem({ worktree, repositoryId, checkoutActions, deleteAction, m
     return destination ? [{ action, destination }] : []
   })
   const BranchIcon = worktree.branch === null ? GitCommitHorizontal : GitBranch
-  // The branch link covers the row, so a click anywhere opens the worktree; the actions sit above it and keep their own.
+  // The branch link covers the row, so a click anywhere opens the worktree; only the action controls sit above it.
   return <li className="relative grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-4 py-3 transition-colors has-[.worktree-link:hover]:bg-muted/50 @lg:grid-cols-[auto_minmax(0,1fr)_auto]">
     <BranchIcon className="mt-0.5 size-4 text-primary" aria-hidden />
     <div className="min-w-0 space-y-1">
@@ -257,7 +257,7 @@ function WorktreeItem({ worktree, repositoryId, checkoutActions, deleteAction, m
         <p className="wrap-anywhere text-sm text-muted-foreground">{worktree.statsError ?? "Worktree statistics are unavailable."}</p>}
     </div>
     {(!worktree.missing || navigation.length > 0 || deleteAction) &&
-      <div aria-label="Worktree actions" role="group" className="relative z-10 col-start-2 grid grid-cols-[2rem_minmax(2rem,max-content)_2rem] items-center gap-1 justify-self-start @lg:col-start-3 @lg:row-start-1 @lg:self-center">
+      <div aria-label="Worktree actions" role="group" className="col-start-2 grid grid-cols-[2rem_minmax(2rem,max-content)_2rem] items-center gap-1 justify-self-start @lg:col-start-3 @lg:row-start-1 @lg:self-center [&_:is(a,button)]:relative [&_:is(a,button)]:z-10">
         {!worktree.missing && <Tooltip><TooltipTrigger asChild><Button asChild size="icon-sm" variant="ghost" className="col-start-1 row-start-1">
           <a href={worktreeHref(repositoryId, worktree.id)} aria-label="Details"><Info aria-hidden /></a>
         </Button></TooltipTrigger><TooltipContent>Details</TooltipContent></Tooltip>}
