@@ -66,7 +66,7 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         ..WorkspaceTools.Names.Select(name => new McpFeature("tool", name)),
         ..WorkspaceContextTools.Names.Select(name => new McpFeature("tool", name)),
         ..WorkspaceRepositoryTools.Names.Select(name => new McpFeature("tool", name)),
-        new("tool", RepositoryChangesTools.ListName), new("tool", RepositoryChangesTools.PatchName), new("tool", RepositoryChangesTools.CommitsName),
+        new("tool", RepositoryChangesTools.ListName), new("tool", RepositoryChangesTools.PatchName), new("tool", RepositoryChangesTools.CommitsName), new("tool", RepositoryChangesTools.MainActivityName), new("tool", RepositoryChangesTools.MainActivityLinksName),
         new("resource", "workspace_app"), new("resource", "workspace_diagram_renderer")];
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
@@ -103,10 +103,14 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
     /// </summary>
     internal static void ConfigureRepositoryServices(IServiceCollection services)
     {
-        services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
+        services.AddSingleton<GitRepositoryDiffReader>();
+        services.AddSingleton<IRepositoryDiffReader>(provider => provider.GetRequiredService<GitRepositoryDiffReader>());
+        services.AddSingleton<IRepositoryHistoryReader>(provider => provider.GetRequiredService<GitRepositoryDiffReader>());
         services.AddSingleton<IWorkspaceFolderFiles, WorkspaceFolderFiles>();
         services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
         services.AddSingleton<RepositoryChanges>();
+        services.AddSingleton<RepositoryMainActivity>();
+        services.AddSingleton<RepositoryMainActivityLinks>();
         services.AddSingleton<IWorkspaceCheckoutFiles, WorkspaceCheckoutFiles>();
         services.AddSingleton<IRepositoryWorktreeReader, GitWorktreeReader>();
         services.AddSingleton<GitCheckoutWriter>();

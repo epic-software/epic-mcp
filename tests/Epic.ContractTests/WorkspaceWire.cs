@@ -128,6 +128,7 @@ internal sealed class WorkspaceWire : IAsyncDisposable
         WorkspaceModule.ConfigureRepositoryServices(builder.Services);
         builder.Services.AddWorkspaceProviders();
         builder.Services.AddSingleton<IRepositoryDiffReader>(diffReader ?? new FixedDiffReader());
+        builder.Services.AddSingleton<IRepositoryHistoryReader>(new FixedHistoryReader());
         overrides?.Invoke(builder.Services);
         builder.Services.AddSingleton(new WorkItemReports(new FixedWorkItems()));
         new WorkspaceModule().ConfigureMcp(mcp);
@@ -233,6 +234,21 @@ internal sealed class WorkspaceWire : IAsyncDisposable
 
         public Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file, CancellationToken cancellationToken, string? worktreeId = null) =>
             Task.FromResult(new RepositoryPatch("text", Text));
+    }
+
+    /// <summary>
+    /// Returns only the default branch and its first-parent history.
+    /// </summary>
+    internal sealed class FixedHistoryReader : IRepositoryHistoryReader
+    {
+        /// <summary>
+        /// Supplies the local branch and commits observed by the Git reader.
+        /// </summary>
+        internal RepositoryBranchHistory ActivityHistory { get; init; } = new("origin/main", "main",
+            [new(FixedDiffReader.Head, FixedDiffReader.Head[..7], "Change the API (#42)", "Author", "2026-12-01T10:00:00+01:00")]);
+
+        public Task<RepositoryBranchHistory> MainActivityAsync(string checkout, CancellationToken cancellationToken) =>
+            Task.FromResult(ActivityHistory);
     }
 
     /// <summary>

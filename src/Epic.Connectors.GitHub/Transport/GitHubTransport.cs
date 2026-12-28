@@ -55,14 +55,21 @@ public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider cl
     /// <exception cref="OperationCanceledException">The caller cancelled.</exception>
     public Task<TResult> ReadAsync<TResult>(Uri address, string routeTemplate, string mediaType, ProviderCredential credential,
         TimeSpan budget, Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken) =>
-        ReadWorkspaceAsync(GitHubRequest.Read(new(address.AbsoluteUri, routeTemplate)), mediaType, credential, budget, read, cancellationToken);
+        ReadWorkspaceAsync(GitHubRequest.Read(new(address.AbsoluteUri, routeTemplate)), mediaType, credential, budget, read, allowRetry: true, cancellationToken);
+
+    /// <summary>
+    /// Sends one attempt when the caller budgets each anonymous API request.
+    /// </summary>
+    public Task<TResult> ReadOnceAsync<TResult>(Uri address, string routeTemplate, string mediaType, ProviderCredential credential,
+        TimeSpan budget, Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken) =>
+        ReadWorkspaceAsync(GitHubRequest.Read(new(address.AbsoluteUri, routeTemplate)), mediaType, credential, budget, read, allowRetry: false, cancellationToken);
 
     private async Task<TResult> ReadWorkspaceAsync<TResult>(GitHubRequest request, string mediaType, ProviderCredential credential,
-        TimeSpan budget, Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken)
+        TimeSpan budget, Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, bool allowRetry, CancellationToken cancellationToken)
     {
         using Activity? activity = GitHubDiagnostics.Start(request);
         using var operation = new ProviderOperation(clock, budget, cancellationToken);
-        return await SendAsync(request, credential, ProviderGrant.Workspace, operation, activity, read, cancellationToken, mediaType)
+        return await SendAsync(request, credential, ProviderGrant.Workspace, operation, activity, read, cancellationToken, mediaType, allowRetry)
             .ConfigureAwait(false);
     }
 
@@ -71,7 +78,7 @@ public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider cl
     /// </summary>
     internal async Task<TResult> SendAsync<TResult>(GitHubRequest request, ProviderCredential credential, ProviderGrant grant, ProviderOperation operation, Activity? activity,
         Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken,
-        string mediaType = "application/vnd.github+json")
+        string mediaType = "application/vnd.github+json", bool allowRetry = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         bool dispatched = false;
@@ -102,7 +109,7 @@ public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider cl
 
             operation.Token.ThrowIfCancellationRequested();
             dispatched = true;
-            return await ProviderRequest.ReadAsync(_sender, message, operation, !request.IsWrite, activity, ReadResponseAsync, cancellationToken)
+            return await ProviderRequest.ReadAsync(_sender, message, operation, allowRetry && !request.IsWrite, activity, ReadResponseAsync, cancellationToken)
                 .ConfigureAwait(false);
 
             Task<TResult> ReadResponseAsync(HttpResponseMessage response, CancellationToken token)

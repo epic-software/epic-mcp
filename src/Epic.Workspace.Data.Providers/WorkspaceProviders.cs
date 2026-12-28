@@ -49,6 +49,7 @@ public static class WorkspaceProviders
         services.TryAddSingleton<IWorkspaceHostedRepositoryLookup>(provider => provider.GetRequiredService<HostedRepositoryReader>());
         services.TryAddSingleton<IWorkspaceHostedRepositoryDiscovery>(provider => provider.GetRequiredService<HostedRepositoryReader>());
         services.TryAddSingleton<IWorkspaceHostedCommitReader>(provider => provider.GetRequiredService<HostedRepositoryReader>());
+        services.TryAddSingleton<IRepositoryActivityLinks, RepositoryActivityLinks>();
         // The checkout binding asks every resolver for the provider identity of a checkout's origin.
         services.AddSingleton<IWorkspaceHostedRepositoryResolver>(provider => provider.GetRequiredService<HostedRepositoryReader>());
     }

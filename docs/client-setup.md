@@ -172,6 +172,16 @@ In the Epic app, read suggestions from `repository_commits_list` under `structur
 {"structuredContent":{"commits":[{"sha":"0123456789abcdef0123456789abcdef01234567","shortSha":"0123456","subject":"Update the API","author":"Alex Morgan","committedAt":"2026-12-01T10:00:00+01:00"}]}}
 ```
 
+## Repositories
+
+Open **Repositories > Main activity** to see how changes entered a repository's default branch. The page reads up to 25 first-parent commits from the registered checkout. Refresh reads the available refs again without running a Git fetch or switching branches.
+
+Local history appears while Epic checks hosted links through the repository's verified workspace connection. Epic matches the displayed commits to merged pull requests on the selected branch. A commit whose hosted location is unavailable still shows its abbreviated SHA. The page reports incomplete provider checks while keeping confirmed links available. If Epic can no longer verify the displayed checkout, Refresh reads a new local snapshot. A repository without a hosted binding shows **No hosted connection**.
+
+If the recorded default branch is missing locally, fetch the new default branch. After a rename, run `git remote set-head origin --auto` and refresh Main activity.
+
+Anonymous GitHub lookups reuse completed checks for five minutes. Each Epic host allows up to 36 activity requests per rolling hour. A 25-commit view can use 30, so a refresh or another repository can show partial results. [GitHub shares the anonymous quota by IP address](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api). When a response reports 24 or fewer requests left, the host pauses new activity requests until reset, or for five minutes without a usable reset time. Other hosts and requests already in flight can still use that quota.
+
 ## Open the interface in a browser
 
 After `./epic.ps1 setup` creates the named launcher, open the workspace in PowerShell:

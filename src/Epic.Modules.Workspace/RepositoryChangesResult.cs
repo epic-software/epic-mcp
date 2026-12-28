@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using Epic.Mcp;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Modules.Workspace;
 
@@ -123,6 +124,39 @@ internal sealed record RepositoryCommitResult(
     [property: Description("First line of the commit message.")] string Subject,
     [property: Description("Name of the commit author.")] string Author,
     [property: Description("Commit time as an ISO 8601 date and time with offset.")] string CommittedAt);
+
+/// <summary>
+/// Keeps the default ref and the commit sequence together for Main activity.
+/// </summary>
+/// <param name="BaseRef">The selected default ref, or null when no default is known.</param>
+/// <param name="Commits">Recent commits in first-parent order.</param>
+internal sealed record RepositoryMainActivityResult(
+    [property: Description("Selected default ref, including a known ref missing locally, or null when unknown.")] string? BaseRef,
+    [property: Description("Up to 25 locally available first-parent commits.")] IReadOnlyList<RepositoryCommitResult> Commits)
+{
+    /// <summary>
+    /// Shares the commit projection with the local commit picker.
+    /// </summary>
+    internal static RepositoryMainActivityResult From(RepositoryBranchHistory history) =>
+        new(history.BaseRef, RepositoryCommitsResult.From(history.Commits).Commits);
+}
+
+/// <summary>
+/// Carries hosted links independently of the local commit list.
+/// </summary>
+/// <param name="Links">Verified browser links keyed by full commit ID.</param>
+/// <param name="Incomplete">Whether some provider checks could not finish.</param>
+/// <param name="LocalOnly">Whether the checkout has no registered hosted repository.</param>
+internal sealed record RepositoryMainActivityLinksResult(
+    [property: Description("Verified browser links keyed by full commit ID.")] IReadOnlyDictionary<string, RepositoryActivityLink> Links,
+    [property: Description("Whether some provider checks could not finish.")] bool Incomplete,
+    [property: Description("Whether the checkout has no registered hosted repository.")] bool LocalOnly)
+{
+    /// <summary>
+    /// Retains confirmed links alongside the availability of the read.
+    /// </summary>
+    internal static RepositoryMainActivityLinksResult From(RepositoryActivityLinksRead result) => new(result.Links, result.Incomplete, result.LocalOnly);
+}
 
 /// <summary>
 /// Names the comparisons the Changes page offers; the wire names are the ones the page sends.

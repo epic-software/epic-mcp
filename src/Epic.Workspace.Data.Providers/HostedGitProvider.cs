@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Epic.Workspace.Contracts;
 
@@ -35,6 +36,11 @@ internal interface IHostedGitProvider
     /// <exception cref="WorkspaceProviderException">The request failed or the response did not confirm the requested commit.</exception>
     Task<HostedCommitMatch?> VerifyCommitAsync(WorkspaceProviderConnection connection, string nativeRepositoryId, string commit, CancellationToken cancellationToken);
     /// <summary>
+    /// Records hosted commits and unambiguous merged pull requests for the displayed history.
+    /// </summary>
+    Task ReadActivityAsync(WorkspaceProviderConnection connection, HostedRemoteIdentity repository, string branch,
+        IReadOnlyList<GitObjectId> commits, HostedGitActivity activity, CancellationToken cancellationToken);
+    /// <summary>
     /// Reads a fully qualified branch and verifies the returned reference.
     /// </summary>
     Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string reference, CancellationToken cancellationToken);
@@ -50,6 +56,48 @@ internal interface IHostedGitProvider
     /// <param name="cancellationToken">Stops the read.</param>
     Task<GitFileAtCommit> ReadFileAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string commit, string path,
         int sizeLimit, GitObjectMemo objects, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Keeps confirmed observations when one optional provider read or the remaining lookup budget fails.
+/// </summary>
+internal sealed class HostedGitActivity
+{
+    private readonly ConcurrentDictionary<string, int?> _commits = new(StringComparer.Ordinal);
+    private int _incomplete;
+
+    internal IReadOnlyDictionary<string, int?> Commits => _commits;
+    internal bool Incomplete => Volatile.Read(ref _incomplete) != 0;
+
+    internal bool HasCommit(string hash) => _commits.ContainsKey(hash);
+
+    internal void RecordCommit(string hash, int? pull = null) =>
+        _commits.AddOrUpdate(hash, pull, (_, previous) => previous ?? pull);
+
+    internal void MarkIncomplete() => Interlocked.Exchange(ref _incomplete, 1);
+
+    internal Task ReadEachAsync<T>(IEnumerable<T> inputs, Func<T, CancellationToken, ValueTask> read,
+        CancellationToken cancellationToken, Action<T>? onFailure = null) =>
+        Parallel.ForEachAsync(inputs, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+            async (input, token) =>
+            {
+                try
+                {
+                    await read(input, token).ConfigureAwait(false);
+                }
+                catch (WorkspaceProviderException)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (onFailure is null)
+                    {
+                        MarkIncomplete();
+                    }
+                    else
+                    {
+                        onFailure(input);
+                    }
+                }
+            });
 }
 
 /// <summary>

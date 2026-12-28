@@ -1,5 +1,9 @@
 using System.Text.Json;
 using Epic.Modules.Workspace;
+using Epic.Testing;
+using Epic.Workspace;
+using Epic.Workspace.Contracts;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;
@@ -96,6 +100,12 @@ public sealed class WorkspaceToolSurfaceTests
                 ["headCommit"] = WorkspaceWire.FixedDiffReader.Head, ["baseCommit"] = null, ["comparison"] = "workingTree"
             }),
             ("repository_commits_list", new() { ["workspaceId"] = workspace, ["repositoryId"] = repository }),
+            ("repository_main_activity", new() { ["workspaceId"] = workspace, ["repositoryId"] = repository }),
+            ("repository_main_activity_links", new()
+            {
+                ["workspaceId"] = workspace, ["repositoryId"] = repository, ["baseRef"] = "origin/main",
+                ["headCommit"] = WorkspaceWire.FixedDiffReader.Head
+            }),
         };
         string draft = (await wire.CallAsync("workspace_create", new(), cancellationToken)).StructuredContent!.Value.GetProperty("draftId").GetString()!;
         calls = [.. calls, ("workspace_launch", new() { ["draftId"] = draft, ["name"] = "Second", ["repositories"] = Array.Empty<object>() })];
@@ -106,11 +116,54 @@ public sealed class WorkspaceToolSurfaceTests
         {
             CallToolResult result = await wire.CallAsync(name, arguments, cancellationToken);
             actual.AddRange(ToolSurface.ResultProblems(tools.Single(tool => tool.Name == name), result).Select(problem => $"{name}: {problem} {WorkspaceWire.Text(result)}"));
+            if (name == "repository_main_activity")
+            {
+                await WebPayload.MatchAsync(name, "populated", result, cancellationToken);
+            }
+            else if (name == "repository_main_activity_links")
+            {
+                await WebPayload.MatchAsync(name, "unbound", result, cancellationToken);
+            }
         }
 
         // Assert
         await Assert.That(actual).IsEmpty();
         await Assert.That(tools.Select(tool => tool.Name).Except(WorkspaceRepositoryTools.Names).Except(calls.Select(call => call.Tool))).IsEmpty();
+    }
+
+    /// <summary>
+    /// Keeps the local history callable when storage for the optional hosted read is unavailable.
+    /// </summary>
+    [Test]
+    public async Task CallToolAsync_HostedCheckoutReadFails_StillReturnsLocalMainActivity(CancellationToken cancellationToken)
+    {
+        await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true,
+            overrides: services => services.AddSingleton<IWorkspaceHostedCheckoutReader>(new UnavailableHostedCheckout()),
+            cancellationToken: cancellationToken);
+        Dictionary<string, object?> scope = new()
+        {
+            ["workspaceId"] = WorkspaceWire.Workspace,
+            ["repositoryId"] = WorkspaceWire.Repository
+        };
+
+        CallToolResult activity = await wire.CallAsync("repository_main_activity", scope, cancellationToken);
+        CallToolResult links = await wire.CallAsync("repository_main_activity_links", new(scope)
+        {
+            ["baseRef"] = "origin/main",
+            ["headCommit"] = WorkspaceWire.FixedDiffReader.Head
+        }, cancellationToken);
+
+        await Assert.That(activity.IsError == true).IsFalse();
+        await Assert.That(activity.StructuredContent!.Value.GetProperty("commits")[0].GetProperty("sha").GetString())
+            .IsEqualTo(WorkspaceWire.FixedDiffReader.Head);
+        await Assert.That(links.IsError == true).IsTrue();
+        await Assert.That(WorkspaceWire.Text(links)).Contains("Workspace storage is temporarily unavailable");
+    }
+
+    private sealed class UnavailableHostedCheckout : IWorkspaceHostedCheckoutReader
+    {
+        public HostedCheckoutSnapshot? ReadCheckout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
+            throw new WorkspaceStorageException(outcomeUnknown: false, readFailure: true);
     }
 
     private static string[] Choices(IReadOnlyList<Tool> tools, string tool, string parameter)

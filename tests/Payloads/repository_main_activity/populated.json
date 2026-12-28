@@ -1,0 +1,12 @@
+{
+  "baseRef": "origin/main",
+  "commits": [
+    {
+      "sha": "0123456789abcdef0123456789abcdef01234567",
+      "shortSha": "0123456",
+      "subject": "Change the API (#42)",
+      "author": "Author",
+      "committedAt": "2026-12-01T10:00:00+01:00"
+    }
+  ]
+}
