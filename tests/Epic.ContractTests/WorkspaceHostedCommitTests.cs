@@ -527,7 +527,7 @@ public sealed class WorkspaceHostedCommitTests
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
             services.AddSingleton(arranged.Catalog);
             services.AddSingleton(arranged.Verifier);
-            services.AddSingleton<TimeProvider>(new FixedClock());
+            services.AddSingleton<TimeProvider>(new VerificationClock());
             services.AddReviewsCore(database);
         }, "reviews_flag_register", arguments, token);
 
@@ -568,7 +568,7 @@ public sealed class WorkspaceHostedCommitTests
                 : throw new InvalidOperationException($"Unexpected provider route {request}."),
             originReader: origin, commitReader: reader);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(arranged.Catalog), new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(arranged.Catalog), new VerificationClock(), arranged.Verifier);
         var request = new RegisterFlag(flagId, CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A reviewed commit in the transferred repository.", "Raiser", Commit.ToUpperInvariant(), new EvidencePayload(), Branch: "topic");
         Uri? expectedUrl = expectedLink is null ? null : new Uri(expectedLink);
@@ -701,7 +701,7 @@ public sealed class WorkspaceHostedCommitTests
             request => throw new InvalidOperationException($"Unexpected provider route {request}."), originReader: origin);
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(arranged.Catalog), new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(arranged.Catalog), new VerificationClock(), arranged.Verifier);
         var request = new RegisterFlag("unsupported-origin", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
@@ -892,7 +892,7 @@ public sealed class WorkspaceHostedCommitTests
         await using Arrangement arranged = await ArrangeAsync(directory, origin.Url, s_ado, s_adoEndpoint,
             request => throw new InvalidOperationException($"Unexpected provider route {request}."), originReader: origin);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(arranged.Catalog), new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(arranged.Catalog), new VerificationClock(), arranged.Verifier);
         var request = new RegisterFlag("unsupported-origin", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
@@ -1059,7 +1059,7 @@ public sealed class WorkspaceHostedCommitTests
     {
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
         string database = Path.Combine(directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(database, cancellationToken: token);
+        await TestDatabase.CreateAsync(database, cancellationToken: token);
         await CatalogSeed.EnsureRepositoryAsync(database, cancellationToken: token);
         string checkoutPath = Path.Combine(directory.Path, "checkout");
         Directory.CreateDirectory(checkoutPath);
@@ -1173,16 +1173,8 @@ public sealed class WorkspaceHostedCommitTests
         }
     }
 
-    private sealed class FixedClock : TimeProvider
-    {
-        /// <summary>
-        /// Supplies a reproducible raising time for the production registration composition.
-        /// </summary>
-        public override DateTimeOffset GetUtcNow() => s_raisedAt;
-    }
-
     /// <summary>
-    /// Exercises the registration deadline on demand while leaving the production transport timer in place.
+    /// Keeps the registration budget under test control while leaving the production transport timer in place.
     /// </summary>
     private sealed class VerificationClock : TimeProvider
     {
@@ -1332,7 +1324,7 @@ public sealed class WorkspaceHostedCommitTests
             services.AddSingleton<IHostActor>(new UnusedDecisionActor());
             services.AddSingleton(Catalog);
             services.AddSingleton(Verifier);
-            services.AddSingleton<TimeProvider>(new FixedClock());
+            services.AddSingleton<TimeProvider>(new VerificationClock());
         }
 
         /// <summary>
