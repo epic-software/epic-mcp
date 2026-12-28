@@ -4,6 +4,7 @@ using Epic.Reviews;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Findings;
+using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -52,12 +53,12 @@ public sealed class DatabaseConnectionPolicyTests : IDisposable
     /// <summary>
     /// The installers move the database file after a maintenance command. That needs one file and no open handle.
     /// </summary>
-    [Test]
+    [Test, NotInParallel]
     public async Task ReleasePooledConnections_AfterWrites_LeavesOneFileThatCanBeMoved()
     {
         // Arrange
         string path = Path.Combine(_directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await TestDatabase.CreateAsync(path);
 
         // Act
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "pooled", "Pooled");
@@ -90,12 +91,12 @@ public sealed class DatabaseConnectionPolicyTests : IDisposable
         await Assert.That(movedProvider.GetRequiredService<IWorkspaceCatalogQueryService>().FindWorkspace(workspace.Id)!.Id).IsEqualTo(workspace.Id);
     }
 
-    [Test]
+    [Test, NotInParallel]
     public async Task ReleasePooledConnections_NextOperation_OpensTheDatabaseAgain()
     {
         // Arrange
         string path = Path.Combine(_directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await TestDatabase.CreateAsync(path);
         await using ServiceProvider provider = Sut;
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "reopened", "Reopened");
 
@@ -122,7 +123,7 @@ public sealed class DatabaseConnectionPolicyTests : IDisposable
     {
         // Arrange
         string path = Path.Combine(_directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await TestDatabase.CreateAsync(path);
         await using ServiceProvider provider = Sut;
         var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "search", "Search");
         GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
@@ -148,15 +149,18 @@ public sealed class DatabaseConnectionPolicyTests : IDisposable
     /// <summary>
     /// The database holds pull request text, so no other local account may read a database Epic creates.
     /// </summary>
-    [Test]
-    public async Task Prepare_CreatesADatabaseAndFolderOnlyTheirOwnerCanRead()
+    [Test, Timeout(120_000)]
+    public async Task Prepare_CreatesADatabaseAndFolderOnlyTheirOwnerCanRead(CancellationToken cancellationToken)
     {
         // Arrange
         string folder = Path.Combine(_directory.Path, "new-folder");
         string path = Path.Combine(folder, "epic.db");
 
         // Act
-        await EpicDatabaseMigrator.ApplyAsync(path);
+        await using (EpicDbContext database = EpicDbContextFactory.Create(path))
+        {
+            await EpicDatabaseMigrator.ApplyAsync(database, cancellationToken, preparationTimeout: CancellationToken.None);
+        }
 
         // Assert
         await Assert.That(File.Exists(path)).IsTrue();
