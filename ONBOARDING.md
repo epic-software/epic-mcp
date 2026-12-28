@@ -4,11 +4,11 @@ Use the [Quick Start](README.md#quick-start) for a stable install on Windows or 
 
 ## Use the public installer
 
-**Already using Epic?** Switching channels replaces the active installation. Follow the [update guide](docs/install/manage.md) first. Record the installed release tag and the absolute `EPIC_DATABASE` path from your client, then close all Epic clients. Pass that path to the installer with `-Database` in PowerShell or `--database` in Bash. Otherwise the installer may prepare a different database.
+**Already using Epic?** Switching channels replaces the active installation. Follow the [update guide](docs/install/manage.md) first. Record the installed release tag and the absolute `EPIC_DATABASE` path from your client, then close all Epic clients. Pass that path to the installer with `-Database` in PowerShell or `--database` in Bash. The installer on `main` normally reuses `current/DATABASE`, but older installers may prepare the default database instead.
 
 For an isolated trial, [extract the beta archive](#install-from-an-archive) into a separate folder. Choose a new database path before running the preparation command and register the new host and database under a separate name such as `epic-beta`. Leave your existing registration unchanged.
 
-Installers use the latest stable release by default. The commands below select the latest public beta. For a specific [public release](https://github.com/epic-software/epic-mcp/releases), replace `-Beta` with `-Version TAG` on Windows or `--beta` with `--version TAG` on Linux or macOS. Replace `TAG` with the exact release tag.
+The default stable release ([v0.0.1](https://github.com/epic-software/epic-mcp/releases/tag/v0.0.1)) supports Windows and Linux x64. For Apple Silicon, choose a beta that includes `epic-osx-arm64.tar.gz`. The commands below select the latest public beta. For a specific [public release](https://github.com/epic-software/epic-mcp/releases), replace `-Beta` with `-Version TAG` on Windows or `--beta` with `--version TAG` on Linux or macOS. Replace `TAG` with the exact release tag.
 
 **Windows x64 · PowerShell**
 
@@ -32,7 +32,7 @@ installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/
 
 For a scripted install without agent setup, pass `-Client skip` on Windows or `--client skip` on Linux or macOS. The interactive menu needs a terminal. See [client tutorials](docs/install/README.md#connect-your-agent) for manual registration or the [beta tool reference](docs/mcp-tool-reference.md) if you're integrating with Epic directly.
 
-To inspect a versioned installer, use the `install.ps1` or `install.sh` asset from its [release](https://github.com/epic-software/epic-mcp/releases), when available. [Verify its build provenance](docs/release-maintenance.md#verify-build-provenance-manually) before running it.
+To inspect the installer before running it, download a tagged asset such as [install.ps1](https://github.com/epic-software/epic-mcp/releases/download/v0.3.1-beta.22/install.ps1) or [install.sh](https://github.com/epic-software/epic-mcp/releases/download/v0.3.1-beta.22/install.sh) from [v0.3.1-beta.22](https://github.com/epic-software/epic-mcp/releases/tag/v0.3.1-beta.22). [Verify its build provenance](docs/release-maintenance.md#verify-build-provenance-manually). To install that same package, pass `-Version v0.3.1-beta.22` or `--version v0.3.1-beta.22` when running the saved script.
 
 ## Install from an archive
 

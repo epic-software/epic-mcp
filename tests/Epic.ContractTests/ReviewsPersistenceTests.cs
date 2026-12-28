@@ -852,7 +852,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
             string connection = EpicDatabase.ConnectionString(Path.Combine(directory.Path, "reviews.db"));
             if (reviewsTimeout is int timeout)
             {
-                connection = new SqliteConnectionStringBuilder(connection) { DefaultTimeout = timeout }.ToString();
+                connection = directory.TrackSqlitePool(new SqliteConnectionStringBuilder(connection) { DefaultTimeout = timeout }.ToString());
             }
 
             DbContextOptionsBuilder<ReviewsDbContext> options = new DbContextOptionsBuilder<ReviewsDbContext>().UseSqlite(connection);
@@ -869,7 +869,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
             var connection = new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(
                 Path.Combine(directory.Path, "reviews.db")))
             { DefaultTimeout = 1 };
-            DbContextOptionsBuilder<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>().UseSqlite(connection.ToString());
+            DbContextOptionsBuilder<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>().UseSqlite(directory.TrackSqlitePool(connection.ToString()));
             if (interceptor is not null)
             {
                 options.AddInterceptors(interceptor);

@@ -1,8 +1,11 @@
+using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Mcp;
 using Epic.Modules.Index;
 using Epic.Testing;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 
@@ -15,31 +18,49 @@ internal sealed class IndexTestApplication(IndexTestStore store)
     internal IndexSummaries Summaries { get; } = new(store, store);
     internal IndexDossiers Dossiers { get; } = new(store);
 
-    internal IndexToolCalls Tools(ICapabilityAuthorization authorization) => new(this, authorization);
-
-    internal sealed record IndexToolCalls(IndexTestApplication Application, ICapabilityAuthorization Authorization)
+    /// <summary>
+    /// Prepares the current schema and one empty Index for a case to populate.
+    /// </summary>
+    internal static async Task<IndexTestApplication> CreateAsync(string database, Guid workspace, string workspaceCode, string workspaceName,
+        string shortKey, CancellationToken cancellationToken)
     {
-        internal CallToolResult Call(string name, object arguments, CancellationToken token = default) =>
-            RegisteredTools.InvokeAsync(new IndexModule(), services =>
-            {
-                services.AddSingleton(Application.Catalogs);
-                services.AddSingleton(Application.Documents);
-                services.AddSingleton(Application.Summaries);
-                services.AddSingleton(Application.Dossiers);
-                services.AddSingleton(Authorization);
-            }, name, arguments, token).GetAwaiter().GetResult();
+        await TestDatabase.CreateAsync(database, cancellationToken);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(database))
+        {
+            db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), workspaceCode, workspaceName);
+        }
 
-        internal CallToolResult Sources(Guid workspaceId, string shortKey) => Call("index_sources", new { workspaceId, shortKey });
-        internal CallToolResult Read(Guid workspaceId, string shortKey, string documentId) =>
-            Call("index_document_read", new { workspaceId, shortKey, documentId });
-        internal CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId,
-            string filename, string contentBase64, string? title, string? description, CancellationToken token) =>
-            Call("index_upload", new { uploadId, workspaceId, shortKey, folderId, fileName = filename, contentBase64, title, description }, token);
+        var app = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database)));
+        app.Catalogs.CreateIndex(workspace, shortKey, "Research", "", cancellationToken);
+        return app;
+    }
 
-        internal CallToolResult ReadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId) =>
-            Call("index_dossier_source_read", new { workspaceId, shortKey, dossierId, revisionId, documentId });
+    /// <summary>
+    /// Supplies the same Index services to the registered tool and the MCP session fixture.
+    /// </summary>
+    internal void RegisterServices(IServiceCollection services, ICapabilityAuthorization authorization) =>
+        services.AddSingleton(Catalogs).AddSingleton(Documents).AddSingleton(Summaries).AddSingleton(Dossiers).AddSingleton(authorization);
 
-        internal CallToolResult UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId, string fileName, string contentBase64) =>
-            Call("index_dossier_upload", new { workspaceId, shortKey, dossierId, uploadRevisionId, folderId = (Guid?)null, fileName, contentBase64, title = (string?)null });
+    internal IndexToolCalls Tools(ICapabilityAuthorization authorization, CancellationToken cancellationToken) =>
+        new(this, authorization, cancellationToken);
+
+    internal sealed record IndexToolCalls(IndexTestApplication Application, ICapabilityAuthorization Authorization, CancellationToken CancellationToken)
+    {
+        internal Task<CallToolResult> CallAsync(string name, object arguments, CancellationToken? token = null) =>
+            RegisteredTools.InvokeAsync(new IndexModule(), services => Application.RegisterServices(services, Authorization),
+                name, arguments, token ?? CancellationToken);
+
+        internal Task<CallToolResult> SourcesAsync(Guid workspaceId, string shortKey) => CallAsync("index_sources", new { workspaceId, shortKey });
+        internal Task<CallToolResult> ReadAsync(Guid workspaceId, string shortKey, string documentId) =>
+            CallAsync("index_document_read", new { workspaceId, shortKey, documentId });
+        internal Task<CallToolResult> UploadAsync(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId,
+            string filename, string contentBase64, string? title, string? description, CancellationToken? token = null) =>
+            CallAsync("index_upload", new { uploadId, workspaceId, shortKey, folderId, fileName = filename, contentBase64, title, description }, token);
+
+        internal Task<CallToolResult> ReadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId) =>
+            CallAsync("index_dossier_source_read", new { workspaceId, shortKey, dossierId, revisionId, documentId });
+
+        internal Task<CallToolResult> UploadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId, string fileName, string contentBase64) =>
+            CallAsync("index_dossier_upload", new { workspaceId, shortKey, dossierId, uploadRevisionId, folderId = (Guid?)null, fileName, contentBase64, title = (string?)null });
     }
 }

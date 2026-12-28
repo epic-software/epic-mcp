@@ -25,7 +25,7 @@ public sealed class WirePayloadTests
     [Test]
     public async Task DesignerRead_EmptyDefinitionsAndProviders_UseTheFrontendWireContract(CancellationToken cancellationToken)
     {
-        await using WireFixture host = await WireFixture.StartAsync(Sut);
+        await using WireFixture host = await WireFixture.StartAsync(Sut, cancellationToken: cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(host.DatabasePath, cancellationToken: cancellationToken);
         Dictionary<string, object?> arguments = new() { ["workspaceId"] = CatalogSeed.Workspace };
         foreach (string tool in new[] { "designer_domain_list", "designer_work_item_provider_list" })
@@ -50,7 +50,7 @@ public sealed class WirePayloadTests
             services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
             services.AddSingleton<IWorkspaceWorkItemProvider>(new DesignerTests.BoardProvider());
             services.AddSingleton<IHostActor>(new FixtureAssessmentActor());
-        });
+        }, cancellationToken: cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(host.DatabasePath, cancellationToken: cancellationToken);
         Guid workspace = CatalogSeed.Workspace;
         Guid flow = new("10000000-0000-0000-0000-000000000031");

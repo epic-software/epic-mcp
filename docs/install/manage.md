@@ -9,9 +9,11 @@ Before updating or removing Epic:
 
 If clients sharing the same executable use different databases, don't replace that executable in place. Use separate [manual archive updates](#update-a-manual-archive) so each client switches only after its database is ready.
 
+The installer on `main` reuses `current/DATABASE` unless you set `EPIC_DATABASE` or pass a database path. The command-line path takes precedence. If the record or database is missing or invalid, restore it or specify the verified path to your existing database.
+
 Choose the [installer command](../../ONBOARDING.md#use-the-public-installer) for the channel you want to use. Pass the recorded database path (`-Database` in PowerShell, `--database` in Bash). For example, use `& $installer -Beta -Database 'D:\Epic\work.db' -Client skip` inside the PowerShell recipe or `bash -c "$installer" -- --beta --database "$HOME/data/work.db" --client skip` after downloading the Bash script. Substitute your actual path. For stable, omit only `-Beta` or `--beta`. Keep your existing client settings.
 
-Keep the backup path printed by the installer and the old release tag. Restart your client and ask it to list Epic workspaces. Confirm a workspace you recognize is still there.
+If activation fails, the installer attempts to restore the previous database and binaries. Check any recovery message before restarting. After a successful update, keep the printed **Previous database** path with the old release tag. Restart your client and ask it to list Epic workspaces. Confirm a workspace you recognize is still there.
 
 ## Update a manual archive
 
@@ -31,6 +33,7 @@ Run the commands once per source database. Each run creates a fresh destination 
     if ($LASTEXITCODE -ne 0) { throw 'Copy failed. Keep using the original database.' }
     & .\Epic.Database.Migrations.exe prepare $updatedDatabase
     if ($LASTEXITCODE -ne 0) { throw 'Update failed. Keep using the original database.' }
+    "Database: $updatedDatabase"
 }
 ```
 
@@ -45,6 +48,7 @@ Run the commands once per source database. Each run creates a fresh destination 
   updated_database="$destination/epic.db"
   ./Epic.Database.Migrations copy "$database" "$updated_database"
   ./Epic.Database.Migrations prepare "$updated_database"
+  printf 'Database: %s\n' "$updated_database"
 )
 ```
 

@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test"
 import { test } from "./fixtures/test"
+import { moduleTitle, switchModule } from "./fixtures/modules"
 
 const overview = "/epic-app.html?view=workspace&reviews&twoWorkspaces&overview"
 const section = "@requirement:workspace-repositories-browser-overview"
@@ -61,6 +62,16 @@ test("Overview stays available without Reviews, a folder or write permission", {
   await expect(app.getByRole("link", { name: "Workspace settings" })).toBeVisible()
   await expect(app.getByRole("button", { name: /Link by URL|Delete repository|New worktree/ })).toHaveCount(0)
   await expect(page.locator("html")).not.toHaveAttribute("data-synchronized")
+})
+
+test("an underlined link reacts to the pointer", { tag: "@requirement:epic-shell-browser-link-hover" }, async ({ page }) => {
+  await page.goto(overview + "&noFolder")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name: "Repositories" }).click()
+  const settings = app.getByRole("link", { name: "Workspace settings" })
+  await expect(settings).toHaveCSS("text-decoration-thickness", "auto")
+  await settings.hover()
+  await expect(settings).toHaveCSS("text-decoration-thickness", "2px")
 })
 
 test("Overview lists keep long names and actions within a narrow screen", { tag: [section, linking] }, async ({ page }) => {
@@ -286,13 +297,12 @@ test("A review worktree can finish while the Reviews detail is hidden", {
   const host = page.locator("html")
   await app.getByRole("button", { name: "Open in worktree" }).click()
   await expect(host).toHaveAttribute("data-pull-request-checkout", /number:42/)
-  const modules = app.getByRole("combobox", { name: "Epic module" })
-  await modules.selectOption("index")
-  await expect(modules).toHaveValue("index")
+  await switchModule(app, "index")
+  await expect(moduleTitle(app)).toHaveAccessibleName("Epic Index")
   await page.evaluate(() => document.dispatchEvent(new Event("release-pull-request-checkout")))
   await expect(host).toHaveAttribute("data-pull-request-settled", "true")
-  await expect(modules).toHaveValue("index")
+  await expect(moduleTitle(app)).toHaveAccessibleName("Epic Index")
   await expect(host).not.toHaveAttribute("data-changes-checkout")
-  await modules.selectOption("workspace")
+  await switchModule(app, "workspace")
   await expect(app.getByRole("button", { name: "Open in worktree" })).toBeEnabled()
 })

@@ -23,7 +23,6 @@ namespace Epic.ContractTests;
 /// Verifies over the wire what every Epic host tells a client about itself, its lists and its limits.
 /// </summary>
 [Property("Boundary", "Contract")]
-[ParallelGroup("Epic server wire")]
 public sealed class EpicServerTests
 {
     private const string Handshake = "2025-11-25";

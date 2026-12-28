@@ -37,10 +37,10 @@
 - The process project stays outside `Epic.slnx`. CI restores, audits and formats it and the fixture-host project explicitly.
 - `CompositionCases` lives in `tests/Fixtures` because both in-process wire tests and process tests use its independent expected values.
 - `RepositoryPaths` provides source discovery without bringing the process harness into structural tests.
-- Unit and connector tests exercise branching behavior at the owning service. SQLite contracts cover queries, transaction failures and migrations. Published tests cover representative user workflows, protocol wiring and process lifetime.
+- Unit and connector tests exercise branching behavior at the owning service. SQLite contracts cover queries, transaction failures and migrations. The in-memory and SQLite checkout stores run the same port cases for rollback, scope retained by open handles, and normalized checkout name order. Published tests cover representative user workflows, protocol wiring and process lifetime.
 - [Snapshot publication](Epic.ContractTests/SnapshotPublicationTests.cs) races two completed SQLite snapshots at the destination and checks that the sole winner's contents survive. A Unix publication failure reports the destination and native cause. A cleanup failure reports the remaining stage path while preserving the original backup error.
-- Each test owns its mutable inputs. Tests that need a clean SQLite database copy an empty schema prepared with the production migrator. Upgrade and recovery cases run the real migrations against their own files.
-- Reviews cases have separate setup and operation deadlines. The default one-minute operation budget allows for concurrent Windows CI runs, and cleanup releases only the case's SQLite pools.
+- Each test owns its mutable inputs. Current-schema tests copy an empty SQLite template prepared with the production migrator. Upgrade and recovery cases run real migrations against their own files. Canceling one test stops its wait for the template without canceling preparation for other tests. A case publishes its copy only after the write succeeds. Cleanup clears the pools for the case’s database files. Wire fixtures attempt every cleanup step and report each failure.
+- Reviews cases have separate setup and operation deadlines. The default one-minute operation budget allows for concurrent Windows CI runs. Reviews wire cases that write use separate databases so registration replay and resource reads start from the state each case arranges.
 
 - An installed host with no permitted Workspace shows an unavailable view and lets the user switch to another enabled module.
 - [Workspace access contracts](Epic.ContractTests/WorkspaceAccessTests.cs) exercise the host limit and hosted metadata for both assignment readers.
@@ -58,7 +58,7 @@
 
 - Switching Epic modules retains Settings drafts and pending saves. Leaving Settings through a page link asks before discarding a draft. The form keeps drafts editable during refresh, reconciles untouched fields with the server, and enables a full-form save only after a successful refresh. Dirty-field detection uses the same normalization as saving.
 - The shell shares one theme preference and host context across all modules.
-- An invalid nested Workspace launch leaves the enabled module switcher available so users can open Index.
+- An invalid nested Workspace launch leaves the module menu in the title available so users can open Index.
 - Workspace setup fixes the launch inputs before dispatch and replays the same draft when registration may have committed, including when its reply is unreadable. The store recognizes an identical retained registration after its checkout moves. A new registration still requires an existing checkout.
 - Changes reads every window of a patch against the first window's digest. If the file changes between reads, the app discards the partial patch and asks the reader to select the file again.
 - The model context reporter retries one transient failure and resends the selected context when a later update leaves the host's context uncertain.
@@ -120,7 +120,7 @@
 - `PreparedPackages` validates files, configuration, platform and matching Epic assemblies before any case starts. It performs no publication and never deletes the packages.
 - TUnit’s `Application` parallel group shares one published host and MCP client for compatible workflows. Tests use distinct workspace, thread or operation identities. The `Published hosts` group covers startup configurations, process recovery and cross-process writes. Up to four scenarios run at once, bounded by the available processor count.
 - Kestrel assigns a loopback port to each live host. Mutable databases and files live under the run’s work directory.
-- Host stderr and failed-start stdout/stderr are retained beside the case's work files. No persistent package cache is selected automatically.
+- Host stderr and failed-start stdout/stderr are retained beside the case's work files. Canceled startup probes join the child before saving both streams, so the failure includes its evidence. No persistent package cache is selected automatically.
 - Direct process-project execution without preparation fails with the command needed to prepare it.
 
 ## Prepared packages and IDE runs
@@ -137,13 +137,14 @@
 
 | Path | Evidence |
 | --- | --- |
-| `artifacts/test-results/` | Default-suite per-module TRX reports from `epic.ps1`. |
+| `artifacts/test-results/<run-id>/` | Default-suite per-module TRX reports and case inventory from `epic.ps1`. |
 | `artifacts/integration/<run-id>/timings.json` | Status, configuration, preparation seconds, execution seconds and failure phase. |
 | `artifacts/integration/<run-id>/logs/` | Build, production publish, fixture publish and test execution output. |
-| `artifacts/integration/<run-id>/results/` | Process-suite TRX reports. |
+| `artifacts/integration/<run-id>/results/` | Process-suite TRX reports and case inventory. |
 | `artifacts/integration/<run-id>/work/` | Isolated databases, workspaces, shutdown evidence and host logs. |
 | `artifacts/integration/<run-id>/packages/` | The prepared production and fixture packages, plus preparation metadata. |
 
+- Full solution and Process runs enforce the test-case floors in [the test inventory](../scripts/tests/test-inventory.json). The solution also checks that both providers produce the same contract rows. Update the floors when intentionally removing or moving cases, and preserve the requirement mapping.
 - CI runs integration on Windows and Ubuntu in parallel with the default .NET jobs. Frontend and browser jobs remain separate. The Ubuntu browser job also opens the published Index over the stdio bridge and renders an uploaded diagram using its packaged resource.
 - Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
@@ -178,7 +179,7 @@
 | Contract | Verification |
 | --- | --- |
 | Feature ownership and routes | `boundaries.test.ts` checks registry entries and bridge ownership. A feature imports only its own folder, only the shell composes features, and shared code such as `lib` imports neither a feature nor the shell, including side-effect and dynamic imports. Every selector of feature CSS carries the feature prefix. `routes.test.ts` checks encoding and rejects malformed paths. |
-| Workspace selection and drafts | `workspace-selection.test.ts` checks launch selection and the selection reducer, and drives the selection hook in a React root without a browser: a switch commits only after a confirmed link, a canceled confirmation, a kept draft, a refused or failed link and a receipt for another workspace keep the current workspace, drafts are checked only for a workspace change, and a pending launch refuses switches. `epic-app.spec.ts` covers cross-view switches, link confirmation and keep-or-discard decisions for setup, Designer, Index and Reviews drafts. Epic home and page links ask the same question for a draft on the active view, and setup shows no page links. It also covers canceled Settings saves, Index ownership and upload retry recovery across a canceled switch. `index-workspace.spec.ts` covers Index without a workspace catalog, Back to another workspace's index, a discarded dossier batch and one dossier list read per navigation. |
+| Workspace selection and drafts | `workspace-selection.test.ts` checks launch selection and the selection reducer, and drives the selection hook in a React root without a browser: a switch commits only after a confirmed link, a canceled confirmation, a kept draft, a refused or failed link and a receipt for another workspace keep the current workspace, drafts are checked only for a workspace change, and a pending launch refuses switches. `epic-app.spec.ts` covers cross-view switches, link confirmation and keep-or-discard decisions for setup, Designer, Index and Reviews drafts. The title, which opens the start page of the open module, and page links ask the same question for a draft on the active view, and setup shows no page links. It also covers canceled Settings saves, Index ownership and upload retry recovery across a canceled switch. `index-workspace.spec.ts` covers Index without a workspace catalog, Back to another workspace's index, a discarded dossier batch and one dossier list read per navigation. |
 | Read and write consistency | `tool-read.test.ts` checks stale responses and recovery. The gateway and browser suites cover transport failures, rejected writes and saved upload readback. |
 | Published app | `IndexModuleTests` checks that the Workspace host embeds the app and renderer. `WorkspaceAppTests` verifies that Index and Designer still launch when the optional Workspace catalog read fails and can discover the restored catalog. `Test-EpicMcp.mjs` checks published resources and Index launch. The layout check requires the compiled viewport-height rule in an inline stylesheet so a class name in markup or script cannot pass. |
 | Frontend wire payloads | The .NET suites compare MCP responses with `tests/Payloads` through registered tools. Populated examples cover Index items, repository commits, Designer trace assessments, Reviews feed entries and each `epic_open` launch variant. `wire-payloads.test.ts` reads the frontend tools from the parser registries that every app tool call takes its parser from, and checks that only the modules with a registry call tools, that every tool has a fixture, that each response parses with the app's parser, and that the shell reads every member of the `epic_open`, `workspace_open` and `workspace_create` fixtures with its value intact. |
