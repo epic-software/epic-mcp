@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { once } from "node:events"
+import { createConnection } from "node:net"
 import { delimiter, dirname, join } from "node:path"
 import { createInterface } from "node:readline"
 import { DatabaseSync } from "node:sqlite"
@@ -76,5 +77,11 @@ async function launch(override, mode) {
     }
     await closed
   }
-  await assert.rejects(fetch(url.origin), error => error.cause?.code === "ECONNREFUSED")
+  // A pooled HTTP socket can reset after shutdown. Probe the listener with a new connection.
+  const probe = createConnection({ host: url.hostname, port: Number(url.port) })
+  try {
+    await assert.rejects(once(probe, "connect"), { code: "ECONNREFUSED" })
+  } finally {
+    probe.destroy()
+  }
 }
