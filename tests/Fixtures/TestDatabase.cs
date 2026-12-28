@@ -1,19 +1,68 @@
 using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Testing;
 
 internal static class TestDatabase
 {
-    private static readonly Lazy<Task<byte[]>> s_schema = new(CreateSchemaAsync);
+    private static readonly Template s_template = new(CreateSchemaAsync);
 
-    internal static async Task CreateAsync(string path, CancellationToken cancellationToken = default)
+    internal static Task CreateAsync(string path, CancellationToken cancellationToken = default) =>
+        s_template.CopyAsync(path, cancellationToken);
+
+    /// <summary>
+    /// Shares a successful schema template without making a failed build permanent.
+    /// </summary>
+    internal sealed class Template(Func<Task<byte[]>> createSchema)
     {
-        byte[] schema = await s_schema.Value.WaitAsync(cancellationToken);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-        await file.WriteAsync(schema, cancellationToken);
+        private readonly Lock _gate = new();
+        private Task<byte[]>? _schema;
+
+        internal async Task CopyAsync(string path, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            byte[] schema = await GetSchema().WaitAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            string directory = Path.GetDirectoryName(path)!;
+            Directory.CreateDirectory(directory);
+            // Publish only a complete copy. Cleanup owns the staging name even if the destination already exists.
+            string staging = Path.Combine(directory, $".{Guid.NewGuid():N}.db-copy");
+            try
+            {
+                await File.WriteAllBytesAsync(staging, schema, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                File.Move(staging, path);
+            }
+            catch (Exception failure)
+            {
+                try
+                {
+                    File.Delete(staging);
+                }
+                catch (Exception cleanupFailure)
+                {
+                    throw new AggregateException(failure, cleanupFailure);
+                }
+
+                throw;
+            }
+        }
+
+        private Task<byte[]> GetSchema()
+        {
+            lock (_gate)
+            {
+                if (_schema is null || _schema.IsFaulted || _schema.IsCanceled)
+                {
+                    // SQLite can run synchronously. Each caller must reach its own cancellation wait.
+                    _schema = Task.Run(createSchema);
+                }
+                return _schema;
+            }
+        }
     }
 
     private static async Task<byte[]> CreateSchemaAsync()
@@ -22,11 +71,16 @@ internal static class TestDatabase
         string path = Path.Combine(directory.FullName, "empty.db");
         try
         {
-            await EpicDatabaseMigrator.ApplyAsync(path);
-            // Closing the template's last connection checkpoints its WAL before we read the file.
-            using var connection = new SqliteConnection(EpicDatabase.ConnectionString(path));
-            SqliteConnection.ClearPool(connection);
-            return await File.ReadAllBytesAsync(path);
+            // The template has one owner. Closing its unpooled connection checkpoints WAL and releases the file even when preparation fails.
+            var connection = new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(path)) { Pooling = false };
+            DbContextOptions<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>().UseSqlite(connection.ConnectionString).Options;
+            using var watchdog = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            await using (var database = new EpicDbContext(options))
+            {
+                await EpicDatabaseMigrator.ApplyAsync(database, watchdog.Token, preparationTimeout: CancellationToken.None);
+            }
+
+            return await File.ReadAllBytesAsync(path, watchdog.Token);
         }
         finally
         {
