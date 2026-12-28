@@ -110,6 +110,56 @@ public sealed class HostedCredentialRequestTests
     }
 
     /// <summary>
+    /// Refuses a list of an installation that ends with fewer repositories than GitHub announced: on a short
+    /// only page, and on a last page that repeats a repository of the page before.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    [Arguments(2, 3, 1)]
+    [Arguments(100, 101, 2)]
+    public async Task GitHub_InstallationListing_ThatEndsBelowItsAnnouncedCount_IsIncomplete(int firstPage, int announced, int pages,
+        CancellationToken cancellationToken)
+    {
+        var source = new IssuingCredentials(_ => ProviderCredential.Installation("GitHub", "installation-fixture"));
+        int sent = 0;
+        using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(request =>
+        {
+            sent++;
+            IEnumerable<int> ids = request.RequestUri!.AbsoluteUri.EndsWith("page=1", StringComparison.Ordinal)
+                ? Enumerable.Range(1, firstPage) : [firstPage];
+            return Json($$$"""{"total_count":{{{announced}}},"repositories":[{{{string.Join(',', ids.Select(Listed))}}}]}""");
+        }), source);
+
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ListAsync(GitHubConnection(), cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        await Assert.That(failure!.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
+        await Assert.That(sent).IsEqualTo(pages);
+    }
+
+    /// <summary>
+    /// Refuses a list of an installation whose answer does not announce a usable count, because nothing then
+    /// says that the list is complete.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    [Arguments("")]
+    [Arguments("\"total_count\":\"1\",")]
+    [Arguments("\"total_count\":-1,")]
+    [Arguments("\"total_count\":1.5,")]
+    public async Task GitHub_InstallationListing_WithoutAUsableCount_IsInvalid(string count, CancellationToken cancellationToken)
+    {
+        var source = new IssuingCredentials(_ => ProviderCredential.Installation("GitHub", "installation-fixture"));
+        using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(_ =>
+            Json($$$"""{{{{count}}}"repositories":[{{{GitHubRepository}}}]}""")), source);
+
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ListAsync(GitHubConnection(), cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        await Assert.That(failure!.Failure).IsEqualTo(WorkspaceProviderFailure.InvalidMetadata);
+    }
+
+    /// <summary>
     /// Sends each connection the credential that the host issued for it and no other.
     /// </summary>
     [Test]
@@ -297,9 +347,14 @@ public sealed class HostedCredentialRequestTests
     /// </summary>
     [Test]
     [Property("Requirement", "provider-credential-grants")]
-    public async Task Source_ThatIssuesNoCredential_FailsTheReadWithoutSending(CancellationToken cancellationToken)
+    [Arguments(WorkspaceProviderFailure.Unavailable)]
+    [Arguments(WorkspaceProviderFailure.NotFound)]
+    public async Task Source_ThatIssuesNoCredential_FailsTheReadWithoutSending(WorkspaceProviderFailure kind, CancellationToken cancellationToken)
     {
-        var report = WorkspaceProviderException.Unavailable("The connection has no installation to read with.");
+        const string message = "The connection has no installation to read with.";
+        WorkspaceProviderException report = kind == WorkspaceProviderFailure.NotFound
+            ? WorkspaceProviderException.NotFound(message)
+            : WorkspaceProviderException.Unavailable(message);
         var source = new IssuingCredentials(_ => throw report);
         int sent = 0;
         using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(request =>
@@ -313,6 +368,41 @@ public sealed class HostedCredentialRequestTests
 
         await Assert.That(ReferenceEquals(failure, report)).IsTrue();
         await Assert.That(sent).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// Fails an Azure Repos branch search with the report of a source that issues no credential for a later
+    /// page. Only an answer of the provider is reported as a search that did not complete.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    public async Task Source_ThatIssuesNoCredentialForALaterPage_FailsTheSearchWithItsReport(CancellationToken cancellationToken)
+    {
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "AzureDevOps", new("https://dev.azure.com/approved"));
+        var report = WorkspaceProviderException.NotFound("The connection was removed from the workspace.");
+        int searched = 0;
+        var source = new IssuingCredentials(_ => searched == 0
+            ? ProviderCredential.PersonalToken("AzureDevOps", ProviderGrant.Workspace, "ado-fixture")
+            : throw report);
+        using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(request =>
+        {
+            if (!request.RequestUri!.Query.Contains("filter=", StringComparison.Ordinal))
+            {
+                return RespondAdo(request);
+            }
+
+            searched++;
+            HttpResponseMessage page = Json("""{"value":[]}""");
+            page.Headers.Add("x-ms-continuationtoken", "next");
+            return page;
+        }), source);
+        ResolvedHostedRepository repository = await services.Reader.ResolveByIdAsync(connection, AdoId, cancellationToken);
+
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ReadHeadAsync(connection, repository, RefName, cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        await Assert.That(ReferenceEquals(failure, report)).IsTrue();
+        await Assert.That(searched).IsEqualTo(1);
     }
 
     /// <summary>
@@ -331,6 +421,32 @@ public sealed class HostedCredentialRequestTests
         }), source);
 
         WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ListAsync(GitHubConnection(), cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        await Assert.That(failure!.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
+        await Assert.That(sent).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// Sends nothing with what a source that issues a credential per request returns from its synchronous
+    /// member: a credential under the host grant without a token. A read that is handed it is unavailable.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    [Arguments("GitHub", "https://github.com")]
+    [Arguments("AzureDevOps", "https://dev.azure.com/approved")]
+    public async Task SynchronousAnswer_OfASourceThatIssuesPerRequest_IsNeverSent(string provider, string endpoint,
+        CancellationToken cancellationToken)
+    {
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), provider, new(endpoint));
+        int sent = 0;
+        using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(request =>
+        {
+            sent++;
+            return provider == "GitHub" ? RespondGitHub(request) : RespondAdo(request);
+        }), new SynchronousAnswersOfAPerRequestSource());
+
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ListAsync(connection, cancellationToken))
             .ThrowsExactly<WorkspaceProviderException>();
 
         await Assert.That(failure!.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
@@ -374,6 +490,20 @@ public sealed class HostedCredentialRequestTests
     {
         Content = new StringContent(body, Encoding.UTF8, "application/json")
     };
+
+    /// <summary>
+    /// Answers as the synchronous members of a host that issues a credential per request and has no token of
+    /// its own. The asynchronous members keep their default, so a read is handed the synchronous answer.
+    /// </summary>
+    private sealed class SynchronousAnswersOfAPerRequestSource : IProviderCredentials
+    {
+        public ProviderCredential ForHost(string provider) => ProviderCredential.PersonalToken(provider, ProviderGrant.Host, null);
+
+        public ProviderCredential ForConnection(WorkspaceProviderConnection connection) =>
+            ProviderCredential.PersonalToken(connection.Provider, ProviderGrant.Host, null);
+
+        public bool IsConfigured(string provider) => false;
+    }
 
     /// <summary>
     /// Stands in for a host that issues a credential per request, after a wait, and remembers what it was asked.

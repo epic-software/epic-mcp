@@ -34,7 +34,6 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     internal const int ResponseLimit = 4 * 1024 * 1024;
 
     private static readonly TimeSpan s_readBudget = TimeSpan.FromSeconds(10);
-    private const int ErrorResponseLimit = 16 * 1024;
     private readonly ILogger _logger = logger ?? NullLogger.Instance;
 
     /// <summary>
@@ -72,7 +71,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <exception cref="WorkspaceProviderException">The provider returned an unavailable or malformed response.</exception>
     internal Task<JsonElement> JsonAsync(ProviderCredentialRequest request, HostedProviderRoute route, CancellationToken cancellationToken) =>
-        JsonAsync(request, _ => route, cancellationToken);
+        JsonAsync(request, _ => route, whenHidden: null, cancellationToken);
 
     /// <summary>
     /// Reads provider metadata from a route that depends on the kind of credential the read is sent with.
@@ -82,12 +81,17 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// Chooses the route for the kind of the credential issued for this read. It runs once, before anything is
     /// sent, so the route and the credential of one read always belong together.
     /// </param>
+    /// <param name="whenHidden">
+    /// Replaces the failure of an answer that hides the content: a 404, or a 401 or 403 to a read without a
+    /// token. It sees answers of the provider only, so a failure of the credential source reaches the caller
+    /// as the source reported it. Null keeps the failure.
+    /// </param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <exception cref="WorkspaceProviderException">The provider returned an unavailable or malformed response.</exception>
     internal async Task<JsonElement> JsonAsync(ProviderCredentialRequest request, Func<ProviderCredentialKind, HostedProviderRoute> route,
-        CancellationToken cancellationToken) =>
+        Func<WorkspaceProviderException, WorkspaceProviderException>? whenHidden, CancellationToken cancellationToken) =>
         (await ReadJsonAsync(request, route, requiredStatus: null, readContinuations: false, allowMissingCommit: false,
-            cancellationToken).ConfigureAwait(false)).Value;
+            whenHidden, cancellationToken).ConfigureAwait(false)).Value;
 
     /// <summary>
     /// Reads an exact commit response, requiring HTTP 200 and treating HTTP 404 as an absent or hidden commit.
@@ -96,16 +100,23 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     internal async Task<JsonElement?> CommitJsonAsync(ProviderCredentialRequest request, HostedProviderRoute route, CancellationToken cancellationToken)
     {
         (JsonElement value, _) = await ReadJsonAsync(request, _ => route, HttpStatusCode.OK, readContinuations: false,
-            allowMissingCommit: true, cancellationToken).ConfigureAwait(false);
+            allowMissingCommit: true, whenHidden: null, cancellationToken).ConfigureAwait(false);
         return value.ValueKind == JsonValueKind.Undefined ? null : value;
     }
 
     /// <summary>
     /// Reads one complete Azure DevOps metadata page and preserves its continuation headers for the next request.
     /// </summary>
+    /// <param name="request">The connection of the read, what it does and the repositories it is for.</param>
+    /// <param name="route">The address to read and its template.</param>
+    /// <param name="whenHidden">
+    /// Replaces the failure of an answer of the provider that hides the content, or null to keep it. A failure
+    /// of the credential source is never replaced.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     internal Task<(JsonElement Value, string[] Continuations)> JsonPageAsync(ProviderCredentialRequest request, HostedProviderRoute route,
-        CancellationToken cancellationToken) =>
-        ReadJsonAsync(request, _ => route, HttpStatusCode.OK, readContinuations: true, allowMissingCommit: false, cancellationToken);
+        Func<WorkspaceProviderException, WorkspaceProviderException>? whenHidden, CancellationToken cancellationToken) =>
+        ReadJsonAsync(request, _ => route, HttpStatusCode.OK, readContinuations: true, allowMissingCommit: false, whenHidden, cancellationToken);
 
     /// <summary>
     /// Reads the exact bytes of one bounded Git blob.
@@ -113,14 +124,14 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     internal async Task<byte[]> BlobAsync(ProviderCredentialRequest request, HostedProviderRoute route, string mediaType, int sizeLimit,
         CancellationToken cancellationToken) =>
         (await ReadAsync(request, _ => route, mediaType, sizeLimit, HttpStatusCode.OK, readContinuations: false,
-            allowMissingCommit: false, cancellationToken).ConfigureAwait(false)).Bytes;
+            allowMissingCommit: false, whenHidden: null, cancellationToken).ConfigureAwait(false)).Bytes;
 
     private async Task<(JsonElement Value, string[] Continuations)> ReadJsonAsync(ProviderCredentialRequest request,
         Func<ProviderCredentialKind, HostedProviderRoute> route, HttpStatusCode? requiredStatus, bool readContinuations,
-        bool allowMissingCommit, CancellationToken cancellationToken)
+        bool allowMissingCommit, Func<WorkspaceProviderException, WorkspaceProviderException>? whenHidden, CancellationToken cancellationToken)
     {
         (byte[] bytes, string[] continuations, bool missingCommit) = await ReadAsync(request, route, "application/json", ResponseLimit,
-            requiredStatus, readContinuations, allowMissingCommit, cancellationToken).ConfigureAwait(false);
+            requiredStatus, readContinuations, allowMissingCommit, whenHidden, cancellationToken).ConfigureAwait(false);
         if (missingCommit)
         {
             return (default, []);
@@ -139,7 +150,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
 
     private async Task<HostedRead> ReadAsync(ProviderCredentialRequest request, Func<ProviderCredentialKind, HostedProviderRoute> selectRoute,
         string mediaType, int sizeLimit, HttpStatusCode? requiredStatus, bool readContinuations, bool allowMissingCommit,
-        CancellationToken cancellationToken)
+        Func<WorkspaceProviderException, WorkspaceProviderException>? whenHidden, CancellationToken cancellationToken)
     {
         WorkspaceProviderConnection connection = request.Connection;
 
@@ -228,7 +239,8 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 refused = (response.StatusCode, null);
-                throw WorkspaceProviderException.NotFound("The requested content is unavailable through this provider connection.");
+                var hidden = WorkspaceProviderException.NotFound("The requested content is unavailable through this provider connection.");
+                throw whenHidden?.Invoke(hidden) ?? hidden;
             }
 
             if (!response.IsSuccessStatusCode || requiredStatus.HasValue && response.StatusCode != requiredStatus.Value)
@@ -269,31 +281,9 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             return true;
         }
 
-        return connection.Provider == "GitHub"
-            && await HasGitHubSecondaryLimitMessageAsync(response.Content, cancellationToken).ConfigureAwait(false);
-    }
-
-    // GitHub can signal secondary throttling with only the error message, including on anonymous reads.
-    private static async Task<bool> HasGitHubSecondaryLimitMessageAsync(HttpContent content, CancellationToken cancellationToken)
-    {
-        byte[]? body = await ReadBoundedAsync(content, ErrorResponseLimit, cancellationToken).ConfigureAwait(false);
-        if (body is null)
-        {
-            return false;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(body);
-            JsonElement error = document.RootElement;
-            return error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out JsonElement message)
-                && message.ValueKind == JsonValueKind.String
-                && message.GetString()!.Contains("secondary rate limit", StringComparison.OrdinalIgnoreCase);
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
+        // GitHub can signal secondary throttling with only the error message, including on anonymous reads.
+        return connection.Provider == "GitHub" && ProviderThrottling.IsGitHubSecondaryLimit(
+            await ProviderThrottling.GitHubErrorMessageAsync(response.Content, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<byte[]?> ReadBoundedAsync(HttpContent content, int sizeLimit, CancellationToken cancellationToken)

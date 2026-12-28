@@ -19,8 +19,12 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
     /// </summary>
     /// <remarks>
     /// A configured token lists what its person can see. A token of an installation has no person, so it
-    /// lists the repositories of that installation, which GitHub answers on a route of its own.
+    /// lists the repositories of that installation, which GitHub answers on a route of its own. That route
+    /// announces the number of repositories, and a list that ends with fewer of them is not returned.
     /// </remarks>
+    /// <exception cref="WorkspaceProviderException">
+    /// GitHub did not complete the list, or the connection may not list repositories.
+    /// </exception>
     public async Task<ResolvedHostedRepository[]> ListAsync(WorkspaceProviderConnection connection, CancellationToken cancellationToken)
     {
         ProviderCredentialRequest request = HostedReadAccess.Discover(connection);
@@ -31,12 +35,12 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
             int number = page;
 
             // Build each page locally so a continuation cannot choose a different endpoint for the credential.
-            JsonElement payload = await ReadRepositoryPageAsync(request, kind =>
+            JsonElement payload = await http.JsonAsync(request, kind =>
             {
                 // The two routes list different repositories, so one list never joins pages of both.
                 bool installation = kind == ProviderCredentialKind.Installation;
                 return (ofInstallation ??= installation) == installation ? ListRoute(installation, number) : throw Incomplete();
-            }, cancellationToken).ConfigureAwait(false);
+            }, ListingHidden, cancellationToken).ConfigureAwait(false);
             JsonElement listed = ofInstallation == true ? HostedGitJson.Member(payload, "repositories") : payload;
             JsonElement.ArrayEnumerator entries = HostedGitJson.Array(listed);
             int previousCount = repositories.Count;
@@ -48,7 +52,11 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
 
             if (listed.GetArrayLength() < RepositoryPageSize)
             {
-                return repositories.Values.ToArray();
+                // A short page ends the list. Only the route of an installation announces how many
+                // repositories there are, and a list that ends below that count is not the whole list.
+                return ofInstallation == true && repositories.Count < AnnouncedCount(payload)
+                    ? throw Incomplete()
+                    : repositories.Values.ToArray();
             }
 
             if (repositories.Count == previousCount)
@@ -180,18 +188,10 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
         return ReadRepository(request.Connection, payload);
     }
 
-    private async Task<JsonElement> ReadRepositoryPageAsync(ProviderCredentialRequest request,
-        Func<ProviderCredentialKind, HostedProviderRoute> route, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await http.JsonAsync(request, route, cancellationToken).ConfigureAwait(false);
-        }
-        catch (WorkspaceProviderException error) when (error.Failure == WorkspaceProviderFailure.NotFound)
-        {
-            throw WorkspaceProviderException.Unavailable("GitHub repository listing requires an approved workspace credential. You can paste a public repository URL.", error);
-        }
-    }
+    // GitHub hides the list from a read without a usable token. Only that answer gets this recovery text: a
+    // credential source that issues nothing for the listing has reported why in its own words.
+    private static WorkspaceProviderException ListingHidden(WorkspaceProviderException hidden) =>
+        WorkspaceProviderException.Unavailable("GitHub repository listing requires an approved workspace credential. You can paste a public repository URL.", hidden);
 
     private static ResolvedHostedRepository ReadRepository(WorkspaceProviderConnection connection, JsonElement payload)
     {
@@ -212,6 +212,12 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
     private static HostedProviderRoute ListRoute(bool ofInstallation, int page) => ofInstallation
         ? Route(string.Create(CultureInfo.InvariantCulture, $"installation/repositories?per_page={RepositoryPageSize}&page={page}"), "/installation/repositories")
         : Route(string.Create(CultureInfo.InvariantCulture, $"user/repos?per_page={RepositoryPageSize}&page={page}"), "/user/repos");
+
+    private static int AnnouncedCount(JsonElement payload) =>
+        HostedGitJson.Member(payload, "total_count") is { ValueKind: JsonValueKind.Number } total
+            && total.TryGetInt32(out int count) && count >= 0
+            ? count
+            : throw WorkspaceProviderException.InvalidMetadata("GitHub returned an invalid repository count.");
 
     private static WorkspaceProviderException Incomplete() =>
         WorkspaceProviderException.Unavailable("GitHub did not complete the repository list. Paste a repository URL to link it directly.");

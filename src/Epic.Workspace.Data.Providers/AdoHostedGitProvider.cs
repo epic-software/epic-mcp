@@ -108,19 +108,13 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
         }
     }
 
-    private async Task<(JsonElement Value, string[] Continuations)> ReadRefPageAsync(WorkspaceProviderConnection connection,
-        string id, string query, bool isContinuation, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await http.JsonPageAsync(HostedReadAccess.Code(connection, id), RepositoryRoute(connection, id, "/refs", query, "/refs"), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (WorkspaceProviderException error) when (isContinuation && error.Failure == WorkspaceProviderFailure.NotFound)
-        {
-            throw WorkspaceProviderException.Unavailable("Azure DevOps did not complete the search for the selected branch.");
-        }
-    }
+    // A later page that Azure DevOps hides leaves the search unfinished, which says nothing about the branch.
+    // A credential source that issues nothing for that page has reported why in its own words.
+    private Task<(JsonElement Value, string[] Continuations)> ReadRefPageAsync(WorkspaceProviderConnection connection,
+        string id, string query, bool isContinuation, CancellationToken cancellationToken) =>
+        http.JsonPageAsync(HostedReadAccess.Code(connection, id), RepositoryRoute(connection, id, "/refs", query, "/refs"),
+            isContinuation ? _ => WorkspaceProviderException.Unavailable("Azure DevOps did not complete the search for the selected branch.") : null,
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<GitFileAtCommit> ReadFileAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string commit,

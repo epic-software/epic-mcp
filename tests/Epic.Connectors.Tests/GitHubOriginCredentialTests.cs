@@ -20,6 +20,7 @@ public sealed class GitHubOriginCredentialTests
 {
     private const string Origin = "https://github.com/team/repo.git";
     private const string Repository = "https://github.com/team/repo";
+    private const string SecondaryLimit = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.";
 
     /// <summary>
     /// Sends each call with the credential of the repository in its address, whatever the checkout wrote.
@@ -213,6 +214,59 @@ public sealed class GitHubOriginCredentialTests
     }
 
     /// <summary>
+    /// Reports a 403 whose message alone names a secondary rate limit as a rate limit and not to the policy:
+    /// no token was refused. Another message, and one beyond the size that is read, stay a refusal.
+    /// </summary>
+    [Test]
+    [Arguments(SecondaryLimit, false, PullRequestFailureKind.RateLimit, 0)]
+    [Arguments("Resource not accessible by integration", false, PullRequestFailureKind.Permission, 1)]
+    [Arguments(SecondaryLimit, true, PullRequestFailureKind.Permission, 1)]
+    public async Task Forbidden_ThatOnlyItsMessageCallsASecondaryLimit_IsNoRefusedCredential(string message, bool oversized,
+        PullRequestFailureKind kind, int refusals, CancellationToken cancellationToken)
+    {
+        var policy = new OriginPolicy(_ => ProviderCredential.Installation("GitHub", "installation-team"));
+        using var api = new RecordingApi((_, _) => Forbidden(new StringContent(
+            JsonSerializer.Serialize(new { message }).PadRight(oversized ? 32 * 1024 : 0), Encoding.UTF8, "application/json")));
+        using var transport = new GitHubTransport(api, TimeProvider.System);
+        var connector = GitHubConnector.Create(transport, policy);
+
+        PullRequestAccessException? failure = await Assert.That(() =>
+            connector.PullRequests.GetAsync(Origin, GitHubTestApi.Identity(), cancellationToken)).ThrowsExactly<PullRequestAccessException>();
+
+        await Assert.That(failure!.Kind).IsEqualTo(kind);
+        await Assert.That(api.Sent).HasSingleItem();
+        await Assert.That(policy.Refusals.Length).IsEqualTo(refusals);
+    }
+
+    /// <summary>
+    /// Reports a throttled write as a rate limit that was not applied, and a refused write whose answer breaks
+    /// off as the refusal its status states, never as a write that may have completed.
+    /// </summary>
+    [Test]
+    [Arguments(false, PullRequestFailureKind.RateLimit, 0)]
+    [Arguments(true, PullRequestFailureKind.Permission, 1)]
+    public async Task ForbiddenWrite_IsClassifiedFromItsMessage_AndFromItsStatusWhenTheBodyBreaksOff(bool breaksOff,
+        PullRequestFailureKind kind, int refusals, CancellationToken cancellationToken)
+    {
+        var policy = new OriginPolicy(_ => ProviderCredential.Installation("GitHub", "installation-team"));
+        using var api = new RecordingApi((path, _) => path == "/repos/team/repo/pulls/42"
+            ? GitHubTestApi.Pull()
+            : Forbidden(breaksOff
+                ? new ScriptedContent(_ => throw new IOException("Body read aborted."))
+                : new StringContent(JsonSerializer.Serialize(new { message = SecondaryLimit }), Encoding.UTF8, "application/json")));
+        using var transport = new GitHubTransport(api, TimeProvider.System);
+        IPullRequestCommentService comments = GitHubConnector.Create(transport, policy).Comments;
+
+        PullRequestAccessException? failure = await Assert.That(() =>
+            comments.PostAsync(Origin, GitHubTestApi.Identity(), "Body", null, cancellationToken)).ThrowsExactly<PullRequestAccessException>();
+
+        await Assert.That(failure!.Kind).IsEqualTo(kind);
+        await Assert.That(failure.WriteMayHaveCompleted).IsFalse();
+        await Assert.That(api.Sent.Count(sent => sent.Method == HttpMethod.Post)).IsEqualTo(1);
+        await Assert.That(policy.Refusals.Length).IsEqualTo(refusals);
+    }
+
+    /// <summary>
     /// Fails a call in the words of its policy when the policy issues no credential, and sends nothing.
     /// </summary>
     [Test]
@@ -283,6 +337,16 @@ public sealed class GitHubOriginCredentialTests
         await Assert.That(failure!.Kind).IsEqualTo(PullRequestFailureKind.Validation);
         await Assert.That(policy.Asked).IsEmpty();
         await Assert.That(api.Sent).IsEmpty();
+    }
+
+    /// <summary>
+    /// Answers 403 with a quota that is not exhausted and no wait, so only the body can name a throttle.
+    /// </summary>
+    private static HttpResponseMessage Forbidden(HttpContent body)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = body };
+        response.Headers.TryAddWithoutValidation("X-RateLimit-Remaining", "11");
+        return response;
     }
 
     /// <summary>
