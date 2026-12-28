@@ -44,8 +44,18 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
     /// <summary>
     /// Runs one Reviews call and classifies its final response.
     /// </summary>
+    /// <remarks>
+    /// The call is sent with the credential that the source issues for <paramref name="target"/>, under the
+    /// grant that credential carries. The source is asked anew for every call and nothing is kept here.
+    /// </remarks>
+    /// <param name="request">The request to send.</param>
+    /// <param name="target">The repository or account the request addresses, and what it does there.</param>
+    /// <param name="read">Reads a successful answer.</param>
+    /// <param name="expectedFailure">A refusal that is a result instead of a failure, or null.</param>
+    /// <param name="cancellationToken">Cancels the call on behalf of the caller.</param>
     internal async Task<TResult> SendAsync<TResult>(
         GitHubRequest request,
+        GitHubCredentialTarget target,
         Func<HttpResponseMessage, Activity?, CancellationToken, Task<TResult>> read,
         GitHubExpectedFailure<TResult>? expectedFailure,
         CancellationToken cancellationToken)
@@ -56,8 +66,11 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
         ProviderOperation operation = _current.Value ?? owned!;
         try
         {
-            ProviderCredential credential = credentials.ForHost(GitHubTransport.CredentialProvider);
-            if (!credential.IsAdmittedFor(GitHubTransport.CredentialProvider, ProviderGrant.Host))
+            ProviderCredential credential = await IssueAsync(target, operation, cancellationToken).ConfigureAwait(false);
+
+            // The source decides the grant for an origin. What is checked here is that the credential is one
+            // for GitHub and that its token can be sent.
+            if (!credential.IsAdmittedFor(GitHubTransport.CredentialProvider, credential.Grant))
             {
                 throw GitHubFailure.UnusableToken();
             }
@@ -68,30 +81,44 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
                     : "No GitHub token is configured."));
             }
 
-            return await transport.SendAsync(request, credential, ProviderGrant.Host, operation, activity, async (response, token) =>
+            // The reader sees every attempt, so it only notes a refusal. The source learns of it once, for the
+            // answer the caller receives.
+            bool credentialRefused = false;
+            try
             {
-                if (response.IsSuccessStatusCode)
+                return await transport.SendAsync(request, credential, credential.Grant, operation, activity, async (response, token) =>
                 {
-                    return await read(response, activity, token).ConfigureAwait(false);
-                }
-
-                PullRequestFailureKind kind = GitHubFailure.Classify(response);
-
-                // The retry strategy decides on a transient or throttled answer from its status and headers.
-                // Its body stays unread: a body that breaks off would replace that answer with a transport
-                // fault, and the request would go out again before the wait that GitHub asked for.
-                bool statusDecides = ProviderThrottling.IsTransient(response.StatusCode) || ProviderThrottling.IsGitHubThrottle(response);
-                if (expectedFailure is not null && !statusDecides)
-                {
-                    string? message = await GitHubJson.ReadErrorMessageAsync(response, token).ConfigureAwait(false);
-                    if (expectedFailure.Matches(new GitHubError(kind, message)))
+                    credentialRefused = false;
+                    if (response.IsSuccessStatusCode)
                     {
-                        return expectedFailure.Result;
+                        return await read(response, activity, token).ConfigureAwait(false);
                     }
-                }
 
-                throw GitHubFailure.FromResponse(response, kind, request.IsWrite, clock.GetUtcNow());
-            }, cancellationToken).ConfigureAwait(false);
+                    PullRequestFailureKind kind = GitHubFailure.Classify(response);
+
+                    // The retry strategy decides on a transient or throttled answer from its status and headers.
+                    // Its body stays unread: a body that breaks off would replace that answer with a transport
+                    // fault, and the request would go out again before the wait that GitHub asked for.
+                    bool statusDecides = ProviderThrottling.IsTransient(response.StatusCode) || ProviderThrottling.IsGitHubThrottle(response);
+                    if (expectedFailure is not null && !statusDecides)
+                    {
+                        string? message = await GitHubJson.ReadErrorMessageAsync(response, token).ConfigureAwait(false);
+                        if (expectedFailure.Matches(new GitHubError(kind, message)))
+                        {
+                            return expectedFailure.Result;
+                        }
+                    }
+
+                    credentialRefused = kind is PullRequestFailureKind.Authentication or PullRequestFailureKind.Permission;
+                    throw GitHubFailure.FromResponse(response, kind, request.IsWrite, clock.GetUtcNow());
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            catch (PullRequestAccessException) when (credentialRefused)
+            {
+                // A source that keeps the tokens it issues drops this one, so the next call gets a new token.
+                credentials.Refused(credential);
+                throw;
+            }
         }
         catch (PullRequestAccessException failure)
         {
@@ -101,6 +128,34 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
         catch (ProviderUnreachableException failure)
         {
             throw GitHubFailure.Unreachable(request.IsWrite && failure.RequestDispatched);
+        }
+    }
+
+    /// <summary>
+    /// Asks the source for the credential of one call, within the budget of its operation, and reports a
+    /// source that issues none in the words of the Reviews contracts.
+    /// </summary>
+    private async ValueTask<ProviderCredential> IssueAsync(GitHubCredentialTarget target, ProviderOperation operation,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await credentials.ForOriginAsync(new(GitHubTransport.CredentialProvider, target.Origin, target.Access), operation.Token)
+                .ConfigureAwait(false);
+        }
+        catch (WorkspaceProviderException failure)
+        {
+            // The message of the source is written for a caller. Its cause stays with the source.
+            throw GitHubFailure.NoCredential(failure.Message, failure.Failure == WorkspaceProviderFailure.Unavailable);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Nothing was sent, so the caller gets its own token back.
+            throw new OperationCanceledException(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw GitHubFailure.NoCredential("No GitHub credential was issued in time. Try again later.", isTransient: true);
         }
     }
 }

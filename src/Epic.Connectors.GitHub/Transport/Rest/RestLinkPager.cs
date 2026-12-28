@@ -15,7 +15,7 @@ namespace Epic.Connectors.GitHub.Transport.Rest;
 internal sealed partial class RestLinkPager
 {
     private readonly HashSet<string> _visited = new(StringComparer.Ordinal);
-    private readonly string _template;
+    private readonly GitHubRoute _collection;
     private long? _repositoryId;
 
     /// <summary>
@@ -25,7 +25,7 @@ internal sealed partial class RestLinkPager
     /// <param name="repositoryId">The repository the collection belongs to, when it is already known.</param>
     internal RestLinkPager(GitHubRoute route, long? repositoryId = null)
     {
-        _template = route.Template;
+        _collection = route;
         _repositoryId = repositoryId;
 
         char separator = route.Path.Contains('?', StringComparison.Ordinal) ? '&' : '?';
@@ -80,7 +80,8 @@ internal sealed partial class RestLinkPager
                 PullRequestFailureKind.IncompleteDetail);
         }
 
-        Next = new GitHubRoute(path, _template);
+        // A page keeps the template and the repository of its collection, and with them its credential.
+        Next = _collection with { Path = path };
     }
 
     private static string? ReadContinuation(IReadOnlyList<string> linkHeaders, Uri current, long? repositoryId)
