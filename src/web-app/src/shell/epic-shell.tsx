@@ -1,4 +1,4 @@
-import { Activity, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import type { EpicBridge, FeatureRequirement, PageContext } from "@epic/web-ui/contracts"
 import { navigateHash, routeView, type ViewId } from "@epic/web-ui/router"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
@@ -19,13 +19,15 @@ import { AppSelector, WorkspaceControls, WorkspaceDialogs } from "./workspace-co
 import { settingsHref } from "../features/workspace/routes"
 import { useWorkspaceLaunch } from "./workspace-launch"
 
-export function EpicShell({ launch, scopes, bridge, addressPage, displayControl }: {
+export function EpicShell({ launch, scopes, bridge, addressPage, openPage, displayControl }: {
   launch: EpicLaunch
   /** The scopes of this launch. The handler of the launch result made them, and the handlers below end and replace them. */
   scopes: ShellScopes
   bridge: EpicBridge
-  /** The page in the frame's address on the first launch. It opens in its own module when that is enabled; a later launch opens the module it names. */
+  /** The page in the frame's address, on the first launch only. It opens in its own module when that is enabled; a later launch opens the module it names. */
   addressPage?: string
+  /** Opens a page the host asks for. The shell sets it while it shows. */
+  openPage: RefObject<(page: string) => void>
   displayControl?: ReactNode
 }) {
   const views = useMemo(() => enabledViews(launch.enabledModules, { reviews: launch.reviewsAvailable }), [launch.enabledModules, launch.reviewsAvailable])
@@ -34,11 +36,11 @@ export function EpicShell({ launch, scopes, bridge, addressPage, displayControl 
   </p>
   const addressView = addressPage ? routeView(addressPage) : undefined
   const initialView = addressView && views.some(view => view.id === addressView) ? addressView : launch.module
-  return <OpenedEpic launch={launch} scopes={scopes} bridge={bridge} initialView={initialView} views={views} displayControl={displayControl} />
+  return <OpenedEpic launch={launch} scopes={scopes} bridge={bridge} initialView={initialView} views={views} openPage={openPage} displayControl={displayControl} />
 }
 
-function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl }: {
-  launch: EpicLaunch; scopes: ShellScopes; bridge: EpicBridge; initialView: ViewId; views: EpicView[]; displayControl?: ReactNode
+function OpenedEpic({ launch, scopes, bridge, initialView, views, openPage, displayControl }: {
+  launch: EpicLaunch; scopes: ShellScopes; bridge: EpicBridge; initialView: ViewId; views: EpicView[]; openPage: RefObject<(page: string) => void>; displayControl?: ReactNode
 }) {
   const routes = useEpicRoutes(initialView, views)
   // A new page in the same view starts at the top. A module switch leaves the scroll position alone.
@@ -109,10 +111,22 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
       else if (href === routes.active.home && reopenHome.current) leaveViewPage(routes.active.id, reopenHome.current)
       return
     }
-    const target = routeView(href)
-    if (target && routes.routes[target] !== href) leaveViewPage(target, () => navigateHash(href))
+    // A page of no enabled module shows as not found in the open module, so it leaves the open page.
+    const target = views.find(view => view.id === routeView(href)) ?? routes.active
+    if (routes.routes[target.id] !== href) leaveViewPage(target.id, () => navigateHash(href))
     else navigateHash(href)
   }
+  // A page the host asks for takes the exit of a page link. The open page stays as it is, a workspace change that asks
+  // its own question goes first, and an open question about an earlier page gives way to the latest page.
+  const asking = transition.phase === "guarding" || transition.phase === "confirming"
+  useLayoutEffect(() => {
+    openPage.current = page => {
+      if (asking || page === routes.pageHash) return
+      setLeaving(undefined)
+      leavePage(page)
+    }
+    return () => { openPage.current = navigateHash }
+  })
   // An unsaved edit in Settings stays easy to find: the Workspace view comes back on it.
   const selectView = (view: ViewId) => routes.select(view, scopes.pageDrafts(view, settingsHref).length > 0)
   const draftGuard = transition.phase === "guarding"

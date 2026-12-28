@@ -54,7 +54,7 @@
     },
     "epic-shell-browser-reload-page": {
       "suite": "browser",
-      "description": "The app reports its open page to its host on every page change. On its first launch it opens the page in its frame address, in that page's app when that app is enabled, so a host that keeps the page reopens it after a reload. A page of an app that is not enabled opens the launched app's start page. A later launch in the same frame opens the app it names."
+      "description": "The app reports its open page to its host on every page change. On its first launch it opens the page in its frame address, in that page's app when that app is enabled, so a host that keeps the page reopens it after a reload. A page of an app that is not enabled opens the launched app's start page. A later launch in the same frame opens the app it names. A page the host asks for afterwards opens as a page link does: the app asks before it discards a draft. The address of the browser launcher shows the open page until the person confirms, and a page typed before the app has loaded opens without a question."
     },
     "epic-shell-browser-index-sidebar": {
       "suite": "browser",

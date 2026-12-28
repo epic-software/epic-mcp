@@ -31,11 +31,13 @@ bridge.onopenlink = async ({ url }) => {
   return {}
 }
 // The app reports its open page (pageChangedNotification in src/web-app/src/shell/launch.ts). This page keeps it
-// in its own address, whose fragment never reaches the server, so a reload loads the frame on that page. A page
-// typed into the address moves the frame there; a change of fragment alone does not reload it.
+// in its own address, whose fragment never reaches the server, so a reload loads the frame on that page.
 const appPage = page => typeof page === "string" && page.length <= 2048 && /^#\/\S*$/.test(page)
+let openPage
 bridge.fallbackNotificationHandler = async ({ method, params }) => {
-  if (method === "epic/notifications/page-changed" && appPage(params?.page)) history.replaceState(null, "", params.page)
+  if (method !== "epic/notifications/page-changed" || !appPage(params?.page)) return
+  openPage = params.page
+  history.replaceState(null, "", openPage)
 }
 const timeout = setTimeout(() => { status.textContent = "The app could not connect. Reload to try again." }, 15000)
 bridge.oninitialized = async () => {
@@ -51,4 +53,12 @@ bridge.oninitialized = async () => {
 dark.addEventListener("change", () => bridge.sendHostContextChange({ theme: dark.matches ? "dark" : "light" }))
 await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))
 frame.src = viewUrl + (appPage(location.hash) ? location.hash : "")
-addEventListener("hashchange", () => { if (appPage(location.hash)) frame.src = viewUrl + location.hash })
+// The app opens a page typed into the address, because it asks before that discards a draft. The address keeps the
+// open page until the app reports another one. Before its first report the app holds no draft, so the frame moves at once.
+addEventListener("hashchange", ({ newURL }) => {
+  const page = new URL(newURL).hash
+  if (openPage) history.replaceState(null, "", openPage)
+  if (!appPage(page)) return
+  if (openPage) void bridge.notification({ method: "epic/notifications/open-page", params: { page } })
+  else frame.src = viewUrl + page
+})

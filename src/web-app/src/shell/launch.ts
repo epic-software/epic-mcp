@@ -6,6 +6,9 @@ import type { WorkspaceContext, WorkspaceIdentity, WorkspaceEntry } from "@epic/
 /** Tells the host the open page. The browser launcher keeps it in its own address, so a reload reopens it; other hosts ignore it. */
 export const pageChangedNotification = "epic/notifications/page-changed"
 
+/** Asks the app to open a page. The browser launcher sends it for a page typed into its address; other hosts do not know it. */
+export const openPageNotification = "epic/notifications/open-page"
+
 function workspaceIdentity(value: unknown): WorkspaceIdentity | undefined {
   if (!value || typeof value !== "object") return undefined
   const { id, code, name, repositories } = value as Partial<WorkspaceIdentity>

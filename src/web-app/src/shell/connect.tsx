@@ -5,10 +5,10 @@ import { useApp } from "@modelcontextprotocol/ext-apps/react"
 import { ModelContextProvider } from "@epic/web-ui/components/model-context"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { Button } from "@epic/web-ui/components/button"
-import { useHash, viewIds } from "@epic/web-ui/router"
+import { navigateHash, useHash, viewIds } from "@epic/web-ui/router"
 import { createScope, type Scope } from "@epic/web-ui/scope"
 import { EpicShell } from "./epic-shell"
-import { pageChangedNotification, readEpicLaunch, toolError, type EpicLaunch } from "./launch"
+import { openPageNotification, pageChangedNotification, readEpicLaunch, toolError, type EpicLaunch } from "./launch"
 import { createShellScopes, type ShellScopes } from "./scopes"
 
 export function ConnectEpic() {
@@ -19,13 +19,16 @@ export function ConnectEpic() {
   const [displayError, setDisplayError] = useState("")
   const requestedFullscreen = useRef(false)
   const page = useHash()
-  // The page in the frame's address when it loaded, such as the page a browser host kept across a reload.
-  const [addressPage] = useState(page)
+  // The shell opens a page the host asks for, through its draft guard. Without a shell there is no draft to guard.
+  const openPage = useRef<(page: string) => void>(navigateHash)
   const { app, isConnected, error } = useApp({
     appInfo: { name: "epic", title: "Epic", version: "1.0.0" },
     capabilities: { availableDisplayModes: ["inline", "fullscreen"] },
     strict: true,
     onAppCreated(app) {
+      app.fallbackNotificationHandler = async ({ method, params }) => {
+        if (method === openPageNotification && typeof params?.page === "string") openPage.current(params.page)
+      }
       app.addEventListener("toolresult", result => {
         const entry = !result.isError && readEpicLaunch(result.structuredContent)
         // A launch from the host replaces the shell, so it ends everything the previous launch held.
@@ -88,7 +91,7 @@ export function ConnectEpic() {
 
   return <ThemeProvider hostTheme={host?.theme}><ModelContextProvider app={app}>
     <EpicShell key={launch.revision} launch={launch.entry} scopes={launch.scopes} bridge={app}
-      addressPage={launch.revision === 1 ? addressPage : undefined}
+      addressPage={launch.revision === 1 ? page : undefined} openPage={openPage}
       displayControl={<>{display}{displayError && <p role="status">{displayError}</p>}</>} />
   </ModelContextProvider></ThemeProvider>
 }
