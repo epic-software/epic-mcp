@@ -6,6 +6,7 @@ using Epic.Connectors.GitHub.Transport;
 using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 using static Epic.Connectors.GitHub.PullRequests.GitHubVocabulary;
 
 namespace Epic.Connectors.GitHub.Comments;
@@ -74,6 +75,7 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
         CommentDto created = await _rest.WriteAsync(
             HttpMethod.Post,
             GitHubRoutes.ReviewCommentReplies(comment.Address, comment.PullRequest.Number, threadId),
+            ProviderAccessKind.Comment,
             new CommentBody(content),
             GitHubRestJsonContext.Default.CommentBody,
             GitHubRestJsonContext.Default.CommentDto,
@@ -104,6 +106,7 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
         CommentDto updated = await _rest.WriteAsync(
             HttpMethod.Patch,
             comment.Route,
+            ProviderAccessKind.Comment,
             new CommentBody(content),
             GitHubRestJsonContext.Default.CommentBody,
             GitHubRestJsonContext.Default.CommentDto,
@@ -120,7 +123,7 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
     public Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken) => _rest.RunAsync(async () =>
     {
         ValidatedComment comment = await ValidateAsync(origin, target, cancellationToken).ConfigureAwait(false);
-        await _rest.DeleteAsync(comment.Route, cancellationToken).ConfigureAwait(false);
+        await _rest.DeleteAsync(comment.Route, ProviderAccessKind.Comment, cancellationToken).ConfigureAwait(false);
     }, cancellationToken);
 
     private async Task<CommentReferenceDto> PostGeneralAsync(
@@ -134,6 +137,7 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
         CommentDto created = await _rest.WriteAsync(
             HttpMethod.Post,
             endpoint.GetCommentsRoute(address, pullRequest.Number),
+            ProviderAccessKind.Comment,
             new CommentBody(content),
             GitHubRestJsonContext.Default.CommentBody,
             GitHubRestJsonContext.Default.CommentDto,
@@ -195,6 +199,7 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
         CommentDto created = await _rest.WriteAsync(
             HttpMethod.Post,
             endpoint.GetCommentsRoute(address, pullRequest.Number),
+            ProviderAccessKind.Comment,
             body,
             GitHubRestJsonContext.Default.FileCommentBody,
             GitHubRestJsonContext.Default.CommentDto,
@@ -218,7 +223,8 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
         var address = GitHubRepositoryAddress.Require(origin);
         VerifiedPullRequest pullRequest = await _lookup.ReadAsync(address, target.PullRequest, cancellationToken).ConfigureAwait(false);
         GitHubRoute route = endpoint.GetCommentRoute(address, target.CommentId);
-        CommentDto original = await _rest.GetAsync(route, GitHubRestJsonContext.Default.CommentDto, cancellationToken).ConfigureAwait(false);
+        CommentDto original = await _rest.GetAsync(route, ProviderAccessKind.Reviews, GitHubRestJsonContext.Default.CommentDto, cancellationToken)
+            .ConfigureAwait(false);
 
         bool isInThread = !endpoint.HasThreads || Text(original.InReplyToId ?? original.Id) == target.ThreadId;
 

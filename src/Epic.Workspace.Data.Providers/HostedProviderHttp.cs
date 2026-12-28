@@ -22,7 +22,9 @@ namespace Epic.Workspace.Data.Providers;
 /// </remarks>
 /// <param name="send">Sends a read through the selected provider pipeline.</param>
 /// <param name="clock">Interprets the date form of a provider wait.</param>
-/// <param name="credentials">The operator's approval of a credential per workspace and endpoint.</param>
+/// <param name="credentials">
+/// Issues the credential of every read for its connection, its access and its repositories.
+/// </param>
 /// <param name="logger">Receives one entry per failed read, or null to log nothing.</param>
 internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProviderCredentials credentials, TimeProvider clock, ILogger? logger = null)
 {
@@ -65,18 +67,35 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// <summary>
     /// Reads provider metadata from a successful JSON response through the selected connection.
     /// </summary>
+    /// <param name="request">The connection of the read, what it does and the repositories it is for.</param>
+    /// <param name="route">The address to read and its template.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
     /// <exception cref="WorkspaceProviderException">The provider returned an unavailable or malformed response.</exception>
-    internal async Task<JsonElement> JsonAsync(WorkspaceProviderConnection connection, HostedProviderRoute route, CancellationToken cancellationToken) =>
-        (await ReadJsonAsync(connection, route, requiredStatus: null, readContinuations: false, allowMissingCommit: false,
+    internal Task<JsonElement> JsonAsync(ProviderCredentialRequest request, HostedProviderRoute route, CancellationToken cancellationToken) =>
+        JsonAsync(request, _ => route, cancellationToken);
+
+    /// <summary>
+    /// Reads provider metadata from a route that depends on the kind of credential the read is sent with.
+    /// </summary>
+    /// <param name="request">The connection of the read, what it does and the repositories it is for.</param>
+    /// <param name="route">
+    /// Chooses the route for the kind of the credential issued for this read. It runs once, before anything is
+    /// sent, so the route and the credential of one read always belong together.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <exception cref="WorkspaceProviderException">The provider returned an unavailable or malformed response.</exception>
+    internal async Task<JsonElement> JsonAsync(ProviderCredentialRequest request, Func<ProviderCredentialKind, HostedProviderRoute> route,
+        CancellationToken cancellationToken) =>
+        (await ReadJsonAsync(request, route, requiredStatus: null, readContinuations: false, allowMissingCommit: false,
             cancellationToken).ConfigureAwait(false)).Value;
 
     /// <summary>
     /// Reads an exact commit response, requiring HTTP 200 and treating HTTP 404 as an absent or hidden commit.
     /// </summary>
     /// <exception cref="WorkspaceProviderException">The provider returned an unavailable, incomplete or malformed response.</exception>
-    internal async Task<JsonElement?> CommitJsonAsync(WorkspaceProviderConnection connection, HostedProviderRoute route, CancellationToken cancellationToken)
+    internal async Task<JsonElement?> CommitJsonAsync(ProviderCredentialRequest request, HostedProviderRoute route, CancellationToken cancellationToken)
     {
-        (JsonElement value, _) = await ReadJsonAsync(connection, route, HttpStatusCode.OK, readContinuations: false,
+        (JsonElement value, _) = await ReadJsonAsync(request, _ => route, HttpStatusCode.OK, readContinuations: false,
             allowMissingCommit: true, cancellationToken).ConfigureAwait(false);
         return value.ValueKind == JsonValueKind.Undefined ? null : value;
     }
@@ -84,22 +103,23 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// <summary>
     /// Reads one complete Azure DevOps metadata page and preserves its continuation headers for the next request.
     /// </summary>
-    internal Task<(JsonElement Value, string[] Continuations)> JsonPageAsync(WorkspaceProviderConnection connection, HostedProviderRoute route,
+    internal Task<(JsonElement Value, string[] Continuations)> JsonPageAsync(ProviderCredentialRequest request, HostedProviderRoute route,
         CancellationToken cancellationToken) =>
-        ReadJsonAsync(connection, route, HttpStatusCode.OK, readContinuations: true, allowMissingCommit: false, cancellationToken);
+        ReadJsonAsync(request, _ => route, HttpStatusCode.OK, readContinuations: true, allowMissingCommit: false, cancellationToken);
 
     /// <summary>
     /// Reads the exact bytes of one bounded Git blob.
     /// </summary>
-    internal async Task<byte[]> BlobAsync(WorkspaceProviderConnection connection, HostedProviderRoute route, string mediaType, int sizeLimit,
+    internal async Task<byte[]> BlobAsync(ProviderCredentialRequest request, HostedProviderRoute route, string mediaType, int sizeLimit,
         CancellationToken cancellationToken) =>
-        (await ReadAsync(connection, route, mediaType, sizeLimit, HttpStatusCode.OK, readContinuations: false,
+        (await ReadAsync(request, _ => route, mediaType, sizeLimit, HttpStatusCode.OK, readContinuations: false,
             allowMissingCommit: false, cancellationToken).ConfigureAwait(false)).Bytes;
 
-    private async Task<(JsonElement Value, string[] Continuations)> ReadJsonAsync(WorkspaceProviderConnection connection, HostedProviderRoute route,
-        HttpStatusCode? requiredStatus, bool readContinuations, bool allowMissingCommit, CancellationToken cancellationToken)
+    private async Task<(JsonElement Value, string[] Continuations)> ReadJsonAsync(ProviderCredentialRequest request,
+        Func<ProviderCredentialKind, HostedProviderRoute> route, HttpStatusCode? requiredStatus, bool readContinuations,
+        bool allowMissingCommit, CancellationToken cancellationToken)
     {
-        (byte[] bytes, string[] continuations, bool missingCommit) = await ReadAsync(connection, route, "application/json", ResponseLimit,
+        (byte[] bytes, string[] continuations, bool missingCommit) = await ReadAsync(request, route, "application/json", ResponseLimit,
             requiredStatus, readContinuations, allowMissingCommit, cancellationToken).ConfigureAwait(false);
         if (missingCommit)
         {
@@ -117,19 +137,26 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
         }
     }
 
-    private async Task<HostedRead> ReadAsync(WorkspaceProviderConnection connection, HostedProviderRoute route,
+    private async Task<HostedRead> ReadAsync(ProviderCredentialRequest request, Func<ProviderCredentialKind, HostedProviderRoute> selectRoute,
         string mediaType, int sizeLimit, HttpStatusCode? requiredStatus, bool readContinuations, bool allowMissingCommit,
         CancellationToken cancellationToken)
     {
-        ProviderCredential credential = credentials.ForConnection(connection);
+        WorkspaceProviderConnection connection = request.Connection;
+
+        // The source may wait for its provider. That wait ends with the caller's token and lies outside the
+        // budget of the send.
+        ProviderCredential credential = await credentials.ForConnectionAsync(request, cancellationToken).ConfigureAwait(false);
         if (!credential.IsAdmittedFor(connection.Provider, ProviderGrant.Workspace))
         {
             throw WorkspaceProviderException.Unavailable("The approved provider credential is invalid.");
         }
 
+        HostedProviderRoute route = selectRoute(credential.Kind);
+
         // The pipeline hands the reader every attempt, also one it sends again. The reader therefore only
         // notes the answer it refused, and the entry is written once, for the answer the caller receives.
         (HttpStatusCode Status, string? Reason)? refused = null;
+        bool credentialRefused = false;
         try
         {
             return await send(connection, route, mediaType, credential, ReadResponseAsync, cancellationToken).ConfigureAwait(false);
@@ -143,6 +170,12 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
         }
         catch (WorkspaceProviderException) when (refused is not null)
         {
+            if (credentialRefused)
+            {
+                // A source that keeps the tokens it issues drops this one, so the next read gets a new token.
+                credentials.Refused(credential);
+            }
+
             (HttpStatusCode status, string? reason) = refused.Value;
             if (reason is null)
             {
@@ -166,6 +199,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             HttpResponseMessage response, CancellationToken token)
         {
             refused = null;
+            credentialRefused = false;
             if (await IsRateLimitedAsync(connection, response, token).ConfigureAwait(false))
             {
                 TimeSpan? delay = connection.Provider == "GitHub" ? ProviderThrottling.GitHubWait(response, clock.GetUtcNow())
@@ -182,6 +216,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             // or a permission is withdrawn.
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden && !credential.IsAnonymous)
             {
+                credentialRefused = true;
                 throw Failed(response.StatusCode, "The provider refused the credential approved for this connection.");
             }
 

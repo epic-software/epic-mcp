@@ -439,8 +439,10 @@ public sealed class LayeringTests
             .Select(file => Path.GetRelativePath(Path.Combine(Sut, "src"), file));
 
     /// <summary>
-    /// Leaves creating a credential, and every value derived from its token, to provider access code. A grant
-    /// is then a decision of the credential source and never a label that a caller chose.
+    /// Lets a credential source of any host create a credential through the named factories, and leaves every
+    /// value derived from its token to provider access code. The token goes in and no public member gives it
+    /// back, so a grant stays a decision of the credential source and never a label that a caller reads a
+    /// token under.
     /// </summary>
     [Test]
     [Property("Requirement", "provider-credential-grants")]
@@ -448,10 +450,64 @@ public sealed class LayeringTests
     {
         Type credential = System.Reflection.Assembly.Load("Epic.Workspace.Contracts")
             .GetType("Epic.Workspace.Contracts.ProviderCredential", throwOnError: true)!;
+        MethodInfo[] declared = credential.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
 
         await Assert.That(credential.GetConstructors()).IsEmpty();
         await Assert.That(credential.GetProperties().Select(property => property.Name))
-            .IsEquivalentTo(new[] { "Provider", "Grant", "IsAnonymous", "MissingVariable" }, CollectionOrdering.Any);
+            .IsEquivalentTo(new[] { "Provider", "Grant", "Kind", "IsAnonymous", "MissingVariable" }, CollectionOrdering.Any);
+        await Assert.That(declared.Where(method => method.IsStatic).Select(method => method.Name))
+            .IsEquivalentTo(new[] { "PersonalToken", "Installation", "Anonymous" }, CollectionOrdering.Any);
+        await Assert.That(declared.Where(method => method.IsStatic)).All(method => method.ReturnType == credential);
+        await Assert.That(declared.Where(method => !method.IsStatic && !method.IsSpecialName).Select(method => method.Name))
+            .IsEquivalentTo(new[] { "ToString" }, CollectionOrdering.Any);
+        await Assert.That(credential.GetFields()).IsEmpty();
+    }
+
+    /// <summary>
+    /// Keeps the words a host is asked with those of Epic. A request that named an installation or a pipeline
+    /// product would bind every host to the provider that has one.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    public async Task ProviderCredentialRequests_NameNoProviderConcept()
+    {
+        var contracts = System.Reflection.Assembly.Load("Epic.Workspace.Contracts");
+        string[] types = ["ProviderAccessKind", "ProviderCredentialRequest", "ProviderOriginCredentialRequest"];
+        string[] providerWords = ["Installation", "Action", "GitHub", "Azure", "Ado"];
+
+        foreach (string name in types)
+        {
+            Type type = contracts.GetType("Epic.Workspace.Contracts." + name, throwOnError: true)!;
+            IEnumerable<string> members = type.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Select(member => member.Name);
+
+            await Assert.That(members.Where(member => providerWords.Any(word => member.Contains(word, StringComparison.OrdinalIgnoreCase))))
+                .IsEmpty().Because(name);
+        }
+    }
+
+    /// <summary>
+    /// Keeps hosted reads and GitHub review calls on the requests that say what a call does and for which
+    /// repository. A call that took the grant of the host directly would pass by a host that issues a
+    /// credential per connection.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    public async Task HostedReadsAndGitHubReviewCalls_AskTheCredentialSourceWithARequest()
+    {
+        string source = Path.Combine(Sut, "src");
+        string credentialSource = Path.Combine(source, "Epic.Workspace.Data.Providers", "ProviderCredentials.cs");
+        IEnumerable<string> files = ProviderSourceFiles().Where(file => file != credentialSource
+            && (file.StartsWith(Path.Combine(source, "Epic.Workspace.Data.Providers") + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                || file.StartsWith(Path.Combine(source, "Epic.Connectors.GitHub") + Path.DirectorySeparatorChar, StringComparison.Ordinal)));
+
+        string[] direct = [.. files.Where(file => CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot()
+            .DescendantNodes().OfType<InvocationExpressionSyntax>()
+            .Any(invocation => invocation.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "ForHost" or "ForConnection" }))
+            .Select(file => Path.GetRelativePath(source, file))];
+
+        await Assert.That(files).IsNotEmpty();
+        await Assert.That(direct).IsEmpty();
     }
 
     /// <summary>

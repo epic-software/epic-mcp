@@ -244,6 +244,7 @@ public sealed class DesignerProviderTests
     {
         // Arrange
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
+        ProviderCredentialRequest read = HostedReadAccess.Code(connection, "42");
         var route = new HostedProviderRoute(new Uri("https://api.github.com/repositories/42/git/blobs/example"), "/repositories/{id}/git/blobs/{sha}");
 
         // Act
@@ -256,12 +257,12 @@ public sealed class DesignerProviderTests
         // Assert
         if (status == HttpStatusCode.OK)
         {
-            await Assert.That(await http.BlobAsync(connection, route, "application/vnd.github.raw+json", 32, Cancellation)).IsEmpty();
+            await Assert.That(await http.BlobAsync(read, route, "application/vnd.github.raw+json", 32, Cancellation)).IsEmpty();
         }
         else
         {
             WorkspaceProviderException failure = (await Assert.That(() =>
-                http.BlobAsync(connection, route, "application/vnd.github.raw+json", 32, Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+                http.BlobAsync(read, route, "application/vnd.github.raw+json", 32, Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
             await Assert.That(failure.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
         }
     }

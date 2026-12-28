@@ -4,6 +4,7 @@ using Epic.Connectors.GitHub.Transport;
 using Epic.Connectors.GitHub.Transport.GraphQl;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.GitHub.Repositories;
 
@@ -44,6 +45,7 @@ internal sealed class GitHubRepositoryService : IRepositoryService
         do
         {
             RepositoryDataDto data = await _graphQl.QueryAsync(
+                new(GitHubRepositoryAddress.GetAccountCredentialOrigin(scope), ProviderAccessKind.Discover),
                 RepositoryQueries.OwnedRepositories, new RepositoryVariables(scope, cursor),
                 GitHubGraphQlJsonContext.Default.RepositoriesRequest, GitHubGraphQlJsonContext.Default.RepositoriesResponse,
                 cancellationToken).ConfigureAwait(false);

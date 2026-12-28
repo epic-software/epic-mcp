@@ -2,6 +2,7 @@ using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Connectors.GitHub.Transport.GraphQl;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
@@ -38,6 +39,7 @@ internal sealed class PullRequestReviewReader
                 address.Owner, address.Repository, expected.Number,
                 evidence.ThreadCursor, evidence.CheckCursor, evidence.ReadsThreads, evidence.ReadsChecks);
             ReviewDataDto data = await _graphQl.QueryAsync(
+                new(address.CredentialOrigin, ProviderAccessKind.Reviews),
                 PullRequestQueries.ReviewEvidence, variables,
                 GitHubGraphQlJsonContext.Default.ReviewEvidenceRequest, GitHubGraphQlJsonContext.Default.ReviewEvidenceResponse,
                 cancellationToken).ConfigureAwait(false);

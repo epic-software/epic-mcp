@@ -10,7 +10,14 @@ namespace Epic.Connectors.GitHub.Transport;
 /// that origin.
 /// </param>
 /// <param name="Template">The same route without its values. It names no owner, repository or number.</param>
-public readonly record struct GitHubRoute(string Path, string Template);
+public readonly record struct GitHubRoute(string Path, string Template)
+{
+    /// <summary>
+    /// Gets the repository the route lies in, which decides whose credential a Reviews call is sent with.
+    /// </summary>
+    /// <value>The repository, or <see langword="null"/> for a route that was not built for one.</value>
+    internal GitHubRepositoryAddress? RepositoryAddress { get; init; }
+}
 
 /// <summary>
 /// Builds every GitHub API address the connector requests, in one place and with invariant formatting.
@@ -31,75 +38,75 @@ public static class GitHubRoutes
     /// </summary>
     /// <param name="address">The owner and the name of the repository. Both are escaped.</param>
     /// <returns>The route <c>repos/{owner}/{repo}</c> for that repository.</returns>
-    public static GitHubRoute RepositoryRoot(GitHubRepositoryAddress address) => new(RepositoryPath(address), Repository);
+    public static GitHubRoute RepositoryRoot(GitHubRepositoryAddress address) => In(address, string.Empty, string.Empty);
 
     /// <summary>
     /// Addresses the issues of a repository, where a new issue is opened.
     /// </summary>
-    internal static GitHubRoute Issues(GitHubRepositoryAddress address) => new(
-        $"{RepositoryPath(address)}/issues",
-        Repository + "/issues");
+    internal static GitHubRoute Issues(GitHubRepositoryAddress address) => In(address,
+        "/issues",
+        "/issues");
 
-    internal static GitHubRoute OpenPullRequests(GitHubRepositoryAddress address) => new(
-        $"{RepositoryPath(address)}/pulls?state=open&sort=created&direction=desc",
-        Repository + "/pulls");
+    internal static GitHubRoute OpenPullRequests(GitHubRepositoryAddress address) => In(address,
+        "/pulls?state=open&sort=created&direction=desc",
+        "/pulls");
 
-    internal static GitHubRoute PullRequest(GitHubRepositoryAddress address, int number) => new(
-        $"{RepositoryPath(address)}/pulls/{Text(number)}",
-        Repository + "/pulls/{number}");
+    internal static GitHubRoute PullRequest(GitHubRepositoryAddress address, int number) => In(address,
+        $"/pulls/{Text(number)}",
+        "/pulls/{number}");
 
-    internal static GitHubRoute PullRequestCommits(GitHubRepositoryAddress address, int number) => new(
-        $"{RepositoryPath(address)}/pulls/{Text(number)}/commits",
-        Repository + "/pulls/{number}/commits");
+    internal static GitHubRoute PullRequestCommits(GitHubRepositoryAddress address, int number) => In(address,
+        $"/pulls/{Text(number)}/commits",
+        "/pulls/{number}/commits");
 
-    internal static GitHubRoute PullRequestFiles(GitHubRepositoryAddress address, int number) => new(
-        $"{RepositoryPath(address)}/pulls/{Text(number)}/files",
-        Repository + "/pulls/{number}/files");
+    internal static GitHubRoute PullRequestFiles(GitHubRepositoryAddress address, int number) => In(address,
+        $"/pulls/{Text(number)}/files",
+        "/pulls/{number}/files");
 
-    internal static GitHubRoute PullRequestReviews(GitHubRepositoryAddress address, int number) => new(
-        $"{RepositoryPath(address)}/pulls/{Text(number)}/reviews",
-        Repository + "/pulls/{number}/reviews");
+    internal static GitHubRoute PullRequestReviews(GitHubRepositoryAddress address, int number) => In(address,
+        $"/pulls/{Text(number)}/reviews",
+        "/pulls/{number}/reviews");
 
     /// <summary>
     /// Addresses the comments on source lines of one pull request.
     /// </summary>
-    internal static GitHubRoute ReviewComments(GitHubRepositoryAddress address, int number) => new(
-        $"{RepositoryPath(address)}/pulls/{Text(number)}/comments",
-        Repository + "/pulls/{number}/comments");
+    internal static GitHubRoute ReviewComments(GitHubRepositoryAddress address, int number) => In(address,
+        $"/pulls/{Text(number)}/comments",
+        "/pulls/{number}/comments");
 
-    internal static GitHubRoute ReviewCommentReplies(GitHubRepositoryAddress address, int number, string threadId) => new(
-        $"{RepositoryPath(address)}/pulls/{Text(number)}/comments/{threadId}/replies",
-        Repository + "/pulls/{number}/comments/{comment}/replies");
+    internal static GitHubRoute ReviewCommentReplies(GitHubRepositoryAddress address, int number, string threadId) => In(address,
+        $"/pulls/{Text(number)}/comments/{threadId}/replies",
+        "/pulls/{number}/comments/{comment}/replies");
 
-    internal static GitHubRoute ReviewComment(GitHubRepositoryAddress address, string commentId) => new(
-        $"{RepositoryPath(address)}/pulls/comments/{commentId}",
-        Repository + "/pulls/comments/{comment}");
+    internal static GitHubRoute ReviewComment(GitHubRepositoryAddress address, string commentId) => In(address,
+        $"/pulls/comments/{commentId}",
+        "/pulls/comments/{comment}");
 
     /// <summary>
     /// Addresses the pull request as an issue, the parent of its general comments.
     /// </summary>
-    internal static GitHubRoute Issue(GitHubRepositoryAddress address, int number) => new(
-        $"{RepositoryPath(address)}/issues/{Text(number)}",
-        Repository + "/issues/{number}");
+    internal static GitHubRoute Issue(GitHubRepositoryAddress address, int number) => In(address,
+        $"/issues/{Text(number)}",
+        "/issues/{number}");
 
-    internal static GitHubRoute IssueComments(GitHubRepositoryAddress address, int number) => new(
-        $"{RepositoryPath(address)}/issues/{Text(number)}/comments",
-        Repository + "/issues/{number}/comments");
+    internal static GitHubRoute IssueComments(GitHubRepositoryAddress address, int number) => In(address,
+        $"/issues/{Text(number)}/comments",
+        "/issues/{number}/comments");
 
-    internal static GitHubRoute IssueComment(GitHubRepositoryAddress address, string commentId) => new(
-        $"{RepositoryPath(address)}/issues/comments/{commentId}",
-        Repository + "/issues/comments/{comment}");
+    internal static GitHubRoute IssueComment(GitHubRepositoryAddress address, string commentId) => In(address,
+        $"/issues/comments/{commentId}",
+        "/issues/comments/{comment}");
 
-    internal static GitHubRoute BranchRules(GitHubRepositoryAddress address, string branch) => new(
-        $"{RepositoryPath(address)}/rules/branches/{Uri.EscapeDataString(branch)}",
-        Repository + "/rules/branches/{branch}");
+    internal static GitHubRoute BranchRules(GitHubRepositoryAddress address, string branch) => In(address,
+        $"/rules/branches/{Uri.EscapeDataString(branch)}",
+        "/rules/branches/{branch}");
 
     /// <summary>
     /// Pins both ends of a comparison to revisions, so a moving branch cannot change its result.
     /// </summary>
-    internal static GitHubRoute Comparison(GitHubRepositoryAddress address, string baseRevision, string headOwner, string headRevision) => new(
-        $"{RepositoryPath(address)}/compare/{Uri.EscapeDataString(baseRevision)}...{Uri.EscapeDataString($"{headOwner}:{headRevision}")}",
-        Repository + "/compare/{base}...{head}");
+    internal static GitHubRoute Comparison(GitHubRepositoryAddress address, string baseRevision, string headOwner, string headRevision) => In(address,
+        $"/compare/{Uri.EscapeDataString(baseRevision)}...{Uri.EscapeDataString($"{headOwner}:{headRevision}")}",
+        "/compare/{base}...{head}");
 
     /// <summary>
     /// Gives the absolute address that GitHub itself reports for a resource.
@@ -108,8 +115,15 @@ public static class GitHubRoutes
     /// <returns>The address of the route on the GitHub API origin.</returns>
     public static string Absolute(GitHubRoute route) => new Uri(Endpoint, route.Path).AbsoluteUri;
 
-    private static string RepositoryPath(GitHubRepositoryAddress address) =>
-        $"repos/{Uri.EscapeDataString(address.Owner)}/{Uri.EscapeDataString(address.Repository)}";
+    /// <summary>
+    /// Builds a route inside a repository and keeps that repository with it, so the credential of a call is
+    /// always the one of the repository its address names.
+    /// </summary>
+    private static GitHubRoute In(GitHubRepositoryAddress address, string relative, string template) =>
+        new($"repos/{Uri.EscapeDataString(address.Owner)}/{Uri.EscapeDataString(address.Repository)}{relative}", Repository + template)
+        {
+            RepositoryAddress = address
+        };
 
     private static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
 }
