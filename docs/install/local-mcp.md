@@ -57,6 +57,7 @@ Skip this step if you used the installer. Only do this for a manual archive and 
 ```bash
 (
   set -e
+  umask 077
   database="${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db"
   if [[ -e "$database" || -L "$database" ]]; then
     printf '%s\n' 'The database already exists. Follow the update guide.' >&2

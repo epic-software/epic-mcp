@@ -4,7 +4,11 @@ Use the [Quick Start](README.md#quick-start) for a stable install on Windows or 
 
 ## Use the public installer
 
-**Already using Epic?** Switching channels replaces the active installation. Follow the [update guide](docs/install/manage.md) first. Record the installed release tag and the absolute `EPIC_DATABASE` path from your client, then close all Epic clients. Pass that path to the installer with `-Database` in PowerShell or `--database` in Bash. The installer on `main` normally reuses `current/DATABASE`, but older installers may prepare the default database instead.
+**Already using Epic?** Check the command in your client's MCP settings before switching channels.
+
+- **Installer-managed host under `current`** — Switching channels replaces this host. Follow the [update guide](docs/install/manage.md#update-an-installer-managed-copy) first. Pass the active `EPIC_DATABASE` path with `-Database` in PowerShell or `--database` in Bash.
+- **Extracted archive** — [Update a manual archive](docs/install/manage.md#update-a-manual-archive). Prepare a database copy, then switch the client command and `EPIC_DATABASE` together. The installer can upgrade the original database while your client still runs the old host.
+- **Source checkout** — Use the [source update command](scripts/README.md#source-workflows) for your registered name.
 
 For an isolated trial, [extract the beta archive](#install-from-an-archive) into a separate folder. Choose a new database path before running the preparation command and register the new host and database under a separate name such as `epic-beta`. Leave your existing registration unchanged.
 
