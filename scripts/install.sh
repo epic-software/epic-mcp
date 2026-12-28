@@ -68,12 +68,24 @@ print(expected)
 PYTHON
 }
 
+runtime_root=
+runtime_key=
 ensure_shared_runtime() {
   package_dir=$1
   marker=$package_dir/ASP.NET-CORE-RUNTIME
   [ -f "$marker" ] || return 0
   required_runtime=$(cat "$marker")
   [ "$required_runtime" = 11.0 ] || { echo "Unsupported runtime requirement: $required_runtime." >&2; return 1; }
+
+  case "$rid" in
+    linux-x64) runtime_key=DOTNET_ROOT_X64; runtime_root=${DOTNET_ROOT_X64:-} ;;
+    osx-arm64) runtime_key=DOTNET_ROOT_ARM64; runtime_root=${DOTNET_ROOT_ARM64:-} ;;
+  esac
+  override=$runtime_key
+  if [ -z "$runtime_root" ]; then
+    override=DOTNET_ROOT
+    runtime_root=${DOTNET_ROOT:-}
+  fi
 
   # Ask the apphost, not a dotnet executable on PATH: it may resolve a different runtime.
   probe=$package_dir/Epic.Database.Migrations
@@ -86,7 +98,11 @@ ensure_shared_runtime() {
 
   package=aspnetcore-runtime-11.0
   manual="Install the ${rid#*-} ASP.NET Core Runtime 11 and run this installer again: https://dotnet.microsoft.com/download/dotnet/11.0"
-  if [ "$rid" != linux-x64 ] || [ -n "${CI:-}" ] || [ ! -t 0 ] || [ ! -t 1 ] ||
+  if [ -n "$runtime_root" ]; then
+    printf 'Update or clear %s=%s before retrying. It can override the system runtime.\nIf the runtime is still missing: %s\n' "$override" "$runtime_root" "$manual" >&2
+    return 1
+  fi
+  if [ "$rid" != linux-x64 ] || [ "$interactive" -ne 1 ] ||
      ! command -v apt-get >/dev/null 2>&1 ||
      ! command -v apt-cache >/dev/null 2>&1 || ! apt-cache show "$package" >/dev/null 2>&1; then
     printf '%s\n' "$manual" >&2
@@ -354,15 +370,8 @@ done
 # Client tools run below with the caller's own umask.
 umask "$user_umask"
 printf 'Database: %s\n' "$database"
-if [ -f "$current/ASP.NET-CORE-RUNTIME" ]; then
-  case "$rid" in
-    linux-x64) runtime_root=${DOTNET_ROOT_X64:-${DOTNET_ROOT:-}}; runtime_key=DOTNET_ROOT_X64 ;;
-    osx-arm64) runtime_root=${DOTNET_ROOT_ARM64:-${DOTNET_ROOT:-}}; runtime_key=DOTNET_ROOT_ARM64 ;;
-  esac
-  if [ -n "$runtime_root" ]; then
-    echo 'A separately launched MCP client may not inherit the terminal runtime. Set this in the Epic server environment and restart the client:'
-    printf '%s=%s\n' "$runtime_key" "$runtime_root"
-  fi
+if [ -n "$runtime_root" ]; then
+  printf 'For existing Epic entries, set %s=%s and restart the client.\n' "$runtime_key" "$runtime_root"
 fi
 modules=reviews,index,workspace-catalog
 host=$current/Epic.Mcp.Host
@@ -408,9 +417,11 @@ print_command() {
 }
 
 for client in $clients; do
+  set -- --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules"
+  if [ -n "$runtime_root" ]; then set -- "$@" --env "$runtime_key=$runtime_root"; fi
   case "$client" in
     codex)
-      set -- mcp add epic --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules" -- "$host"
+      set -- mcp add epic "$@" -- "$host"
       show_command=1
       if [ -n "${codex_cli:-}" ]; then
         # Codex add can replace an entry. Proceed only on the CLI's specific missing-server result.
@@ -429,7 +440,7 @@ for client in $clients; do
       fi
       ;;
     claude)
-      set -- mcp add --scope user --transport stdio epic --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules" -- "$host"
+      set -- mcp add --scope user --transport stdio epic "$@" -- "$host"
       # Claude Code rejects duplicate names in the requested scope.
       if [ -z "${claude_cli:-}" ] || ! "$claude_cli" "$@" </dev/null; then
         echo 'Register with Claude Code (user scope). If epic already exists, review it with: claude mcp get epic'
@@ -442,7 +453,7 @@ for client in $clients; do
       else
         setup_junie=no
       fi
-      python3 - "$database" "$modules" "$host" "$setup_junie" <<'PYTHON'
+      python3 - "$database" "$modules" "$host" "$setup_junie" "$runtime_key" "$runtime_root" <<'PYTHON'
 import json
 import os
 from pathlib import Path
@@ -450,8 +461,11 @@ import stat
 import sys
 import tempfile
 
-database, modules, host, setup = sys.argv[1:]
+database, modules, host, setup, runtime_key, runtime_root = sys.argv[1:]
 server = {"command": host, "args": [], "env": {"EPIC_DATABASE": database, "MCP_MODULES": modules}}
+
+if runtime_root:
+    server["env"][runtime_key] = runtime_root
 
 def unique_keys(pairs):
     result = {}

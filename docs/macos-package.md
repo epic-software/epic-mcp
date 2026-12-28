@@ -127,6 +127,9 @@ If `EPIC_DATABASE` is listed in `transport.env_vars` instead, check its value in
      fi
 
      migrations="$install_dir/Epic.Database.Migrations"
+     if [ -f "$install_dir/ASP.NET-CORE-RUNTIME" ]; then
+       "$migrations" --check-runtime
+     fi
      backup="$install_dir/epic-before-update.db"
      staging_dir=$(mktemp -d "$database.update.XXXXXX")
      candidate="$staging_dir/epic.db"
@@ -141,7 +144,7 @@ If `EPIC_DATABASE` is listed in `transport.env_vars` instead, check its value in
    )
    ```
 
-3. If the update block succeeds, update only `command` in the existing Codex MCP server entry to the printed host path. In the default setup this is in `~/.codex/config.toml`, under `[mcp_servers.<your-server-name>]`. Keep the existing server name, arguments, and environment, especially `EPIC_DATABASE`.
+3. If the update block succeeds, update `command` in the existing Codex MCP server entry to the printed host path. In the default setup this is in `~/.codex/config.toml`, under `[mcp_servers.<your-server-name>]`. Keep the existing server name, arguments, and environment, especially `EPIC_DATABASE`. If the new package uses a custom runtime, add or update `DOTNET_ROOT_ARM64` in the server’s `env` with the absolute runtime directory used for the check.
 4. Start a new Codex session. Use an already enabled Epic tool to look up something you recognize. If Workspace Catalog is enabled, call `workspace_catalog` and confirm your existing workspaces are listed.
 
 If preparation fails, the existing database stays in place. Retry with a freshly extracted package after resolving the error. Keep `epic-before-update.db` and the old package for rollback. If the live database is inside the old package directory (as in the original `epic-macos-check` setup), leave that directory in place and copy any rollback files separately. To roll back after a schema upgrade, stop all Epic clients and restore the matching pre-upgrade backup before starting the old host.

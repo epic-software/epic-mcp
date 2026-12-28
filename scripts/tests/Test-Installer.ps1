@@ -190,7 +190,11 @@ try {
     $codex = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
     $databaseArgument = $env:EPIC_DATABASE.Replace("'", "''")
     $hostArgument = $hostPath.Replace("'", "''")
-    $expected = "codex mcp add epic --env 'EPIC_DATABASE=$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"
+    $runtimeRoot = if (Test-Path (Join-Path $installed 'ASP.NET-CORE-RUNTIME')) {
+      if ($env:DOTNET_ROOT_X64) { $env:DOTNET_ROOT_X64 } else { $env:DOTNET_ROOT }
+    }
+    $runtimeOption = if ($runtimeRoot) { " --env 'DOTNET_ROOT_X64=$($runtimeRoot.Replace("'", "''"))'" }
+    $expected = "codex mcp add epic --env 'EPIC_DATABASE=$databaseArgument' --env 'MCP_MODULES=$modules'$runtimeOption -- '$hostArgument'"
     if (-not $codex.Contains($expected)) { throw 'The default Codex command changed.' }
     $explicitCodex = (& $installer -Client codex 6>&1 | ForEach-Object ToString) -join "`n"
     if ($codex -cne $explicitCodex) { throw 'Explicit Codex selection differed from the default.' }
@@ -207,7 +211,9 @@ try {
     if ($command.Count -ne 1) { throw 'Expected one copy-ready Claude Code command.' }
     $captureArguments = $command -replace '^claude ', 'node -p ''JSON.stringify(process.argv.slice(1))'' -- '
     $registration = & ([scriptblock]::Create($captureArguments)) | ConvertFrom-Json
-    $expectedArguments = @('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic', '--env', "EPIC_DATABASE=$env:EPIC_DATABASE", '--env', "MCP_MODULES=$modules", '--', $hostPath)
+    $expectedArguments = @('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic', '--env', "EPIC_DATABASE=$env:EPIC_DATABASE", '--env', "MCP_MODULES=$modules")
+    if ($runtimeRoot) { $expectedArguments += '--env', "DOTNET_ROOT_X64=$runtimeRoot" }
+    $expectedArguments += '--', $hostPath
     if (($registration -join "`n") -cne ($expectedArguments -join "`n")) { throw 'Claude Code registration arguments changed.' }
 
     $junie = (& $installer -Client junie 6>&1 | ForEach-Object ToString) -join "`n"
@@ -217,6 +223,7 @@ try {
     if ($jsonStart -lt 0) { throw 'Expected Junie JSON.' }
     $config = $junie.Substring($jsonStart, $junie.LastIndexOf('}') - $jsonStart + 1) | ConvertFrom-Json
     $epic = $config.mcpServers.epic
+    if ($epic.env.DOTNET_ROOT_X64 -cne $runtimeRoot) { throw 'Junie runtime does not match the installer.' }
     if ($epic.command -cne $hostPath -or $null -eq $epic.args -or $epic.args.Count -ne 0 -or
         $epic.env.EPIC_DATABASE -cne $env:EPIC_DATABASE -or $epic.env.MCP_MODULES -cne $modules) { throw 'Junie JSON does not match the installed host.' }
     foreach ($config in $configs.Keys) {
@@ -279,7 +286,14 @@ try {
     throw 'The installer did not check the signature of exactly the files the release pipeline signs.'
   }
   $beforeNoOp = $fixtureState.Downloads
-  Assert-ClientSetup
+  $previousRuntime = $env:DOTNET_ROOT_X64
+  try {
+    if (Test-Path -LiteralPath (Join-Path $installed 'ASP.NET-CORE-RUNTIME')) {
+      $env:DOTNET_ROOT_X64 = Split-Path (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
+    }
+    Assert-ClientSetup
+  }
+  finally { $env:DOTNET_ROOT_X64 = $previousRuntime }
   Assert-ClientPathPrecedence
   if ($fixtureState.Downloads -ne $beforeNoOp) { throw 'An unchanged version was downloaded again.' }
   $alternate = Join-Path $root 'alternate.db'
@@ -294,7 +308,7 @@ try {
     $databaseLock = [IO.File]::Open($env:EPIC_DATABASE, 'Open', 'Read', 'None')
     try {
       $env:DOTNET_ROOT_X64 = $unavailableRuntime.FullName
-      Assert-Failure 'Install the x64 ASP.NET Core Runtime 11' { & $installer }
+      Assert-Failure 'Update or clear DOTNET_ROOT_X64=.*Install the x64 ASP.NET Core Runtime 11' { & $installer }
     }
     finally {
       $env:DOTNET_ROOT_X64 = $originalRuntime

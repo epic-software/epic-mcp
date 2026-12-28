@@ -117,8 +117,11 @@ function Confirm-SharedRuntime([string]$PackageDirectory) {
   }
 
   $manual = 'Install the x64 ASP.NET Core Runtime 11 and run this installer again: https://dotnet.microsoft.com/download/dotnet/11.0'
+  if ($runtimeRoot) {
+    throw "Update or clear $runtimeOverride=$runtimeRoot before retrying. It can override the system runtime. If the runtime is still missing: $manual"
+  }
   $winget = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($env:CI -or $Host.Name -ne 'ConsoleHost' -or [Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or -not $winget) {
+  if (-not $interactive -or -not $winget) {
     throw $manual
   }
 
@@ -238,6 +241,8 @@ function Add-JunieUserServer([string]$Json) {
   Write-Host "Registered Epic with Junie CLI at $configPath. Check its status with /mcp."
 }
 
+$runtimeOverride = if ($env:DOTNET_ROOT_X64) { 'DOTNET_ROOT_X64' } else { 'DOTNET_ROOT' }
+$runtimeRoot = [Environment]::GetEnvironmentVariable($runtimeOverride)
 $interactive = -not $env:CI -and $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
 $showProgress = $interactive -and -not [Console]::IsErrorRedirected
 
@@ -394,14 +399,11 @@ try {
     if ($databaseMoved) { Write-Host "Previous database: $databaseBackup" }
   }
   Write-Host "Database: $Database"
-  if (Test-Path -LiteralPath (Join-Path $current 'ASP.NET-CORE-RUNTIME') -PathType Leaf) {
-    $runtimeRoot = if ($env:DOTNET_ROOT_X64) { $env:DOTNET_ROOT_X64 } else { $env:DOTNET_ROOT }
-    if ($runtimeRoot) {
-      Write-Host 'A separately launched MCP client may not inherit the terminal runtime. Set this in the Epic server environment and restart the client:'
-      Write-Host "DOTNET_ROOT_X64=$runtimeRoot"
-    }
+  $serverEnv = [ordered]@{ EPIC_DATABASE = $Database; MCP_MODULES = 'reviews,index,workspace-catalog' }
+  if ($runtimeRoot -and (Test-Path -LiteralPath (Join-Path $current 'ASP.NET-CORE-RUNTIME') -PathType Leaf)) {
+    $serverEnv.DOTNET_ROOT_X64 = $runtimeRoot
+    Write-Host "For existing Epic entries, set DOTNET_ROOT_X64=$runtimeRoot and restart the client."
   }
-  $modules = 'reviews,index,workspace-catalog'
   $hostPath = Join-Path $current 'Epic.Mcp.Host.exe'
   $codex = $null
   $claude = $null
@@ -419,10 +421,16 @@ try {
   }
 
   # PowerShell treats typographic apostrophes as string delimiters too.
-  $databaseArgument = 'EPIC_DATABASE=' + ($Database -replace "['\u2018\u2019]", '$0$0')
+  $registrationArgs = @()
+  $printedEnv = foreach ($entry in $serverEnv.GetEnumerator()) {
+    $setting = "$($entry.Key)=$($entry.Value)"
+    $registrationArgs += '--env', $setting
+    "--env '" + ($setting -replace "['\u2018\u2019]", '$0$0') + "'"
+  }
+  $registrationArgs += '--', $hostPath
   $hostArgument = $hostPath -replace "['\u2018\u2019]", '$0$0'
   # Batch shims interpret command-shell metacharacters in paths.
-  $canUseBatch = ($Database + $hostPath) -notmatch '[%&|<>^!()]'
+  $canUseBatch = ($registrationArgs -join '') -notmatch '[%&|<>^!()]'
   # A switch handles each element in order. Continue to the next client after a successful registration.
   switch ($clients) {
     'codex' {
@@ -434,21 +442,21 @@ try {
         }
         # Codex add can replace an entry. Proceed only on the CLI's specific missing-server result.
         if (($existing.Output | ForEach-Object ToString) -ccontains "Error: No MCP server named 'epic' found.") {
-          $registration = Invoke-McpCommand $codex.Source @('mcp', 'add', 'epic', '--env', "EPIC_DATABASE=$Database", '--env', "MCP_MODULES=$modules", '--', $hostPath)
+          $registration = Invoke-McpCommand $codex.Source (@('mcp', 'add', 'epic') + $registrationArgs)
           if ($registration.ExitCode -eq 0) { Write-Host 'Registered Epic with Codex.'; continue }
         }
       }
       Write-Host 'Register with Codex. Check for an existing entry first with: codex mcp get epic --json'
-      Write-Host "codex mcp add epic --env '$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"
+      Write-Host "codex mcp add epic $($printedEnv -join ' ') -- '$hostArgument'"
     }
     'claude' {
       if ($claude -and ($canUseBatch -or $claude.Source -notmatch '\.(cmd|bat)$')) {
         # Claude Code rejects duplicate names in the requested scope.
-        $registration = Invoke-McpCommand $claude.Source @('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic', '--env', "EPIC_DATABASE=$Database", '--env', "MCP_MODULES=$modules", '--', $hostPath)
+        $registration = Invoke-McpCommand $claude.Source (@('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic') + $registrationArgs)
         if ($registration.ExitCode -eq 0) { Write-Host 'Registered Epic with Claude Code (user scope).'; continue }
       }
       Write-Host 'Register with Claude Code (user scope). If epic already exists, review it with: claude mcp get epic'
-      Write-Host "claude mcp add --scope user --transport stdio epic --env '$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"
+      Write-Host "claude mcp add --scope user --transport stdio epic $($printedEnv -join ' ') -- '$hostArgument'"
     }
     'junie' {
       $config = @{
@@ -456,7 +464,7 @@ try {
           epic = [ordered]@{
             command = $hostPath
             args = @()
-            env = [ordered]@{ EPIC_DATABASE = $Database; MCP_MODULES = $modules }
+            env = $serverEnv
           }
         }
       }
