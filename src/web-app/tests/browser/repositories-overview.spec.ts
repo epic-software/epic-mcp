@@ -182,6 +182,36 @@ test("A worktree page never shows one head with the statistics of another", { ta
   await expect(statistics).toContainText("Commits11")
 })
 
+test("A clean worktree without a branch to compare with opens on Working tree", { tag: section }, async ({ page }) => {
+  await page.goto(overview + "&page=%23%2Fworkspace%2Frepositories")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const workingTree = app.getByRole("button", { name: "Working tree", exact: true })
+  const defaultBranch = app.getByRole("button", { name: "Default branch", exact: true })
+  const outside = app.getByRole("link", { name: "feature/outside", exact: true })
+  await app.getByRole("button", { name: "Show 1 more" }).click()
+  await git(page, { headCommit: null })
+  await outside.click()
+  await expect(app.getByText("No changes in this view.")).toBeVisible()
+  await expect(app.getByRole("region", { name: "Worktree", exact: true })).toContainText("No commits yet")
+  await expect(workingTree).toHaveAttribute("aria-pressed", "true")
+  await expect(page.locator("html")).not.toHaveAttribute("data-comparisons", /againstMain/)
+
+  // Without a default branch only the comparison itself can tell, so the page comes back from it.
+  await backToOverview(app)
+  await git(page, { headCommit: "1234567890", defaultBranch: false })
+  await outside.click()
+  await expect(page.locator("html")).toHaveAttribute("data-comparisons", /againstMain/)
+  await expect(app.getByText("No changes in this view.")).toBeVisible()
+  await expect(workingTree).toHaveAttribute("aria-pressed", "true")
+
+  // The person's own choice stays, with its error, also after a refresh.
+  await defaultBranch.click()
+  await expect(app.getByRole("alert")).toContainText("No locally known default branch is available.")
+  await app.getByRole("button", { name: "Refresh", exact: true }).click()
+  await expect(app.getByRole("alert")).toContainText("No locally known default branch is available.")
+  await expect(defaultBranch).toHaveAttribute("aria-pressed", "true")
+})
+
 /** Changes what Git reports for the outside worktree from the next read on. */
 async function git(page: Page, detail: Partial<WorktreeGit>) {
   await page.evaluate(detail => { document.dispatchEvent(new CustomEvent("worktree-git", { detail })) }, detail)

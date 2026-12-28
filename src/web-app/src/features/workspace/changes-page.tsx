@@ -41,7 +41,7 @@ export function ChangesPage({ gateway, repositories, checkout, worktree, onNavig
   const repository = checkout ?? repositories.find(item => item.id === requestedRepositoryId) ?? repositories[0]
   const repositoryId = repository?.id ?? ""
   const [comparison, setComparison] = useState<RepositoryComparison>("workingTree")
-  // A worktree page opens on Default branch when its working tree is clean. The first read decides; after that the person does.
+  // A worktree page opens on Default branch when its working tree is clean and Git can compare the two. After that the person decides.
   const [opening, setOpening] = useState(Boolean(worktree))
   const [head, setHead] = useState<WorktreeHead>()
   const [refresh, setRefresh] = useState(0)
@@ -54,9 +54,11 @@ export function ChangesPage({ gateway, repositories, checkout, worktree, onNavig
   })
   const resetComparison = useCallback(() => { setComparison("workingTree"); setRefresh(value => value + 1) }, [])
   const choose = (next: RepositoryComparison) => { setOpening(false); setComparison(next) }
-  const workingTreeRead = useCallback((clean: boolean) => {
-    setOpening(false)
-    if (clean) setComparison("againstMain")
+  const openingRead = useCallback((changes: RepositoryChangeList | undefined) => {
+    const compare = changes?.comparison === "workingTree" && changes.headCommit !== null && changes.files.length === 0
+    setOpening(compare)
+    if (compare) setComparison("againstMain")
+    else if (!changes) setComparison("workingTree")
   }, [])
   const headChanged = useCallback((changes: RepositoryChangeList | undefined, headError = false) => {
     if (changes || headError) setHead({ refresh, changes })
@@ -102,13 +104,13 @@ export function ChangesPage({ gateway, repositories, checkout, worktree, onNavig
           : <Comparison key={JSON.stringify([repositoryId, comparison, selectedCommit?.sha, refresh])} gateway={gateway} repositoryId={repositoryId}
             comparison={comparison} commit={comparison === "againstCommit" ? selectedCommit?.sha : undefined}
             filter={filter} onFilterChange={setFilter} onHeadChange={headChanged} showHead={!worktree}
-            onWorkingTreeRead={opening && comparison === "workingTree" ? workingTreeRead : undefined} />}
+            onOpeningRead={opening ? openingRead : undefined} />}
       </>}
     </section>
   )
 }
 
-function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilterChange, onHeadChange, showHead, onWorkingTreeRead }: {
+function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilterChange, onHeadChange, showHead, onOpeningRead }: {
   gateway: WorkspaceChangesGateway
   repositoryId: string
   comparison: RepositoryComparison
@@ -118,8 +120,8 @@ function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilte
   onFilterChange: (filter: Filter) => void
   /** A worktree page names the branch and head commit in its summary instead. */
   showHead: boolean
-  /** Receives whether the working tree is clean, before the page paints an empty view. */
-  onWorkingTreeRead?: (clean: boolean) => void
+  /** Receives each read that decides the first view, or nothing when Default branch fails, before the page paints it. */
+  onOpeningRead?: (changes: RepositoryChangeList | undefined) => void
 }) {
   const [selected, setSelected] = useState<ChangedFile>()
   const { data: changes, error } = useToolRead(["repository_changes_list", repositoryId, comparison, commit],
@@ -131,8 +133,8 @@ function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilte
     onHeadChange(changes ?? fallback.data, failed)
   }, [changes, comparison, error, fallback.data, fallback.error, onHeadChange])
   useLayoutEffect(() => {
-    if (changes && onWorkingTreeRead) onWorkingTreeRead(changes.files.length === 0)
-  }, [changes, onWorkingTreeRead])
+    if (changes || (error && comparison === "againstMain")) onOpeningRead?.(changes)
+  }, [changes, comparison, error, onOpeningRead])
 
   if (error) return <p role="alert" className="rounded-lg border bg-card p-4 text-sm">{error.message}</p>
   if (!changes) return <p role="status" className="text-sm text-muted-foreground">Reading changes...</p>
