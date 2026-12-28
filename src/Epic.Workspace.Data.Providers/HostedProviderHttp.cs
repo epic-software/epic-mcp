@@ -34,7 +34,6 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     internal const int ResponseLimit = 4 * 1024 * 1024;
 
     private static readonly TimeSpan s_readBudget = TimeSpan.FromSeconds(10);
-    private const int ErrorResponseLimit = 16 * 1024;
     private readonly ILogger _logger = logger ?? NullLogger.Instance;
 
     /// <summary>
@@ -269,31 +268,9 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             return true;
         }
 
-        return connection.Provider == "GitHub"
-            && await HasGitHubSecondaryLimitMessageAsync(response.Content, cancellationToken).ConfigureAwait(false);
-    }
-
-    // GitHub can signal secondary throttling with only the error message, including on anonymous reads.
-    private static async Task<bool> HasGitHubSecondaryLimitMessageAsync(HttpContent content, CancellationToken cancellationToken)
-    {
-        byte[]? body = await ReadBoundedAsync(content, ErrorResponseLimit, cancellationToken).ConfigureAwait(false);
-        if (body is null)
-        {
-            return false;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(body);
-            JsonElement error = document.RootElement;
-            return error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out JsonElement message)
-                && message.ValueKind == JsonValueKind.String
-                && message.GetString()!.Contains("secondary rate limit", StringComparison.OrdinalIgnoreCase);
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
+        // GitHub can signal secondary throttling with only the error message, including on anonymous reads.
+        return connection.Provider == "GitHub" && ProviderThrottling.IsGitHubSecondaryLimit(
+            await ProviderThrottling.GitHubErrorMessageAsync(response.Content, cancellationToken).ConfigureAwait(false));
     }
 
     private static async Task<byte[]?> ReadBoundedAsync(HttpContent content, int sizeLimit, CancellationToken cancellationToken)

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using Epic.Providers.Http;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Workspace.Contracts;
@@ -100,10 +101,19 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
                     // Its body stays unread: a body that breaks off would replace that answer with a transport
                     // fault, and the request would go out again before the wait that GitHub asked for.
                     bool statusDecides = ProviderThrottling.IsTransient(response.StatusCode) || ProviderThrottling.IsGitHubThrottle(response);
-                    if (expectedFailure is not null && !statusDecides)
+
+                    // A 403 that no header explains refuses the credential or is a secondary rate limit. Only
+                    // its message tells which, so it is read before the credential is reported as refused.
+                    bool forbidden = response.StatusCode == HttpStatusCode.Forbidden;
+                    if (!statusDecides && (forbidden || expectedFailure is not null))
                     {
-                        string? message = await GitHubJson.ReadErrorMessageAsync(response, token).ConfigureAwait(false);
-                        if (expectedFailure.Matches(new GitHubError(kind, message)))
+                        string? message = await GitHubJson.ReadErrorMessageAsync(response, request.IsWrite, token).ConfigureAwait(false);
+                        if (forbidden && ProviderThrottling.IsGitHubSecondaryLimit(message))
+                        {
+                            kind = PullRequestFailureKind.RateLimit;
+                        }
+
+                        if (expectedFailure?.Matches(new GitHubError(kind, message)) == true)
                         {
                             return expectedFailure.Result;
                         }
