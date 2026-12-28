@@ -10,13 +10,22 @@ export interface WorktreeSource {
   listWorktrees: (signal: AbortSignal) => Promise<RepositoryWorktrees>
 }
 
-export function WorktreeSummary({ gateway, repositoryId, worktree, head, revision }: {
-  gateway: WorkspaceChangesGateway; repositoryId: string; worktree: WorktreeSource; head?: RepositoryChangeList; revision: number
+/** What the last read found at HEAD, with the page refresh it belongs to. Without changes, Git could not read it. */
+export interface WorktreeHead {
+  refresh: number
+  changes?: RepositoryChangeList
+}
+
+export function WorktreeSummary({ gateway, repositoryId, worktree, head: read }: {
+  gateway: WorkspaceChangesGateway; repositoryId: string; worktree: WorktreeSource; head?: WorktreeHead
 }) {
-  const list = useToolRead(["repository_worktrees_list", repositoryId, worktree.id], worktree.listWorktrees, { revision })
+  const head = read?.changes
+  // The statistics follow the head, so one summary never shows the head of one read with the statistics of another.
+  const list = useToolRead(read ? ["repository_worktrees_list", repositoryId, worktree.id, read.refresh, head?.branch, head?.headCommit] : null,
+    worktree.listWorktrees)
   const headCommit = head?.headCommit ?? null
   const commits = useToolRead(headCommit ? ["repository_commits_list", repositoryId, headCommit] : null,
-    signal => gateway.listRepositoryCommits(repositoryId, headCommit ?? undefined, signal), { revision })
+    signal => gateway.listRepositoryCommits(repositoryId, headCommit ?? undefined, signal), { revision: read?.refresh })
   const subject = commits.data?.find(commit => commit.sha === headCommit)?.subject
   const row = list.data?.worktrees.find(tree => tree.id === worktree.id)
   const branch = head ? head.branch : row?.branch

@@ -1,4 +1,5 @@
-import { expect, type FrameLocator } from "@playwright/test"
+import { expect, type FrameLocator, type Page } from "@playwright/test"
+import type { WorktreeGit } from "./fixtures/repository-overview"
 import { test } from "./fixtures/test"
 
 const overview = "/epic-app.html?view=workspace&reviews&twoWorkspaces&overview"
@@ -101,7 +102,7 @@ test("A comparison chosen before the first read of a worktree stays chosen", { t
   await app.getByRole("link", { name: "feature/outside", exact: true }).click()
   await expect(app.getByRole("alert")).toHaveText("Git is busy in this worktree. Try again.")
   await app.getByRole("button", { name: "Previous commit", exact: true }).click()
-  await page.evaluate(() => document.dispatchEvent(new Event("release-worktree-changes")))
+  await git(page, { failChanges: false })
   await app.getByRole("button", { name: "Working tree", exact: true }).click()
   await expect(app.getByText("No changes in this view.")).toBeVisible()
   await expect(app.getByRole("button", { name: "Working tree", exact: true })).toHaveAttribute("aria-pressed", "true")
@@ -134,6 +135,57 @@ test("A worktree row leaves no blank space that ignores a click", { tag: section
     await expect(app.getByRole("region", { name: "Worktree", exact: true })).toBeVisible()
   }
 })
+
+test("A worktree page never shows one head with the statistics of another", { tag: section }, async ({ page }) => {
+  await page.goto(overview + "&page=%23%2Fworkspace%2Frepositories")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const summary = app.getByRole("region", { name: "Worktree", exact: true })
+  const statistics = summary.getByLabel("Worktree statistics", { exact: true })
+  const refresh = app.getByRole("button", { name: "Refresh", exact: true })
+  await app.getByRole("button", { name: "Show 1 more" }).click()
+  await app.getByRole("link", { name: "feature/outside", exact: true }).click()
+  await expect(summary).toContainText("Show what each worktree holds")
+  await expect(statistics).toContainText("Commits1")
+
+  // The branch and head move, and the refresh cannot read them: the statistics are new, so the old head goes.
+  await git(page, { failChanges: true, headCommit: "abcdef1234", row: { branch: "feature/next", commitsAhead: 7 } })
+  await refresh.click()
+  await expect(app.getByRole("alert")).toHaveText("Git is busy in this worktree. Try again.")
+  await expect(statistics).toContainText("Commits7")
+  await expect(summary.getByRole("heading")).toHaveText("feature/next")
+  await expect(summary).not.toContainText("12345678")
+  await expect(summary).not.toContainText("Show what each worktree holds")
+  await git(page, { failChanges: false })
+  await refresh.click()
+  await expect(summary).toContainText("abcdef12")
+  await expect(summary).toContainText("Move the head")
+
+  // Another comparison finds a newer head: the statistics of the old one go, and are read again.
+  await git(page, { headCommit: "fedcba0987", row: { branch: "feature/last", commitsAhead: 9 }, hold: "repository_worktrees_list" })
+  await app.getByRole("button", { name: "Previous commit", exact: true }).click()
+  await expect(summary).toContainText("fedcba09")
+  await expect(statistics).toHaveCount(0)
+  await git(page, { hold: undefined })
+  await expect(statistics).toContainText("Commits9")
+
+  // While a refresh still reads the head, the summary keeps the old head and its own statistics.
+  const host = page.locator("html")
+  const reads = await host.getAttribute("data-worktree-reads") ?? ""
+  await git(page, { headCommit: "0123456789", row: { branch: "feature/end", commitsAhead: 11 }, hold: "repository_changes_list" })
+  await refresh.click()
+  await expect(host).toHaveAttribute("data-held", '"repository_changes_list"')
+  await expect(host).toHaveAttribute("data-worktree-reads", reads)
+  await expect(summary).toContainText("fedcba09")
+  await expect(statistics).toContainText("Commits9")
+  await git(page, { hold: undefined })
+  await expect(summary).toContainText("01234567")
+  await expect(statistics).toContainText("Commits11")
+})
+
+/** Changes what Git reports for the outside worktree from the next read on. */
+async function git(page: Page, detail: Partial<WorktreeGit>) {
+  await page.evaluate(detail => { document.dispatchEvent(new CustomEvent("worktree-git", { detail })) }, detail)
+}
 
 async function backToOverview(app: FrameLocator) {
   await app.getByRole("navigation", { name: "breadcrumb", exact: true }).getByRole("link", { name: "Repositories" }).click()

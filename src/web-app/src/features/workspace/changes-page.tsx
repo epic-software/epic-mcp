@@ -6,7 +6,7 @@ import { GitBranch, RefreshCw } from "lucide-react"
 import { CommitCombobox } from "./commit-combobox"
 import { ChangedFilesTree } from "./changed-files-tree"
 import { patchRows, type ChangesNavigation } from "./repository-changes"
-import { WorktreeSummary, type WorktreeSource } from "./worktree-summary"
+import { WorktreeSummary, type WorktreeHead, type WorktreeSource } from "./worktree-summary"
 import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
@@ -43,7 +43,7 @@ export function ChangesPage({ gateway, repositories, checkout, worktree, onNavig
   const [comparison, setComparison] = useState<RepositoryComparison>("workingTree")
   // A worktree page opens on Default branch when its working tree is clean. The first read decides; after that the person does.
   const [opening, setOpening] = useState(Boolean(worktree))
-  const [head, setHead] = useState<RepositoryChangeList>()
+  const [head, setHead] = useState<WorktreeHead>()
   const [refresh, setRefresh] = useState(0)
   const [filter, setFilter] = useState<Filter>("all")
   const [commitSelection, setCommitSelection] = useState<{ repositoryId: string; commit: RepositoryCommit }>()
@@ -59,9 +59,9 @@ export function ChangesPage({ gateway, repositories, checkout, worktree, onNavig
     if (clean) setComparison("againstMain")
   }, [])
   const headChanged = useCallback((changes: RepositoryChangeList | undefined, headError = false) => {
-    if (changes) setHead(changes)
+    if (changes || headError) setHead({ refresh, changes })
     onNavigationChange?.({ repositoryId, repositoryName, headCommit: changes?.headCommit, headError, onSelect: resetComparison })
-  }, [onNavigationChange, repositoryId, repositoryName, resetComparison])
+  }, [onNavigationChange, refresh, repositoryId, repositoryName, resetComparison])
   useEffect(() => () => onNavigationChange?.(undefined), [onNavigationChange])
   const needsHead = Boolean(repositoryId && comparison === "againstCommit" && !selectedCommit)
   const headRead = useToolRead(needsHead ? ["repository_head", repositoryId, refresh] : null,
@@ -87,7 +87,7 @@ export function ChangesPage({ gateway, repositories, checkout, worktree, onNavig
           <Button variant="outline" onClick={() => setRefresh(value => value + 1)}><RefreshCw /> Refresh</Button>
         </div>}
       </div>
-      {worktree && repositoryId && <WorktreeSummary gateway={gateway} repositoryId={repositoryId} worktree={worktree} head={head} revision={refresh} />}
+      {worktree && repositoryId && <WorktreeSummary gateway={gateway} repositoryId={repositoryId} worktree={worktree} head={head} />}
       {!repositoryId ? <p role="status" className="rounded-lg border bg-card p-6 text-sm">This workspace has no registered repositories.</p> : <>
         <div role="group" aria-label="Comparison" className="flex flex-wrap gap-1 rounded-lg border bg-muted/50 p-1 w-fit">
           {comparisons.map(option => <Button key={option.id} size="sm" aria-pressed={comparison === option.id}
