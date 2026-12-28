@@ -68,6 +68,8 @@ A custom .NET host that keeps a credential per provider connection, instead of o
 
 `ForConnectionAsync`, `ForOriginAsync` and `Refused` have a default implementation. A policy that implements only the three synchronous members answers every request from them, as `ProviderCredentials` does: a hosted read gets the workspace grant of its connection and a Reviews call gets the host grant, whatever the access and the repository.
 
+A policy that issues a credential per request implements `ForConnectionAsync` and `ForOriginAsync`. The synchronous members know neither the access nor the repository of a request and cannot wait, so they cannot carry the decision of such a policy. `ForHost` and `IsConfigured` answer for a token of the host alone: without one, a credential under the host grant without a token, and `false`. `ForConnection` issues nothing: it returns a credential under the host grant without a token and does not throw. Nothing is sent with such a credential. A hosted read that is handed it fails as unavailable, and a Reviews call fails as missing credentials. `ForConnection` does not return `ProviderCredential.Anonymous` there, because a read would then go out as a public read without the decision of the policy. No hosted read and no GitHub request of Reviews asks the synchronous members of such a policy. The Azure DevOps connector and its settings page ask only `ForHost` and `IsConfigured`, so they go by a token that the host configures for Azure DevOps.
+
 The access says what the request does, so a policy can issue a credential that permits that and nothing more. A read never asks for the access of a write.
 
 | Access | Requests |
@@ -104,7 +106,7 @@ public sealed class ConnectionCredentials(IConnectionTokens tokens) : IProviderC
     public void Refused(ProviderCredential credential) => tokens.Drop(credential);
 
     public ProviderCredential ForHost(string provider) => ProviderCredential.PersonalToken(provider, ProviderGrant.Host, null);
-    public ProviderCredential ForConnection(WorkspaceProviderConnection connection) => ProviderCredential.Anonymous(connection.Provider);
+    public ProviderCredential ForConnection(WorkspaceProviderConnection connection) => ProviderCredential.PersonalToken(connection.Provider, ProviderGrant.Host, null);
     public bool IsConfigured(string provider) => false;
 }
 ```

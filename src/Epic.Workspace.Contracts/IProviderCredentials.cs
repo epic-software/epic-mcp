@@ -16,6 +16,13 @@ namespace Epic.Workspace.Contracts;
 /// for its provider while it does. Such a host reports that it can issue none by throwing a
 /// <see cref="WorkspaceProviderException"/>, whose message a caller may see and which names no secret.
 /// </para>
+/// <para>
+/// The synchronous members know neither the access nor the repositories of a request and may not wait, so
+/// they cannot carry the decision of a host that issues a credential per request. On such a host
+/// <see cref="ForHost"/> and <see cref="IsConfigured"/> answer for a token of the host alone, and
+/// <see cref="ForConnection"/> issues nothing: it returns a credential under <see cref="ProviderGrant.Host"/>
+/// without a token, with which nothing is sent. A caller on such a host asks the asynchronous members.
+/// </para>
 /// </remarks>
 public interface IProviderCredentials
 {
@@ -35,13 +42,18 @@ public interface IProviderCredentials
     /// <remarks>
     /// This is the answer of a source that needs no wait and issues one credential per connection. No hosted
     /// read calls it directly: a read asks <see cref="ForConnectionAsync"/>, which answers from here unless
-    /// the source implements it.
+    /// the source implements it. A source that issues a credential per request implements
+    /// <see cref="ForConnectionAsync"/> and has no answer here. It returns a credential under
+    /// <see cref="ProviderGrant.Host"/> without a token and does not throw. A hosted read that is handed that
+    /// credential sends nothing and fails as unavailable. Such a source does not return the anonymous
+    /// credential, because a read would then go out as a public read without the decision of the source.
     /// </remarks>
     /// <param name="connection">The provider connection of a workspace that a read goes through.</param>
     /// <returns>
     /// A credential under <see cref="ProviderGrant.Workspace"/>. It carries the token of the host only when the
     /// operator approved the workspace for the endpoint of the connection, and permits an anonymous read
-    /// otherwise.
+    /// otherwise. From a source that issues a credential per request: a credential under
+    /// <see cref="ProviderGrant.Host"/> without a token.
     /// </returns>
     ProviderCredential ForConnection(WorkspaceProviderConnection connection);
 

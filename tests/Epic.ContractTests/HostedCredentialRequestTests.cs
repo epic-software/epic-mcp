@@ -427,6 +427,32 @@ public sealed class HostedCredentialRequestTests
         await Assert.That(sent).IsEqualTo(0);
     }
 
+    /// <summary>
+    /// Sends nothing with what a source that issues a credential per request returns from its synchronous
+    /// member: a credential under the host grant without a token. A read that is handed it is unavailable.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    [Arguments("GitHub", "https://github.com")]
+    [Arguments("AzureDevOps", "https://dev.azure.com/approved")]
+    public async Task SynchronousAnswer_OfASourceThatIssuesPerRequest_IsNeverSent(string provider, string endpoint,
+        CancellationToken cancellationToken)
+    {
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), provider, new(endpoint));
+        int sent = 0;
+        using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(request =>
+        {
+            sent++;
+            return provider == "GitHub" ? RespondGitHub(request) : RespondAdo(request);
+        }), new SynchronousAnswersOfAPerRequestSource());
+
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ListAsync(connection, cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        await Assert.That(failure!.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
+        await Assert.That(sent).IsEqualTo(0);
+    }
+
     private static WorkspaceProviderConnection GitHubConnection() =>
         new(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
 
@@ -464,6 +490,20 @@ public sealed class HostedCredentialRequestTests
     {
         Content = new StringContent(body, Encoding.UTF8, "application/json")
     };
+
+    /// <summary>
+    /// Answers as the synchronous members of a host that issues a credential per request and has no token of
+    /// its own. The asynchronous members keep their default, so a read is handed the synchronous answer.
+    /// </summary>
+    private sealed class SynchronousAnswersOfAPerRequestSource : IProviderCredentials
+    {
+        public ProviderCredential ForHost(string provider) => ProviderCredential.PersonalToken(provider, ProviderGrant.Host, null);
+
+        public ProviderCredential ForConnection(WorkspaceProviderConnection connection) =>
+            ProviderCredential.PersonalToken(connection.Provider, ProviderGrant.Host, null);
+
+        public bool IsConfigured(string provider) => false;
+    }
 
     /// <summary>
     /// Stands in for a host that issues a credential per request, after a wait, and remembers what it was asked.
