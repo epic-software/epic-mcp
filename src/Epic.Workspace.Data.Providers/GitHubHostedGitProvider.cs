@@ -35,12 +35,12 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
             int number = page;
 
             // Build each page locally so a continuation cannot choose a different endpoint for the credential.
-            JsonElement payload = await ReadRepositoryPageAsync(request, kind =>
+            JsonElement payload = await http.JsonAsync(request, kind =>
             {
                 // The two routes list different repositories, so one list never joins pages of both.
                 bool installation = kind == ProviderCredentialKind.Installation;
                 return (ofInstallation ??= installation) == installation ? ListRoute(installation, number) : throw Incomplete();
-            }, cancellationToken).ConfigureAwait(false);
+            }, ListingHidden, cancellationToken).ConfigureAwait(false);
             JsonElement listed = ofInstallation == true ? HostedGitJson.Member(payload, "repositories") : payload;
             JsonElement.ArrayEnumerator entries = HostedGitJson.Array(listed);
             int previousCount = repositories.Count;
@@ -188,18 +188,10 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
         return ReadRepository(request.Connection, payload);
     }
 
-    private async Task<JsonElement> ReadRepositoryPageAsync(ProviderCredentialRequest request,
-        Func<ProviderCredentialKind, HostedProviderRoute> route, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await http.JsonAsync(request, route, cancellationToken).ConfigureAwait(false);
-        }
-        catch (WorkspaceProviderException error) when (error.Failure == WorkspaceProviderFailure.NotFound)
-        {
-            throw WorkspaceProviderException.Unavailable("GitHub repository listing requires an approved workspace credential. You can paste a public repository URL.", error);
-        }
-    }
+    // GitHub hides the list from a read without a usable token. Only that answer gets this recovery text: a
+    // credential source that issues nothing for the listing has reported why in its own words.
+    private static WorkspaceProviderException ListingHidden(WorkspaceProviderException hidden) =>
+        WorkspaceProviderException.Unavailable("GitHub repository listing requires an approved workspace credential. You can paste a public repository URL.", hidden);
 
     private static ResolvedHostedRepository ReadRepository(WorkspaceProviderConnection connection, JsonElement payload)
     {

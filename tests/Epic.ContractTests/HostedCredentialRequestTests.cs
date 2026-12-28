@@ -347,9 +347,14 @@ public sealed class HostedCredentialRequestTests
     /// </summary>
     [Test]
     [Property("Requirement", "provider-credential-grants")]
-    public async Task Source_ThatIssuesNoCredential_FailsTheReadWithoutSending(CancellationToken cancellationToken)
+    [Arguments(WorkspaceProviderFailure.Unavailable)]
+    [Arguments(WorkspaceProviderFailure.NotFound)]
+    public async Task Source_ThatIssuesNoCredential_FailsTheReadWithoutSending(WorkspaceProviderFailure kind, CancellationToken cancellationToken)
     {
-        var report = WorkspaceProviderException.Unavailable("The connection has no installation to read with.");
+        const string message = "The connection has no installation to read with.";
+        WorkspaceProviderException report = kind == WorkspaceProviderFailure.NotFound
+            ? WorkspaceProviderException.NotFound(message)
+            : WorkspaceProviderException.Unavailable(message);
         var source = new IssuingCredentials(_ => throw report);
         int sent = 0;
         using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(request =>
@@ -363,6 +368,41 @@ public sealed class HostedCredentialRequestTests
 
         await Assert.That(ReferenceEquals(failure, report)).IsTrue();
         await Assert.That(sent).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// Fails an Azure Repos branch search with the report of a source that issues no credential for a later
+    /// page. Only an answer of the provider is reported as a search that did not complete.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    public async Task Source_ThatIssuesNoCredentialForALaterPage_FailsTheSearchWithItsReport(CancellationToken cancellationToken)
+    {
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "AzureDevOps", new("https://dev.azure.com/approved"));
+        var report = WorkspaceProviderException.NotFound("The connection was removed from the workspace.");
+        int searched = 0;
+        var source = new IssuingCredentials(_ => searched == 0
+            ? ProviderCredential.PersonalToken("AzureDevOps", ProviderGrant.Workspace, "ado-fixture")
+            : throw report);
+        using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(request =>
+        {
+            if (!request.RequestUri!.Query.Contains("filter=", StringComparison.Ordinal))
+            {
+                return RespondAdo(request);
+            }
+
+            searched++;
+            HttpResponseMessage page = Json("""{"value":[]}""");
+            page.Headers.Add("x-ms-continuationtoken", "next");
+            return page;
+        }), source);
+        ResolvedHostedRepository repository = await services.Reader.ResolveByIdAsync(connection, AdoId, cancellationToken);
+
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ReadHeadAsync(connection, repository, RefName, cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        await Assert.That(ReferenceEquals(failure, report)).IsTrue();
+        await Assert.That(searched).IsEqualTo(1);
     }
 
     /// <summary>
