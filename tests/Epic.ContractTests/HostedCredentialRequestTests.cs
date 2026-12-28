@@ -110,6 +110,56 @@ public sealed class HostedCredentialRequestTests
     }
 
     /// <summary>
+    /// Refuses a list of an installation that ends with fewer repositories than GitHub announced: on a short
+    /// only page, and on a last page that repeats a repository of the page before.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    [Arguments(2, 3, 1)]
+    [Arguments(100, 101, 2)]
+    public async Task GitHub_InstallationListing_ThatEndsBelowItsAnnouncedCount_IsIncomplete(int firstPage, int announced, int pages,
+        CancellationToken cancellationToken)
+    {
+        var source = new IssuingCredentials(_ => ProviderCredential.Installation("GitHub", "installation-fixture"));
+        int sent = 0;
+        using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(request =>
+        {
+            sent++;
+            IEnumerable<int> ids = request.RequestUri!.AbsoluteUri.EndsWith("page=1", StringComparison.Ordinal)
+                ? Enumerable.Range(1, firstPage) : [firstPage];
+            return Json($$$"""{"total_count":{{{announced}}},"repositories":[{{{string.Join(',', ids.Select(Listed))}}}]}""");
+        }), source);
+
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ListAsync(GitHubConnection(), cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        await Assert.That(failure!.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
+        await Assert.That(sent).IsEqualTo(pages);
+    }
+
+    /// <summary>
+    /// Refuses a list of an installation whose answer does not announce a usable count, because nothing then
+    /// says that the list is complete.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    [Arguments("")]
+    [Arguments("\"total_count\":\"1\",")]
+    [Arguments("\"total_count\":-1,")]
+    [Arguments("\"total_count\":1.5,")]
+    public async Task GitHub_InstallationListing_WithoutAUsableCount_IsInvalid(string count, CancellationToken cancellationToken)
+    {
+        var source = new IssuingCredentials(_ => ProviderCredential.Installation("GitHub", "installation-fixture"));
+        using var services = new HostedTestServices(new DesignerProviderTests.CallbackHandler(_ =>
+            Json($$$"""{{{{count}}}"repositories":[{{{GitHubRepository}}}]}""")), source);
+
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ListAsync(GitHubConnection(), cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        await Assert.That(failure!.Failure).IsEqualTo(WorkspaceProviderFailure.InvalidMetadata);
+    }
+
+    /// <summary>
     /// Sends each connection the credential that the host issued for it and no other.
     /// </summary>
     [Test]

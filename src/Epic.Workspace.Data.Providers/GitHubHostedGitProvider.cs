@@ -19,8 +19,12 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
     /// </summary>
     /// <remarks>
     /// A configured token lists what its person can see. A token of an installation has no person, so it
-    /// lists the repositories of that installation, which GitHub answers on a route of its own.
+    /// lists the repositories of that installation, which GitHub answers on a route of its own. That route
+    /// announces the number of repositories, and a list that ends with fewer of them is not returned.
     /// </remarks>
+    /// <exception cref="WorkspaceProviderException">
+    /// GitHub did not complete the list, or the connection may not list repositories.
+    /// </exception>
     public async Task<ResolvedHostedRepository[]> ListAsync(WorkspaceProviderConnection connection, CancellationToken cancellationToken)
     {
         ProviderCredentialRequest request = HostedReadAccess.Discover(connection);
@@ -48,7 +52,11 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
 
             if (listed.GetArrayLength() < RepositoryPageSize)
             {
-                return repositories.Values.ToArray();
+                // A short page ends the list. Only the route of an installation announces how many
+                // repositories there are, and a list that ends below that count is not the whole list.
+                return ofInstallation == true && repositories.Count < AnnouncedCount(payload)
+                    ? throw Incomplete()
+                    : repositories.Values.ToArray();
             }
 
             if (repositories.Count == previousCount)
@@ -212,6 +220,12 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
     private static HostedProviderRoute ListRoute(bool ofInstallation, int page) => ofInstallation
         ? Route(string.Create(CultureInfo.InvariantCulture, $"installation/repositories?per_page={RepositoryPageSize}&page={page}"), "/installation/repositories")
         : Route(string.Create(CultureInfo.InvariantCulture, $"user/repos?per_page={RepositoryPageSize}&page={page}"), "/user/repos");
+
+    private static int AnnouncedCount(JsonElement payload) =>
+        HostedGitJson.Member(payload, "total_count") is { ValueKind: JsonValueKind.Number } total
+            && total.TryGetInt32(out int count) && count >= 0
+            ? count
+            : throw WorkspaceProviderException.InvalidMetadata("GitHub returned an invalid repository count.");
 
     private static WorkspaceProviderException Incomplete() =>
         WorkspaceProviderException.Unavailable("GitHub did not complete the repository list. Paste a repository URL to link it directly.");
