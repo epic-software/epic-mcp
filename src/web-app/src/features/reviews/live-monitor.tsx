@@ -15,7 +15,7 @@ function Plot({ events, index, until, scan, seek }: {
   const at = index === last ? until : current.at
   const width = Math.max(4000, Math.ceil((until - start) / 4000) * 4000)
   const x = (ms: number) => 10 + Math.min(1, (ms - start) / width) * 688
-  const colors = ["var(--signal)", "var(--second)"]
+  const colors = ["var(--signal)", "var(--violet)"]
   const verifying = scan.assignments.findIndex(a => a?.verdict === "flag")
   const total = (n: number) => scan.tracks?.some(t => t.index === n && (t.pending || t.history.some(a => a.proof))) ||
     n === verifying && (scan.verification || scan.timing?.verifying || scan.step.phase === "Verifying") ? 3 : 2
@@ -49,8 +49,8 @@ function Plot({ events, index, until, scan, seek }: {
     <div className="plot" onPointerLeave={() => setPeek(undefined)} onPointerMove={event => setPeek(nearest(event))}>
       <svg viewBox="0 0 708 160" preserveAspectRatio="none" role="img"
         aria-label={current.steps.map((n, i) => "Agent " + (i + 1) + " completed " + n + " of " + total(i) + " steps").join(". ")}>
-        {[0, 1, 2, 3].map(n => <path key={n} d={"M10 " + (144 - n * 40) + "h688"} stroke="var(--grid)" strokeDasharray="3 5" />)}
-        {Array.from({ length: 9 }, (_, i) => <path key={i} d={"M" + (10 + 86 * i) + " 12V144"} stroke="var(--grid)" strokeOpacity=".53" />)}
+        {[0, 1, 2, 3].map(n => <path key={n} d={"M10 " + (144 - n * 40) + "h688"} stroke="var(--border)" strokeDasharray="3 5" />)}
+        {Array.from({ length: 9 }, (_, i) => <path key={i} d={"M" + (10 + 86 * i) + " 12V144"} stroke="var(--border)" strokeOpacity=".53" />)}
         <path d={"M" + x(at) + " 12V144"} stroke="var(--muted-foreground)" strokeDasharray="4 4" />
         {scan.intent.checks.map((_, n) => {
           const color = colors[n], path = trace(n), fill = id + "-line-" + n

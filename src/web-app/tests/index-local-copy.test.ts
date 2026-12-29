@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../src/tools/tool-client.ts"
 import {
   asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, namesAmong, needsAttention, notBrought, notPublished, sentAlong,
   refusedWithoutHost, stepsByFate, unfinished, unknownTo, withoutPlan,

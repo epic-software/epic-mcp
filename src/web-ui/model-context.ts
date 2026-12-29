@@ -1,7 +1,7 @@
-import type { WorkspaceSelectionSource } from "./contracts/epic-module.ts"
-
 // Tells the model what the person has open in an Epic view, through the MCP Apps host (ui/update-model-context).
 // The model then acts on "this finding" or "the open document" without the person repeating identifiers.
+
+export type WorkspaceSelectionSource = "thread" | "project" | "explicit" | "recent"
 
 // One thing the person has open. The ids are named as the Epic tools name their arguments, so the model passes them on unchanged.
 export type OpenItem = {

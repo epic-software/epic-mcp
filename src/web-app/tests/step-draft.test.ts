@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createScope } from "@epic/web-ui/scope"
-import type { ToolBridge } from "@epic/web-ui/tools"
-import type { FlowResult } from "../src/features/designer/designer-payloads.ts"
-import { saveStepDraft, stepDraft, stepDraftKey, type StepDraft } from "../src/features/designer/step-draft.ts"
+import type { ToolBridge } from "../src/tools/tool-client.ts"
+import type { FlowResult } from "@epic/web-features/designer/payloads"
+import { saveStepDraft, stepDraft, stepDraftKey, type StepDraft } from "@epic/web-features/designer/step-draft"
+import { mcpDesignerGateway } from "../src/features/designer/gateway.ts"
 
 const pricing = { workspaceId: "zulu", domainId: "pricing" }
 const opened: StepDraft = {
@@ -88,7 +89,7 @@ function slowHost() {
       return new Promise<Answer>(resolve => answers.push(resolve))
     },
   }
-  return { bridge, requests, answer: (answer: Answer) => answers.shift()?.(answer) }
+  return { gateway: mcpDesignerGateway(bridge), requests, answer: (answer: Answer) => answers.shift()?.(answer) }
 }
 
 test("a save is on its way in the draft until it answers, and the answer stays with the draft", async () => {
@@ -97,7 +98,7 @@ test("a save is on its way in the draft until it answers, and the answer stays w
   draft.set({ ...opened, error: "An earlier save failed." })
   const host = slowHost()
 
-  const save = saveStepDraft(host.bridge, pricing, draft)
+  const save = saveStepDraft(host.gateway, pricing, draft)
 
   assert.equal(draft.get()?.saving, true)
   assert.equal(draft.get()?.error, undefined)
@@ -107,7 +108,7 @@ test("a save is on its way in the draft until it answers, and the answer stays w
     expectedVersion: 3, steps: opened.steps,
   } } }])
 
-  await saveStepDraft(host.bridge, pricing, draft)
+  await saveStepDraft(host.gateway, pricing, draft)
   assert.equal(host.requests.length, 1, "a draft with a save on its way sends nothing more")
 
   // Another page than the sender reads the same draft. It sees the save, and then its answer.
@@ -128,7 +129,7 @@ test("a failed save keeps the draft with its text and says why, and the next sav
   draft.set(opened)
   const host = slowHost()
 
-  const save = saveStepDraft(host.bridge, pricing, draft)
+  const save = saveStepDraft(host.gateway, pricing, draft)
   host.answer({ isError: true, content: [{ type: "text", text: "The model changed. Reload it before editing." }] })
   await save
 
@@ -137,7 +138,7 @@ test("a failed save keeps the draft with its text and says why, and the next sav
   assert.deepEqual(draft.get()?.steps, opened.steps)
   assert.deepEqual(workspace.drafts.dirty(), [{ key: "designer.steps:pricing:external-order", label: "Designer" }])
 
-  const again = saveStepDraft(host.bridge, pricing, draft)
+  const again = saveStepDraft(host.gateway, pricing, draft)
   assert.equal(host.requests.length, 2)
   assert.equal(draft.get()?.error, undefined)
   host.answer({ content: [], structuredContent: saved })
@@ -152,7 +153,7 @@ test("an answer for a draft that no longer holds the save changes nothing", asyn
   const host = slowHost()
 
   // The draft was ended and opened again while the save was on its way.
-  const replaced = saveStepDraft(host.bridge, pricing, draft)
+  const replaced = saveStepDraft(host.gateway, pricing, draft)
   draft.clear()
   draft.set(opened)
   host.answer({ content: [], structuredContent: saved })
@@ -160,13 +161,13 @@ test("an answer for a draft that no longer holds the save changes nothing", asyn
   assert.equal(draft.get(), opened)
 
   // The workspace changed while the save was on its way.
-  const ended = saveStepDraft(host.bridge, pricing, draft)
+  const ended = saveStepDraft(host.gateway, pricing, draft)
   workspace.end()
   host.answer({ content: [], structuredContent: saved })
   await ended
   assert.equal(draft.get(), null)
   assert.deepEqual(workspace.drafts.dirty(), [])
 
-  await saveStepDraft(host.bridge, pricing, draft)
+  await saveStepDraft(host.gateway, pricing, draft)
   assert.equal(host.requests.length, 2, "nothing is sent for a draft that is not open")
 })

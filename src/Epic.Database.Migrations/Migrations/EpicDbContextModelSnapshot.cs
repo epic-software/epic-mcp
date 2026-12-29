@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261217090154_KeepBacklogSnapshots";
+    public override string LastMigrationId => "20261224161035_KeepWhoRecorded";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -124,7 +124,6 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Excerpt")
-                    .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Explanation")
@@ -356,12 +355,21 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<long?>("RecordedAtUtc")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("RecordedBy")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("RepositoryLocator")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
                 b.Property<string>("RepositoryName")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ServiceUrl")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("WorkspaceId")
@@ -714,16 +722,37 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Id")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("DisplayKey")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("ExternalId")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Organization")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Provider")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("ProviderConnectionId")
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<long?>("RecordedAtUtc")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("RecordedBy")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ServiceUrl")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Title")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Url")
                     .HasColumnType("TEXT");
 
                 b.HasKey("WorkspaceId", "Id");

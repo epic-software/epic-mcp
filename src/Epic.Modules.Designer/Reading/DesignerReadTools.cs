@@ -125,6 +125,7 @@ internal sealed partial class DesignerReadTools(DesignerStorages storages, Desig
         {
             DesignerStorage named = storages.OfRead(storage);
             DesignerStorage answered = contract ? DesignerStorage.Local : named;
+            using IDisposable? scope = storages.Begin(answered);
             return DesignerStorageNamedResult.Ok(await read(storages.For(answered)).ConfigureAwait(false), answered);
         });
 }

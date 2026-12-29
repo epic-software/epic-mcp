@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { hostViewKey } from "@epic/web-ui/host-view"
-import { launchAnswersKey } from "@epic/web-ui/launch-answers"
-import { createToolClient, type ToolResult } from "@epic/web-ui/tools"
+import { hostViewKey } from "../src/tools/host-view.ts"
+import { launchAnswersKey } from "../src/tools/launch-answers.ts"
+import { createToolClient, type ToolResult } from "../src/tools/tool-client.ts"
 import { provideLaunchReads } from "../src/shell/launch-reads.ts"
 import { hostReadsOf } from "../src/features/index/host-reads.ts"
 

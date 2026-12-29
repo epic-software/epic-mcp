@@ -1,4 +1,4 @@
-import { createToolClient, openExternalLink, ToolError, type LinkBridge, type MessageBridge, type ToolBridge } from "@epic/web-ui/tools"
+import { createToolClient, openExternalLink, ToolError, type LinkBridge, type MessageBridge, type ToolBridge } from "../../tools/tool-client.ts"
 import type { DossierDraft, DossierScope } from "./dossier-model.ts"
 import type { IndexScope, IndexStorage, NamedStorage } from "./index-navigation.ts"
 import type { UploadRequest } from "./upload-attempt.ts"

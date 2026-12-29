@@ -50,9 +50,14 @@ internal static class CodexReview
     {
         var info = new ProcessStartInfo(executable)
         {
-            WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8
+            WorkingDirectory = directory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8
         };
         foreach (string name in info.Environment.Keys.Where(k => k.StartsWith("EPIC_", StringComparison.OrdinalIgnoreCase) ||
             k is "OPENAI_API_KEY" or "CODEX_API_KEY" or "GITHUB_TOKEN" or "GH_TOKEN").ToArray())

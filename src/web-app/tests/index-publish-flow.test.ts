@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../src/tools/tool-client.ts"
 import type { CompareRequest, IndexComparison, IndexTransfer } from "../src/features/index/local-copy/local-copy.ts"
 import { createPublishFlow, publishNotice, type PublishFlow } from "../src/features/index/local-copy/publish-flow.ts"
 import { answering, comparison, index, later, step, transfer } from "./index-local-copy-fixtures.ts"

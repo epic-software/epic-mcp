@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import type { WorkspaceContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import type { WorkspaceContext, WorkspaceIdentity } from "../contracts/epic-module.ts"
 import type { ViewId } from "@epic/web-ui/router"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
@@ -14,7 +14,7 @@ export function AppSelector({ views, active, selectView }: {
 }) {
   if (views.length < 2) return null
   return <select aria-label="Epic module" value={active}
-    className="h-8 shrink-0 rounded-md border bg-background px-2 text-sm text-foreground"
+    className="h-8 shrink-0 rounded-lg border border-input bg-background focus-visible:outline-2 focus-visible:outline-ring px-2 text-sm text-foreground"
     onChange={event => {
       const view = views.find(item => item.id === event.target.value)
       if (view) selectView(view.id)
@@ -80,7 +80,7 @@ export function WorkspaceDialogs({ draftGuard, selection, hasProject }: {
           <Button variant="ghost" onClick={selection.cancel}>Cancel</Button>
           {transition.intent.kind === "open" && <Button variant="outline"
             onClick={selection.openConfirmedWithoutLinking}>Open without linking</Button>}
-          <Button onClick={selection.confirm}>Link workspace</Button>
+          <Button variant="contrast" onClick={selection.confirm}>Link workspace</Button>
         </DialogFooter></>}
       </DialogContent>
     </Dialog>

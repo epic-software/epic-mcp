@@ -208,8 +208,21 @@ internal sealed partial class LiveReviews(ReviewHost host, ReviewDevice device, 
         }
 
         var intent = new ReviewIntent(command.Question.Trim(), checks, command.Files!, [.. pins]);
-        string digest = ReviewScan.Hash(new { workspace, account, repo, id, command.ParentId, source.Repository, source.Branch,
-            source.Head, source.Tree, intent, agent.Model, device.PublicKey });
+        string digest = ReviewScan.Hash(new
+        {
+            workspace,
+            account,
+            repo,
+            id,
+            command.ParentId,
+            source.Repository,
+            source.Branch,
+            source.Head,
+            source.Tree,
+            intent,
+            agent.Model,
+            device.PublicKey
+        });
         var manifest = new ScanManifest(id, command.ParentId, source.Repository, source.Branch, source.Head, digest, agent.Model, checks.Length, device.PublicKey);
         return (new(manifest, intent, device.Fingerprint), source);
     }
@@ -250,9 +263,12 @@ internal sealed partial class LiveReviews(ReviewHost host, ReviewDevice device, 
             }
             catch (Exception)
             {
-                journal.Append(scope, latest with { Step = new(latest.Step.Sequence + 1, "Failed", latest.Step.Completed),
+                journal.Append(scope, latest with
+                {
+                    Step = new(latest.Step.Sequence + 1, "Failed", latest.Step.Completed),
                     Timing = (latest.Timing ?? new ScanTiming()) with { Ended = DateTimeOffset.UtcNow },
-                    Notice = message + " The host could not acknowledge the final state." });
+                    Notice = message + " The host could not acknowledge the final state."
+                });
             }
         }
         finally

@@ -1,4 +1,4 @@
-import type { LinkBridge, ToolBridge } from "@epic/web-ui/tools"
+import type { LinkBridge, ToolBridge } from "../src/tools/tool-client.ts"
 import { createWorkspaceTools } from "../src/features/workspace/workspace-tools.ts"
 import { createSettingsTools } from "../src/features/workspace/settings-tools.ts"
 import { createReviewTools } from "../src/features/reviews/review-tools.ts"

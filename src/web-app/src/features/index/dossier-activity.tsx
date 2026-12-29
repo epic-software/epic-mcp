@@ -1,4 +1,4 @@
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { useEffect, useState } from "react"
 import { History } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"

@@ -1,6 +1,6 @@
-import type { WorkspaceIdentity } from "@epic/web-ui/contracts"
+import type { WorkspaceIdentity } from "../../contracts/epic-module.ts"
 import type { Scope } from "@epic/web-ui/scope"
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { useState } from "react"
 import { ArrowLeft } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
@@ -35,13 +35,13 @@ export function SettingsPage({ scopes, workspace, withoutWorkspace, href, gatewa
   return <section className="mx-auto w-full max-w-4xl space-y-6 px-4 py-8 sm:px-6">
     <header>
       <Button variant="ghost" size="sm" className="mb-4 -ml-2" onClick={onBack}><ArrowLeft aria-hidden="true" /> Back</Button>
-      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1><p className="mt-2 text-sm text-muted-foreground">Preferences for your enabled modules and connectors.</p>
+      <h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">Settings</h1><p className="mt-2 text-sm text-muted-foreground">Preferences for your enabled modules and connectors.</p>
     </header>
     {error ? <div className="space-y-3"><p role="alert" className="text-sm text-destructive">{error.message}</p><Button variant="outline" onClick={reload}>Try again</Button></div>
       : !pages ? <p role="status" className="text-sm text-muted-foreground">Loading settings pages...</p>
       : pages.length === 0 ? <p className="text-sm text-muted-foreground">No settings pages are available for the selected modules.</p>
       : <><label className="grid max-w-sm gap-2 text-sm font-medium">Settings page
-        <select aria-label="Settings page" className="h-10 rounded-md border bg-background px-3" value={selected} disabled={saving} onChange={event => setSelected(event.target.value)}>
+        <select aria-label="Settings page" className="h-10 rounded-lg border border-input bg-background focus-visible:outline-2 focus-visible:outline-ring px-3" value={selected} disabled={saving} onChange={event => setSelected(event.target.value)}>
           {pages.map(value => <option key={value.id} value={value.id}>{value.title}</option>)}
         </select></label>
         {page && (page.scope !== "workspace" ? <InstallationSettingsForm key={page.id} page={page} scope={scopes.launch} {...form} />

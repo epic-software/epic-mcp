@@ -33,6 +33,29 @@ public sealed class HostedServiceAddressTests
     }
 
     /// <summary>
+    /// A provider name stands for the public service of that provider only. A self-hosted service has no canonical address.
+    /// </summary>
+    [Test]
+    [Arguments("GitHub", "https://GitHub.com", "https://github.com/")]
+    [Arguments("GitHub", "https://github.com.evil.example/", null)]
+    [Arguments("GitHub", "https://github.example/", null)]
+    [Arguments("GitHub", "https://github.com:8443/", null)]
+    [Arguments("GitHub", "https://user:word@github.com/", null)]
+    [Arguments("AzureDevOps", "https://dev.azure.com/Northwind/", "https://dev.azure.com/northwind/")]
+    [Arguments("AzureDevOps", "https://Northwind.visualstudio.com", "https://dev.azure.com/northwind/")]
+    [Arguments("AzureDevOps", "https://dev.azure.com/", null)]
+    [Arguments("AzureDevOps", "https://tfs.example/northwind", null)]
+    [Arguments("Other", "https://github.com/", null)]
+    public async Task Normalize_Service_IsTheAddressOfItsProviderOrNothing(string provider, string address, string? expected)
+    {
+        // Act
+        Uri? actual = HostedServiceAddress.Normalize(provider, new Uri(address));
+
+        // Assert
+        await Assert.That(actual?.AbsoluteUri).IsEqualTo(expected);
+    }
+
+    /// <summary>
     /// An endpoint scopes the addresses under its own directory, with or without a trailing slash, and nothing beside it.
     /// </summary>
     [Test]

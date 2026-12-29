@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { SdkError, SdkErrorCode } from "@modelcontextprotocol/client"
 import { shape, text } from "@epic/web-ui/payload"
-import { createToolClient, ToolError, type ToolBridge } from "@epic/web-ui/tools"
+import { createToolClient, ToolError, type ToolBridge } from "../src/tools/tool-client.ts"
 
 function readMcpTool<T>(bridge: ToolBridge, request: { name: string; arguments: Record<string, unknown> }, parse: import("@epic/web-ui/payload").Parser<T>, signal?: AbortSignal) {
   return createToolClient(bridge).call(request.name, request.arguments, parse, { signal })

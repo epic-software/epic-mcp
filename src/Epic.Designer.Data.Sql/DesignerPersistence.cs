@@ -15,9 +15,9 @@ namespace Epic.Designer.Data.Sql;
 public static class DesignerPersistence
 {
     // The migrations of the tables that the context maps: the newest that changes a Designer table, and the one that made
-    // the record of requests, which typed requests write. Raise the first with every migration that changes a Designer
-    // table, and add the migration of any other table that the context comes to map.
-    private static readonly string[] s_requiredMigrations = ["CanonicalDesignerNames", "RecordRequests"];
+    // the record of requests, which typed requests write. Put every later migration that changes a Designer table in
+    // front, and add the migration of any other table that the context comes to map.
+    private static readonly string[] s_requiredMigrations = ["KeepWhoRecorded", "KeepRecordedEvidence", "CanonicalDesignerNames", "RecordRequests"];
 
     /// <summary>
     /// Binds the Designer store to its operation context factory.

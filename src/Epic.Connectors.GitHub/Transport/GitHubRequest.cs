@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.GitHub.Transport;
 
@@ -13,6 +14,17 @@ internal sealed record GitHubRequest(HttpMethod Method, GitHubRoute Route, bool 
 {
     internal static GitHubRequest Read(GitHubRoute route) => new(HttpMethod.Get, route, IsWrite: false);
 }
+
+/// <summary>
+/// Names what the credential of a Reviews call is issued for: the repository or account the call addresses
+/// and what it does there.
+/// </summary>
+/// <param name="Origin">
+/// The address of the repository, or of the account for a call that addresses no repository, in the one
+/// spelling of <see cref="GitHubRepositoryAddress.CredentialOrigin"/>.
+/// </param>
+/// <param name="Access">What the call does at GitHub.</param>
+internal readonly record struct GitHubCredentialTarget(Uri Origin, ProviderAccessKind Access);
 
 /// <summary>
 /// Shows a caller why GitHub refused a request. It stays inside the connector and never enters a failure.

@@ -149,7 +149,7 @@ public sealed class WirePayloadTests
         }
     }
 
-    private sealed class FixtureAssessmentActor : IHostActor
+    internal sealed class FixtureAssessmentActor : IHostActor
     {
         public string Name => "Fixture assessor";
     }

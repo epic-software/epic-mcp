@@ -1,4 +1,4 @@
-import { page, type PageContext } from "@epic/web-ui/contracts"
+import { page, type PageContext } from "../../contracts/epic-module.ts"
 import type { ReactNode } from "react"
 import type { PullRequestIdentity, ReviewRecord } from "./review-contracts.ts"
 import type { ReviewCollection } from "./findings.ts"

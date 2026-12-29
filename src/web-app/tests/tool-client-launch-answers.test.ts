@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { launchAnswersKey, readLaunchAnswers } from "@epic/web-ui/launch-answers"
-import { createToolClient, provideLaunchAnswers, ToolError, type ToolResult } from "@epic/web-ui/tools"
+import { launchAnswersKey, readLaunchAnswers } from "../src/tools/launch-answers.ts"
+import { createToolClient, provideLaunchAnswers, ToolError, type ToolResult } from "../src/tools/tool-client.ts"
 import { createIndexGateway } from "../src/features/index/gateway.ts"
 
 type Sent = { name: string; arguments?: Record<string, unknown> }

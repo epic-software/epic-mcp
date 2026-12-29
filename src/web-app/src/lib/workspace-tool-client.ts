@@ -1,4 +1,4 @@
-import { createToolClient, type ToolBridge } from "@epic/web-ui/tools"
+import { createToolClient, type ToolBridge } from "../tools/tool-client.ts"
 import type { Parser } from "@epic/web-ui/payload"
 
 // Calls the tools of one registry, which holds the parser of each tool. A tool outside the registry does not compile,

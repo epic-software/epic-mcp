@@ -83,6 +83,8 @@ internal static class DesignerReadAddress
             : DesignerAddress.ReadStep(address) is { } step ? new DesignerReadTarget.Step(step.WorkspaceId, step.DomainId, step.FlowId, step.StepId)
             : DesignerAddress.ReadRequirement(address) is { } requirement
                 ? new DesignerReadTarget.Requirement(requirement.WorkspaceId, requirement.RequirementId)
+            : DesignerAddress.ReadSource(address) is { } source ? new DesignerReadTarget.Source(source.WorkspaceId, source.SourceId)
+            : DesignerAddress.ReadUpdate(address) is { } update ? new DesignerReadTarget.Update(update.WorkspaceId, update.UpdateId)
             : ReadList(address);
     }
 

@@ -1,7 +1,7 @@
 import { DraftMarker } from "@epic/web-ui/chrome/leave-guard"
 import { useDraft, type Scope } from "@epic/web-ui/scope"
 import { href } from "@epic/web-ui/router"
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../../tools/tool-client.ts"
 import { changesRoute } from "./routes"
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowRight, Folder, FolderPlus, X } from "lucide-react"
@@ -11,7 +11,7 @@ import { Card, CardContent } from "@epic/web-ui/components/card"
 import { Dialog, DialogTrigger } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
-import { workspaceSetupDraft, type WorkspaceEntry, type WorkspaceIdentity } from "@epic/web-ui/contracts"
+import { workspaceSetupDraft, type WorkspaceEntry, type WorkspaceIdentity } from "../../contracts/epic-module.ts"
 import { FolderPicker } from "./folder-picker"
 import type { WorkspaceRepositoryDraft, WorkspaceSetupGateway } from "./workspace-tools"
 
@@ -127,12 +127,12 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
           <span aria-hidden="true" className="mt-5 block text-[clamp(2rem,7vw,4rem)] leading-[1.24]">PROMPT<br />BUILDER</span>
         </p>
         <div aria-hidden="true" className="mt-5 font-brand text-sm tracking-[0.2em] text-primary">··· + ···</div>
-        <h1 className="mt-4 text-xl font-light text-muted-foreground sm:text-2xl">{entry.firstWorkspace ? "Create your first workspace" : "Create a workspace"}</h1>
+        <h1 className="mt-4 text-xl font-normal text-muted-foreground sm:text-2xl">{entry.firstWorkspace ? "Create your first workspace" : "Create a workspace"}</h1>
       </header>
       {savedWorkspace ? <div className="mt-8 space-y-4 text-center">
         <p role="status">{savedWorkspace.name} is ready.</p>
         <div className="flex flex-wrap justify-center gap-2">
-          <Button type="button" disabled={launching} onClick={async () => {
+          <Button variant="contrast" type="button" disabled={launching} onClick={async () => {
             setLaunching(true)
             try { await onOpenWorkspace(savedWorkspace) } finally { setLaunching(false) }
           }}>Retry linking workspace</Button>
@@ -141,7 +141,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
         </div>
       </div> : <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
         <form className="mt-[clamp(1.75rem,5vh,3.5rem)] flex w-full max-w-[30.6rem] flex-col items-center gap-[clamp(1.5rem,4vh,3rem)]" onSubmit={launch}>
-          <Card className="w-full gap-0 rounded-2xl border-border bg-card py-0 text-foreground shadow-[0_16px_48px_#00000040]">
+          <Card className="w-full gap-0 rounded-2xl py-0 shadow-(--shadow-overlay)">
             <CardContent className="px-4 sm:px-7">
               <div className="flex items-center gap-3 py-6 sm:gap-5">
                 <WorkspaceFlask />
@@ -159,7 +159,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
                       <Folder aria-hidden="true" className="size-4 shrink-0" />
                       <span title={repository.path} className="min-w-0 flex-1 truncate">{repository.path}</span>
                       <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${repository.path}`} disabled={formLocked}
-                        className="hover:bg-accent hover:text-foreground" onClick={() => { setRepositories(current => current.filter(item => item.path !== repository.path)); setError("") }}>
+                        className="hover:bg-muted hover:text-foreground" onClick={() => { setRepositories(current => current.filter(item => item.path !== repository.path)); setError("") }}>
                         <X aria-hidden="true" />
                       </Button>
                     </div>
@@ -181,7 +181,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
                 ))}
                 <li className="py-2">
                   <DialogTrigger asChild>
-                    <Button type="button" variant="ghost" className="h-12 w-full justify-start rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground" disabled={formLocked}>
+                    <Button type="button" variant="ghost" className="h-12 w-full justify-start rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground" disabled={formLocked}>
                       <FolderPlus aria-hidden="true" />
                       Add repository
                       <ArrowRight aria-hidden="true" className="ml-auto" />
@@ -192,7 +192,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
               {error && <p role="alert" className="border-t border-border py-3 text-sm text-destructive">{error}</p>}
             </CardContent>
           </Card>
-          <Button type="submit" size="lg" className="h-12 gap-3 rounded-xl bg-action text-base font-medium text-action-foreground shadow-lg shadow-action/15 hover:bg-action/90 has-[>svg]:px-7 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:bg-action/45 disabled:text-action-foreground/70 disabled:opacity-100"
+          <Button type="submit" variant="contrast" size="lg" className="h-12 gap-3 text-base has-[>svg]:px-7"
             disabled={launching || (!pendingLaunch && !complete)}>
             {launching ? "Launching workspace…" : pendingLaunch ? "Check workspace registration" : "Launch workspace"}
             <ArrowRight aria-hidden="true" />

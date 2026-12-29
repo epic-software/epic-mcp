@@ -87,6 +87,7 @@ internal sealed class GitHubIssueService : IRepositoryIssueService
         IssueDto created = await _rest.WriteAsync(
             HttpMethod.Post,
             GitHubRoutes.Issues(address),
+            ProviderAccessKind.Issue,
             new IssueBody(draft.Title, draft.Body),
             GitHubRestJsonContext.Default.IssueBody,
             GitHubRestJsonContext.Default.IssueDto,
@@ -104,8 +105,10 @@ internal sealed class GitHubIssueService : IRepositoryIssueService
         ProviderRepositoryDto? repository,
         CancellationToken cancellationToken)
     {
+        // Who the repository is and who can read it is metadata. Reading it asks for no right to write.
         IssueRepositoryDto observed = await _rest.GetAsync(
             GitHubRoutes.RepositoryRoot(address),
+            ProviderAccessKind.Discover,
             GitHubRestJsonContext.Default.IssueRepositoryDto,
             cancellationToken).ConfigureAwait(false);
         IssueTargetDto target = IssueTargetMapping.Map(observed);

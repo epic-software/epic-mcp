@@ -10,10 +10,14 @@ export type ResourceReader = {
   }>
 }
 
-function createDiagramRendererLoader(app: ResourceReader, uri: string) {
-  let pending: Promise<DiagramRenderer> | undefined
+/** A shell without a server resource to read brings its own copy of Mermaid. */
+export type DiagramSource = ResourceReader | { loadDiagramRenderer(): Promise<DiagramRenderer> }
 
-  async function load() {
+function createDiagramRendererLoader(source: DiagramSource, uri: string) {
+  let pending: Promise<DiagramRenderer> | undefined
+  const load = () => "loadDiagramRenderer" in source ? source.loadDiagramRenderer() : readRenderer(source)
+
+  async function readRenderer(app: ResourceReader) {
     const result = await app.readServerResource({ uri })
     const resource = result.contents.find((item) => item.uri === uri && item.mimeType === "text/javascript")
     if (typeof resource?.text !== "string") throw new Error("Epic returned no diagram renderer.")
@@ -42,13 +46,16 @@ let nextDiagramId = 0
 
 // Every Epic view renders diagrams with the Mermaid build the Workspace module serves.
 const epicDiagramRendererUri = "epic://workspace/mermaid.js"
-type Appearance = (theme: Theme) => DiagramAppearance
+export type Appearance = (theme: Theme) => DiagramAppearance
+/** Draws Mermaid source as SVG text. Without a result the caller left. */
+export type RenderDiagram = (source: string, theme: Theme, signal: AbortSignal) => Promise<string | undefined>
 type SharedMermaid = { load: () => Promise<DiagramRenderer>; pending: Promise<void>; configured?: { theme: Theme; appearance?: Appearance } }
 
-// One Mermaid instance per bridge, so a second view or a workspace switch does not read and evaluate it again.
-const sharedMermaid = new WeakMap<ResourceReader, SharedMermaid>()
+// One Mermaid instance per source, so a second view or a workspace switch does not read and evaluate it again.
+const sharedMermaid = new WeakMap<DiagramSource, SharedMermaid>()
 
-export function createMermaidRenderer(app: ResourceReader, appearance?: Appearance) {
+/** Draws with the Mermaid of this source. Keep one source object for the life of the page: each one loads Mermaid once. */
+export function createMermaidRenderer(app: DiagramSource, appearance?: Appearance): RenderDiagram {
   const mermaid = sharedMermaid.get(app) ?? { load: createDiagramRendererLoader(app, epicDiagramRendererUri), pending: Promise.resolve() }
   sharedMermaid.set(app, mermaid)
 

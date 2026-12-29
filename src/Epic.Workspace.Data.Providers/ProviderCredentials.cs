@@ -8,7 +8,8 @@ namespace Epic.Workspace.Data.Providers;
 /// </summary>
 /// <remarks>
 /// The approvals are read once, when the instance is created, and do not change afterwards. A token is read
-/// from its host setting on every call and is never kept. An instance is safe to use from any thread.
+/// from its host setting on every call and is never kept, so a refused token needs no further handling here.
+/// An instance is safe to use from any thread.
 /// </remarks>
 public sealed class ProviderCredentials : IProviderCredentials
 {
@@ -56,6 +57,27 @@ public sealed class ProviderCredentials : IProviderCredentials
 
     /// <inheritdoc />
     public bool IsConfigured(string provider) => ForHost(provider).Secret is not null;
+
+    /// <summary>
+    /// Answers a hosted read as <see cref="ForConnection"/> does, whatever its access and repositories: the
+    /// operator approved an endpoint for a workspace, and the configured token is not narrowed.
+    /// </summary>
+    /// <inheritdoc />
+    public ValueTask<ProviderCredential> ForConnectionAsync(ProviderCredentialRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ValueTask.FromResult(ForConnection(request.Connection));
+    }
+
+    /// <summary>
+    /// Answers a review call with the host grant, whatever its origin and access.
+    /// </summary>
+    /// <inheritdoc />
+    public ValueTask<ProviderCredential> ForOriginAsync(ProviderOriginCredentialRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ValueTask.FromResult(ForHost(request.Provider));
+    }
 
     private ProviderCredential Read(string provider, ProviderGrant grant)
     {

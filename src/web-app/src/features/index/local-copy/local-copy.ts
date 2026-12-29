@@ -1,4 +1,4 @@
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../../../tools/tool-client.ts"
 import type { IndexScope } from "../index-navigation.ts"
 
 // An index on the host and the index on this PC with the same workspace ID and short key are one index in two

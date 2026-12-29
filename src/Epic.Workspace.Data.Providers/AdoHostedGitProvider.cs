@@ -15,7 +15,7 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
     /// </summary>
     public async Task<ResolvedHostedRepository[]> ListAsync(WorkspaceProviderConnection connection, CancellationToken cancellationToken)
     {
-        JsonElement payload = await http.JsonAsync(connection,
+        JsonElement payload = await http.JsonAsync(HostedReadAccess.Discover(connection),
             Build(connection, "_apis/git/repositories", "/_apis/git/repositories", "includeHidden=false"), cancellationToken)
             .ConfigureAwait(false);
         return HostedGitJson.Array(payload, "value").Select(entry => ReadRepository(connection, entry)).ToArray();
@@ -32,17 +32,18 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
 
         HostedProviderRoute route = Build(connection, $"{Uri.EscapeDataString(project)}/_apis/git/repositories/{Uri.EscapeDataString(repository)}",
             "/{project}/_apis/git/repositories/{repository}");
-        return ReadRepositoryAsync(connection, route, cancellationToken);
+        return ReadRepositoryAsync(HostedReadAccess.Discover(connection), route, cancellationToken);
     }
 
     /// <inheritdoc />
     public Task<ResolvedHostedRepository> FindByIdAsync(WorkspaceProviderConnection connection, string repositoryId, CancellationToken cancellationToken) =>
-        ReadRepositoryAsync(connection, RepositoryRoute(connection, repositoryId), cancellationToken);
+        ReadRepositoryAsync(HostedReadAccess.Discover(connection, repositoryId), RepositoryRoute(connection, repositoryId), cancellationToken);
 
     /// <inheritdoc />
     public async Task VerifyReadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, CancellationToken cancellationToken)
     {
-        JsonElement result = await http.JsonAsync(connection, RepositoryRoute(connection, repository.Identity.NativeRepositoryId, "/refs", "$top=1", "/refs"),
+        string id = repository.Identity.NativeRepositoryId;
+        JsonElement result = await http.JsonAsync(HostedReadAccess.Code(connection, id), RepositoryRoute(connection, id, "/refs", "$top=1", "/refs"),
             cancellationToken).ConfigureAwait(false);
         _ = HostedGitJson.Array(result, "value");
     }
@@ -61,7 +62,8 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
         CancellationToken cancellationToken)
     {
         HostedProviderRoute route = RepositoryRoute(connection, nativeRepositoryId, $"/commits/{commit}", template: "/commits/{sha}");
-        JsonElement? response = await http.CommitJsonAsync(connection, route, cancellationToken).ConfigureAwait(false);
+        JsonElement? response = await http.CommitJsonAsync(HostedReadAccess.Code(connection, nativeRepositoryId), route, cancellationToken)
+            .ConfigureAwait(false);
         if (response is not { } result)
         {
             return null;
@@ -106,19 +108,13 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
         }
     }
 
-    private async Task<(JsonElement Value, string[] Continuations)> ReadRefPageAsync(WorkspaceProviderConnection connection,
-        string id, string query, bool isContinuation, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await http.JsonPageAsync(connection, RepositoryRoute(connection, id, "/refs", query, "/refs"), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (WorkspaceProviderException error) when (isContinuation && error.Failure == WorkspaceProviderFailure.NotFound)
-        {
-            throw WorkspaceProviderException.Unavailable("Azure DevOps did not complete the search for the selected branch.");
-        }
-    }
+    // A later page that Azure DevOps hides leaves the search unfinished, which says nothing about the branch.
+    // A credential source that issues nothing for that page has reported why in its own words.
+    private Task<(JsonElement Value, string[] Continuations)> ReadRefPageAsync(WorkspaceProviderConnection connection,
+        string id, string query, bool isContinuation, CancellationToken cancellationToken) =>
+        http.JsonPageAsync(HostedReadAccess.Code(connection, id), RepositoryRoute(connection, id, "/refs", query, "/refs"),
+            isContinuation ? _ => WorkspaceProviderException.Unavailable("Azure DevOps did not complete the search for the selected branch.") : null,
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<GitFileAtCommit> ReadFileAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string commit,
@@ -126,9 +122,10 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
     {
         // Azure DevOps resolves a path in one request, so there is no shared object to remember.
         string id = repository.Identity.NativeRepositoryId;
+        ProviderCredentialRequest code = HostedReadAccess.Code(connection, id);
         string encoded = Uri.EscapeDataString("/" + path);
         string version = $"versionDescriptor.version={commit}&versionDescriptor.versionType=commit";
-        JsonElement item = await http.JsonAsync(connection, RepositoryRoute(connection, id, "/items", $"path={encoded}&{version}", "/items"),
+        JsonElement item = await http.JsonAsync(code, RepositoryRoute(connection, id, "/items", $"path={encoded}&{version}", "/items"),
             cancellationToken).ConfigureAwait(false);
         if (HostedGitJson.Text(item, "path") != "/" + path || HostedGitJson.Text(item, "gitObjectType") != "blob"
             || HostedGitJson.Flag(item, "isSymLink"))
@@ -137,18 +134,18 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
         }
 
         string blob = HostedGitJson.ObjectId(item, "objectId");
-        byte[] content = await http.BlobAsync(connection, RepositoryRoute(connection, id, $"/blobs/{blob}", "resolveLfs=false", "/blobs/{sha}"),
+        byte[] content = await http.BlobAsync(code, RepositoryRoute(connection, id, $"/blobs/{blob}", "resolveLfs=false", "/blobs/{sha}"),
             "application/octet-stream", sizeLimit, cancellationToken).ConfigureAwait(false);
         string query = $"searchCriteria.itemPath={encoded}&searchCriteria.itemVersion.version={commit}&searchCriteria.itemVersion.versionType=commit"
             + "&searchCriteria.historyMode=simplifiedHistory&$top=1";
-        JsonElement history = await http.JsonAsync(connection, RepositoryRoute(connection, id, "/commits", query, "/commits"), cancellationToken).ConfigureAwait(false);
+        JsonElement history = await http.JsonAsync(code, RepositoryRoute(connection, id, "/commits", query, "/commits"), cancellationToken).ConfigureAwait(false);
         return new(content, HostedGitJson.ObjectId(HostedGitJson.First(HostedGitJson.Member(history, "value")), "commitId"));
     }
 
-    private async Task<ResolvedHostedRepository> ReadRepositoryAsync(WorkspaceProviderConnection connection, HostedProviderRoute route, CancellationToken cancellationToken)
+    private async Task<ResolvedHostedRepository> ReadRepositoryAsync(ProviderCredentialRequest request, HostedProviderRoute route, CancellationToken cancellationToken)
     {
-        JsonElement payload = await http.JsonAsync(connection, route, cancellationToken).ConfigureAwait(false);
-        return ReadRepository(connection, payload);
+        JsonElement payload = await http.JsonAsync(request, route, cancellationToken).ConfigureAwait(false);
+        return ReadRepository(request.Connection, payload);
     }
 
     private static ResolvedHostedRepository ReadRepository(WorkspaceProviderConnection connection, JsonElement payload)

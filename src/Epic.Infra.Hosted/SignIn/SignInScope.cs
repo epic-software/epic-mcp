@@ -42,9 +42,10 @@ public sealed class SignInScope : IDisposable
     }
 
     /// <summary>
-    /// Keeps retries of a single request together when no larger operation has bound the sign-in.
+    /// Keeps the requests of an operation together when no larger operation has bound the sign-in.
     /// </summary>
-    internal static SignInScope? BeginIfNeeded() => s_current.Value is null ? Begin() : null;
+    /// <returns>The scope, which ends when it is disposed, or <see langword="null"/> inside another scope.</returns>
+    public static SignInScope? BeginIfNeeded() => s_current.Value is null ? Begin() : null;
 
     /// <summary>
     /// Gets the name of the sign-in that the operation in progress sends its requests as, or <see langword="null"/> when

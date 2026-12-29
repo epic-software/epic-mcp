@@ -25,13 +25,13 @@ import type {
 } from "./findings"
 import { cn } from "@epic/web-ui/utils"
 
+// The portal has no scale of four severities. High takes its orange icon tone, the closest one between amber and red.
+const fill = "border-transparent bg-[color-mix(in_srgb,currentColor_10%,var(--card))] "
 export const severityClasses: Record<SeverityTone, string> = {
-  critical:
-    "border-red-200/70 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-200",
-  high: "border-orange-200/70 bg-orange-50 text-orange-900 dark:border-orange-900/60 dark:bg-orange-950/35 dark:text-orange-200",
-  medium:
-    "border-amber-200/70 bg-amber-50 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200",
-  low: "border-blue-200/70 bg-blue-50 text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-200",
+  critical: fill + "text-destructive",
+  high: "border-transparent bg-orange-500/10 text-orange-700 dark:text-orange-300",
+  medium: fill + "text-amber",
+  low: fill + "text-signal",
   neutral: "border-border bg-muted text-muted-foreground",
 }
 
@@ -74,9 +74,9 @@ export function PublicationBadge({ status }: { status: PublicationStatus }) {
         className={cn(
           "size-1.5 rounded-full",
           status === "Posted"
-            ? "bg-emerald-600 dark:bg-emerald-400"
+            ? "bg-positive"
             : status === "Needs linking"
-              ? "bg-amber-600 dark:bg-amber-400"
+              ? "bg-amber"
               : "bg-muted-foreground/60",
         )}
       />
@@ -116,7 +116,7 @@ export function CodeExcerpt({ excerpt }: { excerpt: CodeExcerptViewModel }) {
         tabIndex={0}
         role="region"
         aria-label={`Scrollable code: ${excerpt.path}`}
-        className="max-h-[40rem] overflow-auto bg-code-background text-code-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="max-h-[40rem] overflow-auto bg-code-background [scrollbar-width:thin] text-code-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <pre className="min-w-max py-3.5 font-mono text-xs leading-6">
           <code className="epic-source-code">

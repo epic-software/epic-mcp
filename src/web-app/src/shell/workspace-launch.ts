@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
-import type { EpicBridge, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
-import { useToolRead } from "@epic/web-ui/tool-read"
+import type { EpicBridge, WorkspaceEntry, WorkspaceIdentity } from "../contracts/epic-module.ts"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { workspaceToolClient } from "../lib/workspace-tool-client"
 import { launchParsers, type EpicLaunch } from "./launch"
 import { createWorkspaceLinkTools } from "./workspace-links"

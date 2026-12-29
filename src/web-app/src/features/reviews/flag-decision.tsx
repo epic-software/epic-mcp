@@ -102,7 +102,7 @@ export function FlagDecision({ decision }: { decision: FlagDecisionState }) {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    <Button type="button" size="sm" disabled={disabled} onClick={() => void decide("Accepted")}>Accept</Button>
+    <Button type="button" variant="contrast" size="sm" disabled={disabled} onClick={() => void decide("Accepted")}>Accept</Button>
   </div>
 }
 

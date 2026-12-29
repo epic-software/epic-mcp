@@ -1,0 +1,140 @@
+{
+  "name": "@epic/web-features",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node ../../scripts/build/Build-WebPackage.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    "./errors": {
+      "epic-source": "./errors.ts",
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    },
+    "./gateway": {
+      "epic-source": "./gateway.ts",
+      "types": "./dist/gateway.d.ts",
+      "default": "./dist/gateway.js"
+    },
+    "./host": {
+      "epic-source": "./host.tsx",
+      "types": "./dist/host.d.ts",
+      "default": "./dist/host.js"
+    },
+    "./tool-read": {
+      "epic-source": "./tool-read.ts",
+      "types": "./dist/tool-read.d.ts",
+      "default": "./dist/tool-read.js"
+    },
+    "./backlog": {
+      "epic-source": "./backlog/backlog.tsx",
+      "types": "./dist/backlog/backlog.d.ts",
+      "default": "./dist/backlog/backlog.js"
+    },
+    "./backlog/gateway": {
+      "epic-source": "./backlog/gateway.ts",
+      "types": "./dist/backlog/gateway.d.ts",
+      "default": "./dist/backlog/gateway.js"
+    },
+    "./backlog/payloads": {
+      "epic-source": "./backlog/payloads.ts",
+      "types": "./dist/backlog/payloads.d.ts",
+      "default": "./dist/backlog/payloads.js"
+    },
+    "./backlog/save": {
+      "epic-source": "./backlog/save.ts",
+      "types": "./dist/backlog/save.d.ts",
+      "default": "./dist/backlog/save.js"
+    },
+    "./backlog/rows": {
+      "epic-source": "./backlog/rows.ts",
+      "types": "./dist/backlog/rows.d.ts",
+      "default": "./dist/backlog/rows.js"
+    },
+    "./backlog/fixtures": {
+      "epic-source": "./backlog/fixtures.ts",
+      "types": "./dist/backlog/fixtures.d.ts",
+      "default": "./dist/backlog/fixtures.js"
+    },
+    "./backlog/memory": {
+      "epic-source": "./backlog/memory.ts",
+      "types": "./dist/backlog/memory.d.ts",
+      "default": "./dist/backlog/memory.js"
+    },
+    "./backlog/conformance": {
+      "epic-source": "./backlog/conformance.ts",
+      "types": "./dist/backlog/conformance.d.ts",
+      "default": "./dist/backlog/conformance.js"
+    },
+    "./backlog/fixtures/*.json": {
+      "epic-source": "./backlog/fixtures/*.json",
+      "default": "./dist/backlog/fixtures/*.json"
+    },
+    "./backlog/typography.css": "./backlog/typography.css",
+    "./designer": {
+      "epic-source": "./designer/designer.tsx",
+      "types": "./dist/designer/designer.d.ts",
+      "default": "./dist/designer/designer.js"
+    },
+    "./designer/gateway": {
+      "epic-source": "./designer/gateway.ts",
+      "types": "./dist/designer/gateway.d.ts",
+      "default": "./dist/designer/gateway.js"
+    },
+    "./designer/payloads": {
+      "epic-source": "./designer/payloads.ts",
+      "types": "./dist/designer/payloads.d.ts",
+      "default": "./dist/designer/payloads.js"
+    },
+    "./designer/scenario-model": {
+      "epic-source": "./designer/scenario-model.ts",
+      "types": "./dist/designer/scenario-model.d.ts",
+      "default": "./dist/designer/scenario-model.js"
+    },
+    "./designer/step-draft": {
+      "epic-source": "./designer/step-draft.ts",
+      "types": "./dist/designer/step-draft.d.ts",
+      "default": "./dist/designer/step-draft.js"
+    },
+    "./designer/fixtures": {
+      "epic-source": "./designer/fixtures.ts",
+      "types": "./dist/designer/fixtures.d.ts",
+      "default": "./dist/designer/fixtures.js"
+    },
+    "./designer/memory": {
+      "epic-source": "./designer/memory.ts",
+      "types": "./dist/designer/memory.d.ts",
+      "default": "./dist/designer/memory.js"
+    },
+    "./designer/conformance": {
+      "epic-source": "./designer/conformance.ts",
+      "types": "./dist/designer/conformance.d.ts",
+      "default": "./dist/designer/conformance.js"
+    },
+    "./designer/fixtures/*.json": {
+      "epic-source": "./designer/fixtures/*.json",
+      "default": "./dist/designer/fixtures/*.json"
+    }
+  },
+  "files": [
+    "dist",
+    "backlog/typography.css"
+  ],
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "7.1.2",
+    "vite": "^8.4.4"
+  },
+  "dependencies": {
+    "@epic/web-tokens": "0.1.0",
+    "@epic/web-ui": "0.1.0"
+  },
+  "peerDependencies": {
+    "lucide-react": "^1.93.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}

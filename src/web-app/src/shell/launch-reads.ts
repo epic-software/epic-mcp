@@ -1,7 +1,7 @@
 import type { App } from "@modelcontextprotocol/ext-apps"
-import { readHostView } from "@epic/web-ui/host-view"
-import { readLaunchAnswers } from "@epic/web-ui/launch-answers"
-import { provideLaunchAnswers, provideToolStandIn, type ToolBridge } from "@epic/web-ui/tools"
+import { readHostView } from "../tools/host-view.ts"
+import { readLaunchAnswers } from "../tools/launch-answers.ts"
+import { provideLaunchAnswers, provideToolStandIn, type ToolBridge } from "../tools/tool-client.ts"
 import { createHostReads } from "../features/index/host-reads.ts"
 
 /** Some clients show the app but refuse every call it makes. They offer no server tools. */

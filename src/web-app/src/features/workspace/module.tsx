@@ -1,8 +1,9 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react"
-import { page, type EpicFeature, type PageContext, type WorkspaceIdentity } from "@epic/web-ui/contracts"
+import { page, type EpicFeature, type PageContext, type WorkspaceIdentity } from "../../contracts/epic-module.ts"
 import { href } from "@epic/web-ui/router"
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { Page } from "@epic/web-ui/chrome/page"
+import { AccentScope } from "@epic/web-ui/components/accent-scope"
 import { Button } from "@epic/web-ui/components/button"
 import { createWorkspaceTools } from "./workspace-tools"
 import { createSettingsTools } from "./settings-tools"
@@ -26,9 +27,16 @@ function WorkspaceScope({ context, children }: { context: PageContext; children:
   return <RepositoryCatalog.Provider value={catalog}>{children}</RepositoryCatalog.Provider>
 }
 
-function WorkspacePage({ context, showSettings, overview, worktree }: {
+type WorkspacePageProps = {
   context: PageContext; showSettings?: boolean; overview?: boolean; worktree?: { repositoryId: string; worktreeId: string }
-}) {
+}
+
+/** The pages of a workspace take the accent of the organization pages of the portal. Reviews in the same view keep the default. */
+function WorkspacePage(props: WorkspacePageProps) {
+  return <AccentScope accent="organization"><WorkspaceContent {...props} /></AccentScope>
+}
+
+function WorkspaceContent({ context, showSettings, overview, worktree }: WorkspacePageProps) {
   const { workspace, workspaceEntry, services, workspaceError, workspacePending, workspaces } = context
   const catalog = useContext(RepositoryCatalog)
   const gateway = useMemo(() => createWorkspaceTools(services.bridge, workspace?.id, worktree?.worktreeId), [services.bridge, workspace?.id, worktree?.worktreeId])

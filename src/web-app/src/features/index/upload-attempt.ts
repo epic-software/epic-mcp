@@ -1,4 +1,4 @@
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../../tools/tool-client.ts"
 
 export type UploadCommand = {
   workspaceId: string

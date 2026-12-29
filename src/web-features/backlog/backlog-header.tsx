@@ -1,0 +1,98 @@
+import { useState, type FormEvent } from "react"
+import { Pencil, Plus } from "lucide-react"
+import { useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
+import { Button } from "@epic/web-ui/components/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
+import { Input } from "@epic/web-ui/components/input"
+import { errorMessage } from "../errors.ts"
+import { useWrites } from "../host.tsx"
+import { refused, type Mutation, type View } from "./payloads.ts"
+
+type Props = {
+  data: View
+  pending: boolean
+  destination: string
+  select: (id: string) => void
+  save: (edit: Mutation, retry: boolean) => Promise<void>
+  reload: () => void
+}
+
+export function BacklogHeader(props: Props) {
+  const { data, pending, destination } = props
+  const may = useWrites("backlog")
+  const [mode, setMode] = useState<"create" | "rename">()
+  const current = data.backlogs.find(b => b.id === data.backlogId)!
+  return <div className="min-w-0 max-w-full">
+    <div className="flex flex-wrap items-center gap-2">
+      <h1 className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">Backlog</h1>
+      {may("renameBacklog") && <Button size="icon-sm" variant="ghost" aria-label="Rename backlog" title={"Rename " + current.name} disabled={pending}
+        onClick={() => setMode("rename")}><Pencil aria-hidden /></Button>}
+      {may("createBacklog") && <Button size="sm" variant="ghost" disabled={pending} onClick={() => setMode("create")}><Plus aria-hidden />New backlog</Button>}
+    </div>
+    <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">{destination} · Revision {data.plan.revision}</p>
+    {mode && <NameDialog {...props} create={mode === "create"} close={() => setMode(undefined)} />}
+  </div>
+}
+
+function NameDialog(props: Props & { create: boolean; close: () => void }) {
+  const { create, close, pending } = props
+  const allowed = useWrites("backlog")(create ? "createBacklog" : "renameBacklog")
+  const [snapshot] = useState(props.data)
+  const current = snapshot.backlogs.find(b => b.id === snapshot.backlogId)!
+  const initial = create ? "" : current.name
+  const [name, setName] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const [uncertain, setUncertain] = useState<Mutation>()
+  const [error, setError] = useState("")
+  const trimmed = name.trim().normalize()
+  const duplicate = snapshot.backlogs.some(b => (create || b.id !== current.id) && b.name.toUpperCase() === trimmed.toUpperCase())
+  useReportedDraft("Backlog", busy || !!uncertain || name !== initial)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy || pending || !allowed || !trimmed || duplicate || trimmed === initial) return
+    const edit = uncertain ?? { backlogId: current.id, expectedVersion: snapshot.version, operationId: crypto.randomUUID(),
+      ...(create ? { createBacklog: trimmed } : { renameBacklog: trimmed }) }
+    setBusy(true)
+    setError("")
+    try {
+      await props.save(edit, !!uncertain)
+      close()
+      if (create) props.select(edit.operationId)
+      else props.reload()
+    } catch (failure) {
+      // The refusal of a repeat is unknown too, so an uncertain edit stays uncertain until it is confirmed.
+      if (!refused(failure)) setUncertain(edit)
+      setError(errorMessage(failure, "The backlog change could not be confirmed."))
+    } finally { setBusy(false) }
+  }
+
+  return <Dialog open onOpenChange={open => { if (!open && !busy && !uncertain) close() }}>
+    <DialogContent showCloseButton={!busy && !uncertain} className="sm:max-w-md" onInteractOutside={event => event.preventDefault()}>
+      <DialogHeader>
+        <DialogTitle>{create ? "New backlog" : "Rename backlog"}</DialogTitle>
+        <DialogDescription className="wrap-anywhere">{props.destination}</DialogDescription>
+      </DialogHeader>
+      <form className="space-y-4" onSubmit={submit}>
+        <label className="block space-y-2 text-sm font-medium">
+          <span>Backlog name</span>
+          <Input value={name} onChange={event => setName(event.target.value)} maxLength={100} required readOnly={busy || !!uncertain}
+            aria-invalid={duplicate} placeholder="e.g. Mobile launch" />
+        </label>
+        <p className="text-sm leading-5 text-muted-foreground">{create
+          ? "Start with an empty plan. All backlogs in this workspace share requirement wording and available scenarios."
+          : "The plan keeps its links, history and decisions."}</p>
+        {(duplicate || error) && <p role="alert" className="text-sm wrap-anywhere text-destructive">
+          {duplicate ? "This workspace already has a backlog with that name." : error}</p>}
+        {uncertain && <p className="text-sm">The change may have been saved. Retry with the same details or close and refresh to check.</p>}
+        {!allowed && <p role="status" className="text-sm">You can no longer save here. Copy what you need before you close.</p>}
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={close}>{uncertain ? "Close" : "Cancel"}</Button>
+          <Button variant="contrast" type="submit" disabled={busy || pending || !allowed || !trimmed || duplicate || trimmed === initial}>
+            {busy ? "Saving…" : uncertain ? "Retry save" : create ? "Create backlog" : "Save name"}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>
+}

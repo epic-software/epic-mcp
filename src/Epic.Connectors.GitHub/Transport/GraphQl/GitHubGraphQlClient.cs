@@ -31,7 +31,17 @@ internal sealed class GitHubGraphQlClient
     /// <summary>
     /// Rejects partial results instead of turning a failed field into empty evidence.
     /// </summary>
+    /// <param name="target">
+    /// The repository or account the query reads, which its variables name. All queries share one address, so
+    /// the caller says whose credential the query is sent with.
+    /// </param>
+    /// <param name="query">The query text.</param>
+    /// <param name="variables">The variables of the query.</param>
+    /// <param name="requestInfo">The JSON type information of the request.</param>
+    /// <param name="responseInfo">The JSON type information of the answer.</param>
+    /// <param name="cancellationToken">Cancels the query on behalf of the caller.</param>
     internal async Task<T> QueryAsync<T, TVariables>(
+        GitHubCredentialTarget target,
         string query,
         TVariables variables,
         JsonTypeInfo<GraphRequest<TVariables>> requestInfo,
@@ -43,6 +53,7 @@ internal sealed class GitHubGraphQlClient
 
         return await _connection.SendAsync(
             request,
+            target,
             async (response, activity, deadline) =>
             {
                 GraphResponse<T> envelope = await GitHubJson.ReadAsync(response, responseInfo, isWrite: false, activity, deadline).ConfigureAwait(false);

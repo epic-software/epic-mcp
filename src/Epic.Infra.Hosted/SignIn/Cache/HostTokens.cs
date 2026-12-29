@@ -17,6 +17,9 @@ namespace Epic.Infra.Hosted.SignIn.Cache;
 public sealed record HostTokens(string Host, string ClientId, string AccessToken, string? RefreshToken, DateTimeOffset? ExpiresAt,
     Uri TokenEndpoint, string? SignIn)
 {
+    /// <summary>Same-origin revocation endpoint advertised by the selected Epic issuer, if any.</summary>
+    public Uri? RevocationEndpoint { get; init; }
+
     /// <summary>
     /// Describes the sign-in without its tokens, so that it can appear in a log or a message.
     /// </summary>

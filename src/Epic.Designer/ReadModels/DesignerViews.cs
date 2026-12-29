@@ -49,7 +49,8 @@ internal static class DesignerViews
     /// Maps a Git repository source to its detail contract with provider and repository identity.
     /// </summary>
     internal static GitSourceDetail Map(GitRepositorySource value) => new(value.Id, value.WorkspaceId, value.ProviderConnectionId, value.Provider,
-        value.ProviderOrganization, value.NativeRepositoryId, value.RepositoryLocator, value.RepositoryName);
+        value.ProviderOrganization, value.NativeRepositoryId, value.RepositoryLocator, value.RepositoryName,
+        value.ServiceUrl is { } service ? new Uri(service) : null, value.RecordedAtUtc, value.RecordedBy);
 
     /// <summary>
     /// Maps an inspection baseline to its ref, scanned head commit and scan time.
@@ -58,11 +59,12 @@ internal static class DesignerViews
 
     /// <summary>
     /// Summarizes an implementation update with its source and baseline, flagging requirement
-    /// or step wording that differs from the wording the update reviewed.
+    /// or step wording that differs from the wording the update reviewed. A source that is shown as it was recorded
+    /// has the labels that the assessment retained, so a later registration does not change what an assessment says.
     /// </summary>
     internal static ImplementationUpdateSummary Summarize(AssessmentRecord value, GitRepositorySource source,
         Requirement requirement, ProcessStep step) =>
-        new(value.Id, value.StepId, value.RequirementId, Map(source), Map(value.Baseline), value.Assessment switch
+        new(value.Id, value.StepId, value.RequirementId, Map(source.ServiceUrl is null ? source : AsRetained(value, source)), Map(value.Baseline), value.Assessment switch
         {
             Assessment.Implemented => ImplementationAssessment.Implemented,
             Assessment.Partial => ImplementationAssessment.Partial,
@@ -71,4 +73,13 @@ internal static class DesignerViews
         },
             value.Summary, value.Gaps, value.RecordedAtUtc, value.RecordedBy, value.Sequence,
             value.ReviewedRequirementDescription != requirement.Description, value.ReviewedStepDescription != step.Description);
+
+    private static GitRepositorySource AsRetained(AssessmentRecord value, GitRepositorySource source) => source with
+    {
+        ProviderOrganization = value.SourceLabels.Organization,
+        RepositoryLocator = value.SourceLabels.Locator,
+        RepositoryName = value.SourceLabels.RepositoryName,
+        RecordedAtUtc = value.RecordedAtUtc,
+        RecordedBy = value.RecordedBy
+    };
 }

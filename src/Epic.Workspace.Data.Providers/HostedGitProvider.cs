@@ -53,6 +53,32 @@ internal interface IHostedGitProvider
 }
 
 /// <summary>
+/// Names the access of a hosted repository read, so both providers ask for the same credential for the same
+/// read.
+/// </summary>
+internal static class HostedReadAccess
+{
+    /// <summary>
+    /// Asks for a credential that finds repositories the read does not know yet: a list of candidates, or a
+    /// repository by its name.
+    /// </summary>
+    internal static ProviderCredentialRequest Discover(WorkspaceProviderConnection connection) =>
+        new(connection, ProviderAccessKind.Discover, []);
+
+    /// <summary>
+    /// Asks for a credential that reads who one repository is, by its native ID.
+    /// </summary>
+    internal static ProviderCredentialRequest Discover(WorkspaceProviderConnection connection, string nativeRepositoryId) =>
+        new(connection, ProviderAccessKind.Discover, [nativeRepositoryId]);
+
+    /// <summary>
+    /// Asks for a credential that reads the code of one repository: its branches, commits, trees and files.
+    /// </summary>
+    internal static ProviderCredentialRequest Code(WorkspaceProviderConnection connection, string nativeRepositoryId) =>
+        new(connection, ProviderAccessKind.Code, [nativeRepositoryId]);
+}
+
+/// <summary>
 /// Supplies exact Git blob bytes alongside the file's change identity.
 /// </summary>
 internal sealed record GitFileAtCommit(byte[] Bytes, string LastChange);

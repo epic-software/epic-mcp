@@ -16,7 +16,7 @@ namespace Epic.Modules.Designer;
 /// the input schema, where a model reads it.
 /// </remarks>
 [McpServerToolType]
-internal sealed partial class DesignerSourceTools(IDesignerSources service, ICapabilityAuthorization authorization)
+internal sealed partial class DesignerSourceTools(IDesignerSources service, DesignerEvidenceStorages storages, ICapabilityAuthorization authorization)
 {
     private const string ProviderListName = "designer_provider_list";
     private const string ProviderRegisterName = "designer_provider_register";
@@ -76,27 +76,31 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
     /// Verifies and registers a hosted repository by its stable provider identity.
     /// </summary>
     /// <param name="request">The provider connection and the repository to register.</param>
+    /// <param name="storage">The storage that keeps the record. Omit it to work on this PC.</param>
     /// <param name="cancellationToken">Cancels the provider read and the save.</param>
     /// <returns>The registered source, or an error result.</returns>
     [McpServerTool(Name = GitSourceRegisterName, Title = "Register a Git source", ReadOnly = false, Destructive = false, Idempotent = true,
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(GitSourceDetail))]
     [Description("Looks up a hosted repository at its provider and registers it as a Git source for evidence, by the provider's stable repository ID. Registering it again returns the same source.")]
-    public partial Task<CallToolResult> RegisterSourceAsync(RegisterGitSource request, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
-            service.RegisterSourceAsync(request, cancellationToken));
+    public partial Task<CallToolResult> RegisterSourceAsync(RegisterGitSource request,
+        [Description(DesignerEvidenceStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>
+        storages.RunAsync(authorization, writes: true, storage, services =>
+            services.Sources.RegisterSourceAsync(request, cancellationToken));
 
     /// <summary>
     /// Lists registered hosted repositories that are currently accessible.
     /// </summary>
     /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="storage">The storage that keeps the record. Omit it to work on this PC.</param>
     /// <param name="cancellationToken">Cancels the provider checks.</param>
     /// <returns>The readable sources, or an error result.</returns>
     [McpServerTool(Name = GitSourceListName, Title = "List Git sources", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(GitSourceCatalog))]
-    [Description("Lists the registered Git sources of a workspace that the provider lets the caller read now. Each source is checked at its provider.")]
-    public partial Task<CallToolResult> ListSourcesAsync(Guid workspaceId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            service.ListSourcesAsync(workspaceId, cancellationToken));
+    [Description("Lists the registered Git sources of a workspace that the provider lets the caller read now. Each source is checked at its provider. With storage connected it lists every source as it was recorded on the host, without a check at the provider: everyone with Designer read on the host sees them.")]
+    public partial Task<CallToolResult> ListSourcesAsync(Guid workspaceId,
+        [Description(DesignerEvidenceStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>
+        storages.RunAsync(authorization, writes: false, storage, services =>
+            services.Sources.ListSourcesAsync(workspaceId, cancellationToken));
 
     /// <summary>
     /// Reads the current hosted branch head and latest recorded inspection of that ref.
@@ -105,15 +109,16 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
     /// <param name="sourceId">ID of the Git source, from designer_git_source_list.</param>
     /// <param name="refName">Fully qualified branch to read, such as refs/heads/main.</param>
     /// <param name="progress">Receives a notification as each provider read starts, when the request asks for progress.</param>
+    /// <param name="storage">The storage that keeps the record. Omit it to work on this PC.</param>
     /// <param name="cancellationToken">Cancels the provider reads.</param>
     /// <returns>The source, its latest recorded scan and the current head, or an error result.</returns>
     [McpServerTool(Name = GitSourceInspectName, Title = "Read a branch head", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(GitSourceInspection))]
     [Description("Reads the current head commit of a branch at the provider, next to the head of the latest recorded assessment on that branch. Use the current head for code inspection and recording.")]
     public partial Task<CallToolResult> InspectSourceAsync(Guid workspaceId, Guid sourceId, string refName, IProgress<ProgressNotificationValue> progress,
-        CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
-            service.InspectSourceAsync(workspaceId, sourceId, refName, new DesignerToolProgress(progress), cancellationToken));
+        [Description(DesignerEvidenceStorages.ArgumentDescription)] DesignerStorage? storage = null, CancellationToken cancellationToken = default) =>
+        storages.RunAsync(authorization, writes: false, storage, services =>
+            services.Sources.InspectSourceAsync(workspaceId, sourceId, refName, new DesignerToolProgress(progress), cancellationToken));
 
     /// <summary>
     /// Links a Workspace checkout to the provider identity verified for a hosted source.

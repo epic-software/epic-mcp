@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useReducer, useRef, useState } from "react"
-import type { WorkspaceContext, WorkspaceContextSelection, WorkspaceIdentity, WorkspaceSelectionSource } from "@epic/web-ui/contracts"
-import { errorMessage } from "@epic/web-ui/tools"
+import type { WorkspaceSelectionSource } from "@epic/web-ui/model-context"
+import type { WorkspaceContext, WorkspaceContextSelection, WorkspaceIdentity } from "../contracts/epic-module.ts"
+import { errorMessage } from "@epic/web-features/errors"
 
 type Source = WorkspaceSelectionSource | null | undefined
 type Scope = "thread" | "project"

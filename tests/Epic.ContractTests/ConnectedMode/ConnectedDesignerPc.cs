@@ -4,6 +4,7 @@ using Epic.ContractTests.DesignerReading;
 using Epic.Database.Migrations;
 using Epic.Designer;
 using Epic.Designer.Contracts;
+using Epic.Infra.Git;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp;
@@ -13,6 +14,7 @@ using Epic.Modules.Designer.Composition;
 using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Contracts.WorkItems;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +30,11 @@ namespace Epic.ContractTests.ConnectedMode;
 /// </summary>
 internal sealed class ConnectedDesignerPc : IAsyncDisposable
 {
+    /// <summary>
+    /// What this PC says that a person does to allow source text.
+    /// </summary>
+    internal const string SourceTextInstruction = "Set the test setting.";
+
     private readonly TemporaryDirectory _directory;
     private readonly InMemoryMcpSession _session;
 
@@ -43,14 +50,24 @@ internal sealed class ConnectedDesignerPc : IAsyncDisposable
     internal IDesignerDefinitions Definitions => _session.Services.GetRequiredService<IDesignerDefinitions>();
 
     /// <summary>
+    /// Gets a service of the database of the PC, as the server resolves it without a key.
+    /// </summary>
+    internal T Local<T>() where T : notnull => _session.Services.GetRequiredService<T>();
+
+    /// <summary>
     /// Creates the database of the PC with the workspace of the host and starts the server.
     /// </summary>
     /// <param name="transport">The transport to the host, or <see langword="null"/> for a PC on its own.</param>
     /// <param name="cancellationToken">Cancels the start.</param>
     /// <param name="tokens">The token source of the sign-in. Without one, the token of the test person.</param>
+    /// <param name="git">The Git provider as this PC reads it. Without one, no test may reach it.</param>
+    /// <param name="boards">The work-item provider as this PC reads it, or <see langword="null"/> for none.</param>
+    /// <param name="clock">The clock of this PC. Without one, the clock of the system.</param>
+    /// <param name="sourceText">Whether the person let this PC send source text to the host.</param>
     /// <returns>The PC.</returns>
     internal static async Task<ConnectedDesignerPc> StartAsync(HostTransport? transport, CancellationToken cancellationToken,
-        IHostAccessTokens? tokens = null)
+        IHostAccessTokens? tokens = null, IHostedGitSourceReader? git = null, IWorkspaceWorkItemProvider? boards = null,
+        TimeProvider? clock = null, bool sourceText = false)
     {
         var directory = new TemporaryDirectory();
         try
@@ -58,11 +75,27 @@ internal sealed class ConnectedDesignerPc : IAsyncDisposable
             string file = Path.Combine(directory.Path, "pc.db");
             await EpicDatabaseMigrator.ApplyAsync(file, cancellationToken);
             RegisterWorkspace(file, cancellationToken);
-            DesignerModule module = LocalDesignerModule.Create(file, transport is null ? null : ConnectedIndex.Settings);
+            DesignerModule module = LocalDesignerModule.Create(file, transport is null ? null : ConnectedIndex.Settings with
+            {
+                SourceTextAllowed = sourceText,
+                SourceTextInstruction = SourceTextInstruction
+            });
             InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module, services =>
             {
                 services.AddWorkspacePersistence(file, WorkspaceAccess.Only(ConnectedDesignerHost.Workspace));
-                services.AddSingleton<IHostedGitSourceReader, UnreachedGitSource>();
+                services.AddSingleton(git ?? new UnreachedGitSource());
+                if (clock is not null)
+                {
+                    services.AddSingleton(clock);
+                }
+
+                services.AddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
+                services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
+                if (boards is not null)
+                {
+                    services.AddSingleton(boards);
+                }
+
                 if (transport is not null)
                 {
                     ConnectedIndex.Register(services, transport, tokens ?? new FixedHostTokens(ConnectedIndex.Token));

@@ -18,7 +18,7 @@ import refusedLaunch from "../../../../tests/Payloads/epic_open/recovered-access
 import reviewCatalog from "../../../../tests/Payloads/reviews_catalog/seeded.json"
 import retainedReview from "../../../../tests/Payloads/reviews_pull_request_review/seeded.json"
 import noViewLaunch from "../../../../tests/Payloads/epic_open/no-view.json"
-import type { Scenario, ScenarioNarrative } from "../../src/features/designer/scenario-model"
+import type { Scenario, ScenarioNarrative } from "@epic/web-features/designer/scenario-model"
 import type { FindingDetail } from "../../src/features/reviews/review-contracts"
 import { findingHref } from "../../src/features/reviews/finding-navigation"
 
@@ -209,7 +209,7 @@ if (params.has("app")) {
     id: "order-evidence", source: { repositoryName: "Order service" },
     baseline: { refName: "refs/heads/main", scannedHeadCommit: "2f7dc399" + "1".repeat(32), scannedAtUtc: "2026-11-28T11:00:00Z" },
     assessment: "Partial", summary: "The handler preserves the delivery point.",
-    gaps: "Runtime verification is pending.", earlierRequirementWording: true, earlierStepWording: false,
+    gaps: "Runtime verification is pending.", recordedAtUtc: "2026-11-28T11:05:00Z", earlierRequirementWording: true, earlierStepWording: false,
   }
   const excerpt = params.has("largeExcerpt")
     ? "var first = true;\r\n" + "var record = \"example\";\n".repeat(500) + "return last;\r"
@@ -349,7 +349,7 @@ if (params.has("app")) {
   // noServerTools: a client that shows the app but runs none of its calls. The launch then answers the first reads of
   // the Index dashboard, as the server does for such a client.
   const runsToolCalls = !params.has("noServerTools")
-  const bridge = fakeHost({ takesMessages: params.has("messages"), runsToolCalls, tools: {
+  const bridge = fakeHost({ takesMessages: params.has("messages"), runsToolCalls, ownStyles: params.has("ownStyles"), tools: {
     settings_pages_list: () => ({ content: [], structuredContent: {
       pages: settingsPages.pages.filter(page => params.has("allSettings") || page.id === "workspace.context"),
     } }),

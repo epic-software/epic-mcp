@@ -13,7 +13,11 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "rootDir": ".",
+    "esModuleInterop": true,
+    "noUncheckedSideEffectImports": true,
+    "libReplacement": false,
     "allowImportingTsExtensions": true
   },
-  "include": ["*.ts", "components", "tools", "router", "chrome", "contracts"]
+  "include": ["*.ts", "components", "router", "chrome"]
 }

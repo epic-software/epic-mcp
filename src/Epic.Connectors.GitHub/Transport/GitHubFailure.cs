@@ -64,6 +64,17 @@ internal static class GitHubFailure
         PullRequestFailureKind.MissingCredentials);
 
     /// <summary>
+    /// Reports a credential source that issued no credential for the repository of a call. Nothing was sent.
+    /// </summary>
+    /// <param name="message">The text of the source, which is written for a caller and names no secret.</param>
+    /// <param name="isTransient">
+    /// Whether the source may issue a credential later. Otherwise the repository has none to use.
+    /// </param>
+    internal static PullRequestAccessException NoCredential(string message, bool isTransient) => new(
+        message,
+        isTransient ? PullRequestFailureKind.Unavailable : PullRequestFailureKind.MissingCredentials);
+
+    /// <summary>
     /// Reports a token that a header cannot carry. Such a request would fail before it leaves and look like an outage.
     /// </summary>
     internal static PullRequestAccessException UnusableToken() => new(

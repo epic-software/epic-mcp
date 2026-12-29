@@ -1,0 +1,14 @@
+{
+  "name": "@epic/web-tokens",
+  "private": true,
+  "version": "0.1.0",
+  "exports": {
+    "./theme.css": "./theme.css",
+    "./brand.css": "./brand.css",
+    "./fonts.css": "./fonts.css"
+  },
+  "files": [
+    "*.css",
+    "licenses"
+  ]
+}

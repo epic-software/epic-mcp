@@ -195,11 +195,35 @@ public sealed class HostedModeTests
         await Assert.That(report).EndsWith(instruction);
     }
 
-    // The commands read only the two settings of connected mode, so any other read fails the test.
+    /// <summary>
+    /// Source text may leave this PC only for the host that the person named in the setting, and the instruction names it.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C01")]
+    [Arguments(null, false)]
+    [Arguments("", false)]
+    [Arguments("true", false)]
+    [Arguments("https://other.test", false)]
+    [Arguments("https://epic.test:8443", false)]
+    [Arguments("https://epic.test", true)]
+    [Arguments(" https://EPIC.test/ ", true)]
+    public async Task Read_SourceTextSetting_AllowsOnlyTheHostThatItNames(string? value, bool expected)
+    {
+        // Act
+        HostSettings settings = HostedMode.ReadForServer(name => name == "EPIC_HOSTED_SOURCE_TEXT" ? value : Variables("https://epic.test", "client-one", null)(name),
+            RunningProgram.Of(Path.Combine(InstallFolder, "Epic.Mcp.Host.exe"), InstallFolder), s_withIndex)!;
+
+        // Assert
+        await Assert.That(settings.SourceTextAllowed).IsEqualTo(expected);
+        await Assert.That(settings.SourceTextInstruction!).Contains("EPIC_HOSTED_SOURCE_TEXT to https://epic.test");
+    }
+
+    // The commands read only the settings of connected mode, so any other read fails the test.
     private static Func<string, string?> Variables(string? address, string? clientId) => name => name switch
     {
         "EPIC_HOSTED_URL" => address,
         "EPIC_HOSTED_CLIENT_ID" => clientId,
+        "EPIC_HOSTED_SOURCE_TEXT" => null,
         _ => throw new InvalidOperationException($"Unexpected variable {name}.")
     };
 

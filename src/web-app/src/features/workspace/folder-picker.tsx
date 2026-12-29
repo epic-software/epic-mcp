@@ -1,4 +1,4 @@
-import { useToolRead } from "@epic/web-ui/tool-read"
+import { useToolRead } from "@epic/web-features/tool-read"
 import { useEffect, useState } from "react"
 import { ArrowUp, Folder } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
@@ -54,7 +54,7 @@ export function FolderPicker({ title, browseFolders, onSelect }: {
         {loading ? <p role="status" className="px-2 text-sm text-muted-foreground">Loading folders…</p>
           : listing?.folders.length ? <ul aria-label="Folders" className="max-h-[40dvh] overflow-auto rounded-md border border-border p-1">
             {listing.folders.map((folder) => <li key={folder.path}>
-              <Button type="button" variant="ghost" className="w-full justify-start text-left" onClick={() => navigate(folder.path)}>
+              <Button type="button" variant="ghost" className="w-full justify-start rounded-md text-left" onClick={() => navigate(folder.path)}>
                 <Folder aria-hidden="true" className="text-primary" /><span className="truncate">{folder.name}</span>
               </Button>
             </li>)}
@@ -63,8 +63,7 @@ export function FolderPicker({ title, browseFolders, onSelect }: {
         {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
       </div>
       <DialogFooter>
-        <Button type="button" disabled={!selected} onClick={() => { if (selected) onSelect(selected) }}
-          className="bg-action text-action-foreground hover:bg-action/90">Use this folder</Button>
+        <Button type="button" variant="contrast" disabled={!selected} onClick={() => { if (selected) onSelect(selected) }}>Use this folder</Button>
       </DialogFooter>
     </DialogContent>
   )

@@ -3,6 +3,7 @@ using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
@@ -35,6 +36,7 @@ internal sealed class PullRequestLookup
         int number = ReadNumber(address, identity);
         PullDto observed = await _rest.GetAsync(
             GitHubRoutes.PullRequest(address, number),
+            ProviderAccessKind.Reviews,
             GitHubRestJsonContext.Default.PullDto,
             cancellationToken).ConfigureAwait(false);
         var pullRequest = VerifiedPullRequest.Verify(observed);

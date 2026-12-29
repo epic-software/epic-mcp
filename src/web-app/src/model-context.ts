@@ -1,5 +1,4 @@
-import type { WorkspaceSelectionSource } from "@epic/web-ui/contracts"
-import type { ModelContextPart, OpenItem } from "@epic/web-ui/model-context"
+import type { ModelContextPart, OpenItem, WorkspaceSelectionSource } from "@epic/web-ui/model-context"
 
 type Named = { id: string; name: string }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createToolClient, provideToolStandIn, ToolError, type ToolResult } from "@epic/web-ui/tools"
+import { createToolClient, provideToolStandIn, ToolError, type ToolResult } from "../src/tools/tool-client.ts"
 import { createHostReads, hostViewEndedCode } from "../src/features/index/host-reads.ts"
 
 // The host reads stand in for the Index read tools of the connected storage, for a client that does not run the

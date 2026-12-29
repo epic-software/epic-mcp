@@ -53,7 +53,9 @@ internal sealed partial class LiveReviews
             FindingReceipt receipt = await host.ShareAsync(scan.Account, signed, token);
             journal.Append(scope, scan.Record(track with
             {
-                PublishedAt = track.PublishedAt ?? receipt.At, SharedVersion = receipt.Update.Version, SharedThrough = track.History.Length
+                PublishedAt = track.PublishedAt ?? receipt.At,
+                SharedVersion = receipt.Update.Version,
+                SharedThrough = track.History.Length
             }));
             return;
         }

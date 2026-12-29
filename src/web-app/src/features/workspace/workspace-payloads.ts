@@ -1,5 +1,5 @@
 import { dictionary, flag, list, nullable, number, oneOf, optional, shape, text, type Parser } from "@epic/web-ui/payload"
-import type { WorkspaceIdentity, WorkspaceRepositoryIdentity } from "@epic/web-ui/contracts"
+import type { WorkspaceIdentity, WorkspaceRepositoryIdentity } from "../../contracts/epic-module.ts"
 import type {
   ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit,
   RepositoryComparison, RepositoryFolderListing, RepositoryPatch, SettingsFieldDefinition,

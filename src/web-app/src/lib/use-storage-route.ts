@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { hashHistoryPosition, revisitHash } from "@epic/web-ui/router"
-import type { PageContext } from "@epic/web-ui/contracts"
+import type { PageContext } from "../contracts/epic-module.ts"
 
 /**
  * Each storage has its own workspaces, selection and drafts, so the scope starts again when the pages show another storage.

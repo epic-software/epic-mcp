@@ -40,7 +40,7 @@ export function MarkdownDropzone({ multiple = false, disabled = false, onChoose 
   const [error, setError] = useState("")
   return <>
     <Button type="button" variant="outline" disabled={disabled} data-dragging={dragging}
-      className="h-auto w-full max-w-md flex-col gap-2 whitespace-normal border-2 border-dashed px-4 py-8 data-[dragging=true]:border-primary data-[dragging=true]:bg-accent"
+      className="h-auto w-full max-w-md flex-col gap-2 rounded-xl whitespace-normal border-2 border-dashed px-4 py-8 data-[dragging=true]:border-primary data-[dragging=true]:bg-accent"
       onClick={() => {
         setError("")
         onChoose([])

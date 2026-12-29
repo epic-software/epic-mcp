@@ -39,6 +39,12 @@ public sealed record GitHubRepositoryAddress
     internal string OrganizationUrl => GetOrganizationUrl(Owner);
 
     /// <summary>
+    /// Gets the one spelling of the repository that a credential is asked for, whatever the checkout wrote.
+    /// </summary>
+    /// <value>The HTTPS address of the repository in lower case, without a <c>.git</c> suffix.</value>
+    internal Uri CredentialOrigin => new(OrganizationUrl + "/" + Repository.ToLowerInvariant());
+
+    /// <summary>
     /// Reads a GitHub HTTPS or SSH clone URL without accepting lookalike hosts.
     /// </summary>
     /// <param name="origin">The Git origin of a checkout. May be <see langword="null"/> or empty.</param>
@@ -115,6 +121,12 @@ public sealed record GitHubRepositoryAddress
     /// Keeps one spelling of the organization key that Reviews stores for a GitHub repository.
     /// </summary>
     internal static string GetOrganizationUrl(string owner) => "https://" + Host + "/" + owner.ToLowerInvariant();
+
+    /// <summary>
+    /// Gets the spelling of an account that a credential is asked for when a call addresses no repository.
+    /// </summary>
+    /// <param name="account">A valid owner name.</param>
+    internal static Uri GetAccountCredentialOrigin(string account) => new(GetOrganizationUrl(account));
 
     /// <summary>
     /// Accepts the characters GitHub allows in an owner or repository name, and no dot segment.

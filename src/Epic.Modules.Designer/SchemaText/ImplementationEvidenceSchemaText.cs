@@ -33,6 +33,9 @@ internal static class ImplementationEvidenceSchemaText
         { (GitSourceDetail value) => value.NativeRepositoryId, "The provider's stable ID of the repository." },
         { (GitSourceDetail value) => value.RepositoryLocator, "The repository as the provider names it." },
         { (GitSourceDetail value) => value.RepositoryName, "Display name of the repository." },
+        { (GitSourceDetail value) => value.ServiceUrl, "Base URL of the provider. Only on a source that is shown as it was recorded." },
+        { (GitSourceDetail value) => value.RecordedAtUtc, "When the source got these labels, in UTC. Only on a source that is shown as it was recorded." },
+        { (GitSourceDetail value) => value.RecordedBy, "Who reported these labels. Only on a source that is shown as it was recorded; the host checked no provider." },
 
         { (GitBaselineDetail value) => value.RefName, "Fully qualified branch, such as refs/heads/main." },
         { (GitBaselineDetail value) => value.ScannedHeadCommit, "Full commit ID of the branch head that was read." },
@@ -52,7 +55,7 @@ internal static class ImplementationEvidenceSchemaText
         { (CodeLocationDetail value) => value.RelativePath, "Path of the file in the repository." },
         { (CodeLocationDetail value) => value.StartLine, "First line of the range." },
         { (CodeLocationDetail value) => value.EndLine, "Last line of the range, inclusive." },
-        { (CodeLocationDetail value) => value.Excerpt, "The exact text of the lines at the inspected commit, with their own line endings." },
+        { (CodeLocationDetail value) => value.Excerpt, "The exact text of the lines at the inspected commit, with their own line endings; null when the text was left out on recording or removed later. Empty text means that the lines are empty." },
         { (CodeLocationDetail value) => value.LastChangedCommit, "Full ID of the last commit that changed the file at the inspected commit." },
         { (CodeLocationDetail value) => value.Explanation, "Why the reviewer chose this code; empty in a preview." },
         { (CodeLocationDetail value) => value.ArchiveEntryPath, "Path of the entry inside a ZIP package; null for an ordinary file." },
@@ -63,6 +66,7 @@ internal static class ImplementationEvidenceSchemaText
         { (CodeRange value) => value.ArchiveEntryPath, "Path of a text entry inside the file when the file is a ZIP package; omit for an ordinary file." },
 
         { (GitSourceCatalog value) => value.Sources, "The registered sources the caller can read at the provider now." },
+        { (GitSourceCatalog value) => value.MoreSources, "True when the host has more sources than the 1,000 in this list; absent when the list is complete." },
         { (GitSourceCatalog value) => value.EvidenceUnavailable, "True when a provider could not be checked, so some sources may be missing." },
 
         { (InspectGitCode value) => value.WorkspaceId, "ID of the workspace, from designer_workspace_list." },

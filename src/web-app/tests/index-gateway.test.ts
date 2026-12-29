@@ -1,4 +1,4 @@
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../src/tools/tool-client.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ProtocolErrorCode } from "@modelcontextprotocol/client"

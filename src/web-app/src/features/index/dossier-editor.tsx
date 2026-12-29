@@ -241,7 +241,7 @@ export function DossierEditor({ initial, focusPageId, documents, sourcesAvailabl
       </div>
     </Alert>}
     <div className="flex flex-wrap gap-2">
-      <Button type="submit" disabled={saving}>{saving ? "Saving…" : unconfirmed ? "Retry exact save" : "Save dossier"}</Button>
+      <Button variant="contrast" type="submit" disabled={saving}>{saving ? "Saving…" : unconfirmed ? "Retry exact save" : "Save dossier"}</Button>
       {unconfirmed && onReload && <Button type="button" variant="outline" disabled={saving} onClick={() => void reload()}>Reload saved dossier</Button>}
       <Button type="button" variant="outline" onClick={onCancel} disabled={saving || unconfirmed}>Cancel</Button>
     </div>

@@ -49,7 +49,7 @@ test("Live review freezes the brief and keeps confirmation private until promoti
   await expect(log.locator("time").last()).toHaveAttribute("datetime", "2026-12-15T14:00:22.000Z")
   await expect(modal).toHaveCSS("width", "590px")
   await expect(modal).toHaveCSS("padding", "34px")
-  await expect(modal).toHaveCSS("background-color", "rgb(16, 26, 39)")
+  await expect(modal).toHaveCSS("background-color", "rgb(16, 26, 38)")
   await modal.screenshot({ path: "../../artifacts/review-run.png", animations: "disabled" })
   await page.screenshot({ path: "../../artifacts/review-sidebar.png", animations: "disabled" })
   await expect.poll(() => modal.evaluate(el => {

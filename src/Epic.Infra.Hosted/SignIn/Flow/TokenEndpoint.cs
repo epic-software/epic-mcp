@@ -11,21 +11,38 @@ namespace Epic.Infra.Hosted.SignIn.Flow;
 /// <param name="http">Sends the requests.</param>
 internal sealed class TokenEndpoint(SignInHttp http)
 {
+    internal async Task<bool> RevokeAsync(Uri endpoint, string clientId, string refreshToken, CancellationToken cancellationToken)
+    {
+        SignInAnswer answer = await http.PostFormAsync(endpoint,
+        [
+            new("token", refreshToken),
+            new("token_type_hint", "refresh_token"),
+            new("client_id", clientId)
+        ], cancellationToken).ConfigureAwait(false);
+        return answer.Status == 200;
+    }
+
     /// <summary>
     /// Exchanges the code of a sign-in for tokens.
     /// </summary>
     /// <exception cref="HostSignInException">The authorization server refused the code or gave no usable tokens.</exception>
     internal async Task<TokenGrant> RedeemAsync(Uri endpoint, string clientId, string code, ProofKey proofKey, Uri redirect,
-        CancellationToken cancellationToken)
+        string? resource, CancellationToken cancellationToken)
     {
-        SignInAnswer answer = await http.PostFormAsync(endpoint,
+        List<KeyValuePair<string, string>> form =
         [
             new("grant_type", "authorization_code"),
             new("code", code),
             new("redirect_uri", redirect.AbsoluteUri),
             new("client_id", clientId),
             new("code_verifier", proofKey.Verifier)
-        ], cancellationToken).ConfigureAwait(false);
+        ];
+        if (resource is not null)
+        {
+            form.Add(new("resource", resource));
+        }
+
+        SignInAnswer answer = await http.PostFormAsync(endpoint, form, cancellationToken).ConfigureAwait(false);
         if (answer.Status != 200)
         {
             throw new HostSignInException(

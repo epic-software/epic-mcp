@@ -19,7 +19,7 @@ public sealed class ConnectedDesignerHostAnswerTests
 {
     private const string Requirement = "designer-connected-storage";
     private const string RenewedToken = "access-token-two";
-    private const string Unconfirmed = "The host did not confirm the request. Send it again with the same request ID to learn its outcome.";
+    private const string Unconfirmed = "The host did not confirm the request, so it may have been carried out. Make the same call again to settle it, with the same update ID for an assessment. Nothing is stored twice.";
     private const string Refused = "Access to the connected Designer was refused.";
 
     private static readonly Guid s_workspace = ConnectedDesignerHost.Workspace;

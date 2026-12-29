@@ -244,6 +244,7 @@ public sealed class DesignerProviderTests
     {
         // Arrange
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
+        ProviderCredentialRequest read = HostedReadAccess.Code(connection, "42");
         var route = new HostedProviderRoute(new Uri("https://api.github.com/repositories/42/git/blobs/example"), "/repositories/{id}/git/blobs/{sha}");
 
         // Act
@@ -256,12 +257,12 @@ public sealed class DesignerProviderTests
         // Assert
         if (status == HttpStatusCode.OK)
         {
-            await Assert.That(await http.BlobAsync(connection, route, "application/vnd.github.raw+json", 32, Cancellation)).IsEmpty();
+            await Assert.That(await http.BlobAsync(read, route, "application/vnd.github.raw+json", 32, Cancellation)).IsEmpty();
         }
         else
         {
             WorkspaceProviderException failure = (await Assert.That(() =>
-                http.BlobAsync(connection, route, "application/vnd.github.raw+json", 32, Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+                http.BlobAsync(read, route, "application/vnd.github.raw+json", 32, Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
             await Assert.That(failure.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
         }
     }
@@ -741,7 +742,7 @@ public sealed class DesignerProviderTests
             [new(Path, 1, 1, "Prices."), new("src/Order.cs", 2, 2, "Orders."), new(Path, 3, 3, "Totals.")], Cancellation);
 
         // Assert
-        await Assert.That(evidence.Select(item => item.Excerpt)).IsEquivalentTo(["  first\r\n", "  second\r\n", "third"], CollectionOrdering.Matching);
+        await Assert.That(evidence.Select(item => item.Excerpt!)).IsEquivalentTo(["  first\r\n", "  second\r\n", "third"], CollectionOrdering.Matching);
         await Assert.That(routes.Where(route => route == $"/git/commits/{Head}")).HasSingleItem();
         await Assert.That(routes.Where(route => route == $"/git/trees/{RootTree}")).HasSingleItem();
         await Assert.That(routes.Where(route => route == $"/git/trees/{ChildTree}")).HasSingleItem();
@@ -774,7 +775,7 @@ public sealed class DesignerProviderTests
 
         // Assert
         CodeLocation excerpt = await Assert.That(actual).HasSingleItem();
-        await Assert.That(Encoding.UTF8.GetByteCount(excerpt.Excerpt)).IsEqualTo(500 * Encoding.UTF8.GetByteCount(line));
+        await Assert.That(Encoding.UTF8.GetByteCount(excerpt.Excerpt!)).IsEqualTo(500 * Encoding.UTF8.GetByteCount(line));
         await Assert.That(() => reader.ReadLocationsAsync(connection, repository, baseline,
             [new(Path, 1, 500, ""), new(Path, 501, 520, "")], Cancellation)).ThrowsExactly<DesignerValidationException>();
         await Assert.That(() => reader.ReadLocationsAsync(connection, repository, baseline,
@@ -918,7 +919,7 @@ public sealed class DesignerProviderTests
         var diagnostics = new MetadataDiagnostics();
         var access = new HostedSourceAccess(new SingleConnection(connection), reader.Source, diagnostics);
 
-        HostedSourceAccess.VisibleSources visible = await access.VisibleAsync([source], Cancellation);
+        VisibleSources visible = await access.VisibleAsync([source], Cancellation);
 
         await Assert.That(visible.Sources).IsEmpty();
         await Assert.That(visible.EvidenceUnavailable).IsTrue();
@@ -963,7 +964,7 @@ public sealed class DesignerProviderTests
             [new(Path, 1, 1, "", entry), new(Path, 1, 1, "", other), new(Path, 2, 2, "", entry)], Cancellation);
 
         // Assert
-        await Assert.That(result.Select(location => location.Excerpt)).IsEquivalentTo(["ValidationState: =IsMatch(IBAN)\r", "Visible: =true", "Visible: =ValidationState.None\r\n"], CollectionOrdering.Matching);
+        await Assert.That(result.Select(location => location.Excerpt!)).IsEquivalentTo(["ValidationState: =IsMatch(IBAN)\r", "Visible: =true", "Visible: =ValidationState.None\r\n"], CollectionOrdering.Matching);
         await Assert.That(result.Select(location => location.ArchiveEntryPath!)).IsEquivalentTo([entry, other, entry], CollectionOrdering.Matching);
         foreach (CodeLocation location in result)
         {

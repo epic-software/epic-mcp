@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type RefObject } from "react"
 import { GitBranch, GitCommitHorizontal, Info, RefreshCw } from "lucide-react"
-import type { CheckoutAction } from "@epic/web-ui/contracts"
-import { useToolRead } from "@epic/web-ui/tool-read"
-import { errorMessage } from "@epic/web-ui/tools"
+import type { CheckoutAction } from "../../contracts/epic-module.ts"
+import { useToolRead } from "@epic/web-features/tool-read"
+import { errorMessage } from "@epic/web-features/errors"
 import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { Card } from "@epic/web-ui/components/card"
@@ -60,7 +60,7 @@ export function RepositoriesOverview({ gateway, catalog, checkoutActions }: {
     repository.checkoutName === operation.checkoutName)) ?? []
   return <TooltipProvider><section className="mx-auto w-full max-w-[1600px] space-y-6 px-4 py-6 sm:px-8">
     <div className="flex flex-wrap items-center justify-between gap-4">
-      <h1 tabIndex={-1} ref={overviewHeading} className="text-2xl font-semibold tracking-tight">Overview</h1>
+      <h1 tabIndex={-1} ref={overviewHeading} className="text-2xl leading-[1.1] font-semibold tracking-[-0.045em]">Overview</h1>
       <Button variant="outline" type="button" onClick={refresh} disabled={catalog.status === "loading" || sync.status === "loading"}>
         <RefreshCw aria-hidden="true" />Refresh
       </Button>
@@ -246,8 +246,8 @@ function WorktreeItem({ worktree, repositoryId, checkoutActions, deleteAction, m
       {!worktree.missing && hasMetrics && <dl aria-label="Worktree metrics" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <WorktreeStat label="Changed files">{worktree.changedFiles ?? "Unavailable"}</WorktreeStat>
         <WorktreeStat label="Lines">{worktree.addedLines == null || worktree.deletedLines == null ? "Unavailable"
-          : <><span className="text-emerald-700 dark:text-emerald-300" aria-label={worktree.addedLines + " added"}>+{worktree.addedLines}</span>{" "}
-            <span className="text-rose-700 dark:text-rose-300" aria-label={worktree.deletedLines + " deleted"}>-{worktree.deletedLines}</span></>}
+          : <><span className="text-positive" aria-label={worktree.addedLines + " added"}>+{worktree.addedLines}</span>{" "}
+            <span className="text-destructive" aria-label={worktree.deletedLines + " deleted"}>-{worktree.deletedLines}</span></>}
         </WorktreeStat>
         <WorktreeStat label="Commits">{worktree.commitsAhead ?? "Unavailable"}</WorktreeStat>
         {(worktree.uncommitted ?? 0) > 0 && <WorktreeStat label="Uncommitted">{worktree.uncommitted}</WorktreeStat>}

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Epic.Designer.Contracts;
 
 /// <summary>
@@ -72,8 +74,12 @@ public sealed record RequirementApplicability(
 /// <param name="Steps">Every active step that uses the requirement.</param>
 /// <param name="EvidenceUnavailable">True when a provider could not be checked, so evidence or work items from it are left out.</param>
 /// <param name="WorkItems">Work items linked to the requirement.</param>
+/// <param name="MoreEvidence">True when the storage has more assessments than the trace shows; null when it shows them all.</param>
+/// <param name="MoreWorkItems">True when the storage has more work-item links than the trace shows; null when it shows them all.</param>
 public sealed record RequirementTrace(
     RequirementDetail Requirement,
     RequirementApplicability[] Steps,
     bool EvidenceUnavailable,
-    WorkItemLinkDetail[] WorkItems);
+    WorkItemLinkDetail[] WorkItems,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MoreEvidence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? MoreWorkItems = null);

@@ -1,4 +1,4 @@
-import { ToolError } from "@epic/web-ui/tools"
+import { ToolError } from "../../tools/tool-client.ts"
 
 /** Local Epic names a refusal of an operation that the host does not offer. The words of the message decide nothing. */
 function dossiersNotOffered(failure: unknown): failure is ToolError {

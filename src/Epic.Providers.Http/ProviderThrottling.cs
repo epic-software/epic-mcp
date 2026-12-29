@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 
 namespace Epic.Providers.Http;
 
@@ -8,6 +9,8 @@ namespace Epic.Providers.Http;
 /// </summary>
 public static class ProviderThrottling
 {
+    private const int ErrorMessageLimit = 16 * 1024;
+
     /// <summary>
     /// Gives retry decisions and failure handling a consistent view of transient response statuses.
     /// </summary>
@@ -67,6 +70,77 @@ public static class ProviderThrottling
 
         return advertised ?? (IsGitHubThrottle(response) ? TimeSpan.FromMinutes(1) : null);
     }
+
+    /// <summary>
+    /// Reads the message with which GitHub explains an answer that is no success.
+    /// </summary>
+    /// <remarks>
+    /// GitHub can throttle with a 403 that has no <c>Retry-After</c> header and no exhausted rate limit. Only
+    /// the message of that answer tells it from a refused credential, see
+    /// <see cref="IsGitHubSecondaryLimit"/>. At most 16 KiB of the body are read, and the body cannot be read
+    /// a second time.
+    /// </remarks>
+    /// <param name="content">The body of an answer of GitHub that was not read yet.</param>
+    /// <param name="cancellationToken">Cancels the read of the body.</param>
+    /// <returns>
+    /// The <c>message</c> of the error object, or <see langword="null"/> when the body is larger than the
+    /// limit, is no JSON object or has no message that is text.
+    /// </returns>
+    /// <exception cref="IOException">The body broke off.</exception>
+    /// <exception cref="HttpRequestException">The body could not be received.</exception>
+    /// <exception cref="OperationCanceledException">The read was cancelled.</exception>
+    public static async Task<string?> GitHubErrorMessageAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        if (content.Headers.ContentLength > ErrorMessageLimit)
+        {
+            return null;
+        }
+
+        using var body = new MemoryStream();
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            // The declared length is checked above. The read is capped as well, because a sender may declare
+            // no length or a wrong one.
+            var buffer = new byte[8192];
+            int count;
+            while ((count = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                if (body.Length + count > ErrorMessageLimit)
+                {
+                    return null;
+                }
+
+                body.Write(buffer, 0, count);
+            }
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(body.GetBuffer().AsMemory(0, (int)body.Length));
+            JsonElement error = document.RootElement;
+            return error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out JsonElement message)
+                && message.ValueKind == JsonValueKind.String
+                ? message.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Recognizes the secondary rate limit that GitHub reports in the message of a 403 and in no header.
+    /// </summary>
+    /// <param name="message">The message of the answer, as <see cref="GitHubErrorMessageAsync"/> reads it, or null.</param>
+    /// <returns>
+    /// <see langword="true"/> when the message names a secondary rate limit. Such an answer is a throttle
+    /// and refuses no credential.
+    /// </returns>
+    public static bool IsGitHubSecondaryLimit(string? message) =>
+        message?.Contains("secondary rate limit", StringComparison.OrdinalIgnoreCase) == true;
 
     private static bool IsGitHubQuotaExhausted(HttpResponseMessage response) =>
         response.Headers.TryGetValues("X-RateLimit-Remaining", out IEnumerable<string>? remaining) && remaining.Contains("0");

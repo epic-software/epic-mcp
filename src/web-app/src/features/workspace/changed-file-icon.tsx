@@ -17,7 +17,7 @@ export function ChangedFileIcon({ path }: { path: string }) {
     <rect x="2" y="2" width="20" height="20" rx="2" fill="#f7df1e" />
     <text x="19.5" y="19" textAnchor="end" fill="#202020" fontFamily="Arial, sans-serif" fontSize="12" fontWeight="700">JS</text>
   </svg>
-  if (type === "markdown") return <svg aria-hidden="true" {...props} data-file-type="markdown" className="size-4 shrink-0 text-sky-700 dark:text-sky-300">
+  if (type === "markdown") return <svg aria-hidden="true" {...props} data-file-type="markdown" className="size-4 shrink-0 text-signal">
     <rect x="1" y="4" width="22" height="16" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
     <path d="M4 16V8h2l2 3 2-3h2v8h-2v-5l-2 3-2-3v5Zm12-8h3v5h2l-3.5 4-3.5-4h2Z" fill="currentColor" />
   </svg>

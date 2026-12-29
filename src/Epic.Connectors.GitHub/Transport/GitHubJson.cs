@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Epic.Diagnostics;
+using Epic.Providers.Http;
 
 namespace Epic.Connectors.GitHub.Transport;
 
@@ -46,25 +47,21 @@ internal static class GitHubJson
     }
 
     /// <summary>
-    /// Reads the <c>message</c> of GitHub's error body, or nothing when the body is not such an object.
+    /// Reads the <c>message</c> of GitHub's error body, or nothing when the body is not such an object or is
+    /// larger than an error message.
     /// </summary>
-    internal static async Task<string?> ReadErrorMessageAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    /// <remarks>
+    /// The status of an answer to a write decides what is reported about that write. A body of such an answer
+    /// that breaks off therefore reads as no message, so a refused write is not reported as one that may have
+    /// completed. A read whose body breaks off fails the attempt and is sent again.
+    /// </remarks>
+    internal static async Task<string?> ReadErrorMessageAsync(HttpResponseMessage response, bool isWrite, CancellationToken cancellationToken)
     {
         try
         {
-            Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            await using (stream.ConfigureAwait(false))
-            {
-                using JsonDocument document = await JsonDocument.ParseAsync(
-                    stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-                return document.RootElement.ValueKind == JsonValueKind.Object
-                    && document.RootElement.TryGetProperty("message", out JsonElement message)
-                    && message.ValueKind == JsonValueKind.String
-                    ? message.GetString()
-                    : null;
-            }
+            return await ProviderThrottling.GitHubErrorMessageAsync(response.Content, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is JsonException or NotSupportedException)
+        catch (Exception error) when (isWrite && error is IOException or HttpRequestException)
         {
             return null;
         }

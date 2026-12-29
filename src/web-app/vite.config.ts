@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs"
-import { defineConfig, type Plugin } from "vite"
+import { defaultClientConditions, defineConfig, type Plugin } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
 import { viteSingleFile } from "vite-plugin-singlefile"
@@ -16,8 +16,8 @@ function verifyEpicAsset(): Plugin {
         if (Object.keys(bundle).length !== 1 || html?.type !== "asset" || typeof html.source !== "string") {
           this.error("Epic must build to one self-contained HTML resource.")
         }
-        // The MCP host distributes the fonts inside the HTML, so the license must travel with it.
-        const license = readFileSync(new URL("./src/features/backlog/assets/open-sans-OFL.txt", import.meta.url), "utf8")
+        // The MCP host distributes the brand font inside the HTML, so the license must travel with it.
+        const license = readFileSync(new URL("../web-ui/assets/silkscreen-OFL.txt", import.meta.url), "utf8")
         html.source = html.source.replace("</head>", "<!--\n" + license + "-->\n</head>").replace(/\r\n|\r|\n/g, "\r\n")
       },
     },
@@ -26,5 +26,7 @@ function verifyEpicAsset(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), viteSingleFile({ outputFileName: "epic.html", removeViteModuleLoader: true }), verifyEpicAsset()],
+  // The app reads the shared packages from source, so an edit shows without a package build.
+  resolve: { conditions: ["epic-source", ...defaultClientConditions] },
   build: { outDir: "dist-mcp" },
 })

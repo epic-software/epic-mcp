@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { readFileSync, readdirSync } from "node:fs"
 import { test } from "node:test"
-import { workspaceSetupDraft } from "@epic/web-ui/contracts"
-import { stepDraftKey } from "../src/features/designer/step-draft.ts"
+import { workspaceSetupDraft } from "../src/contracts/epic-module.ts"
+import { stepDraftKey } from "@epic/web-features/designer/step-draft"
 import { settingsDraftKey, workspaceSettingsDraftKey } from "../src/features/workspace/settings-draft.ts"
 
 // The lifetime matrix (tests/browser/draft-lifetimes.spec.ts) has one driver per kind of draft that a scope holds.
@@ -18,7 +18,8 @@ const keyBuilders: Record<string, string> = {
 /** The kind of a draft is its key up to the first colon. */
 const kind = (key: string) => key.slice(0, key.indexOf(":"))
 
-const roots = { "web-app/src": new URL("../src/", import.meta.url), "web-ui": new URL("../../web-ui/", import.meta.url) }
+const roots = { "web-app/src": new URL("../src/", import.meta.url), "web-ui": new URL("../../web-ui/", import.meta.url),
+  "web-features": new URL("../../web-features/", import.meta.url) }
 /** The store itself, which opens the key that `useDraft` is given. */
 const store = "web-ui/scope.ts"
 /** The one site that adopts: it reports drafts that still live in component state. The scope cannot hold those, so no driver covers them. */
@@ -26,7 +27,7 @@ const reporter = "web-ui/chrome/leave-guard.tsx"
 
 const sources = Object.entries(roots).flatMap(([name, root]) => readdirSync(root, { recursive: true, encoding: "utf8" })
   .map(path => path.replaceAll("\\", "/"))
-  .filter(path => /\.tsx?$/.test(path) && !path.includes("node_modules/"))
+  .filter(path => /\.tsx?$/.test(path) && !path.includes("node_modules/") && !path.startsWith("dist/"))
   .map(path => ({ path: `${name}/${path}`, text: readFileSync(new URL(path, root), "utf8") })))
   .filter(source => source.path !== store)
 

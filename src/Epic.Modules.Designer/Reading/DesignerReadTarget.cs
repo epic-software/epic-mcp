@@ -129,6 +129,20 @@ internal abstract record DesignerReadTarget(Guid WorkspaceId)
     internal sealed record Requirement(Guid WorkspaceId, string RequirementId) : DesignerReadTarget(WorkspaceId);
 
     /// <summary>
+    /// One Git source as it was recorded.
+    /// </summary>
+    /// <param name="WorkspaceId">ID of the workspace.</param>
+    /// <param name="SourceId">ID of the source.</param>
+    internal sealed record Source(Guid WorkspaceId, Guid SourceId) : DesignerReadTarget(WorkspaceId);
+
+    /// <summary>
+    /// One recorded implementation update with its code locations.
+    /// </summary>
+    /// <param name="WorkspaceId">ID of the workspace.</param>
+    /// <param name="UpdateId">ID of the update.</param>
+    internal sealed record Update(Guid WorkspaceId, Guid UpdateId) : DesignerReadTarget(WorkspaceId);
+
+    /// <summary>
     /// The list of request types of <c>designer_change</c>, or the contract of one. It names no workspace: the
     /// contracts belong to the installation.
     /// </summary>

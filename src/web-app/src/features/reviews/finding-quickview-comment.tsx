@@ -258,9 +258,9 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
             </DropdownMenuCheckboxItem>)}
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button type="button" disabled={!canPost}
+        <Button type="button" variant="contrast" disabled={!canPost}
           onClick={() => void postComment()} aria-describedby={postingId}
-          className="h-10 border border-emerald-600 bg-emerald-700 px-4 font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
+          className="h-10 px-4">
           <Send aria-hidden="true" className="size-4" />
           {request ? request.kind === "post" ? "Posting..." : "Checking posting status..." : backendUncertain ? "Posting unconfirmed" : canResend ? "Resend comment" : uncertain ? "Check posting status" : posted ? "Posted to PR" : "Post to PR"}
         </Button>

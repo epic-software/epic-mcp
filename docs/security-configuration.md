@@ -76,12 +76,15 @@ Trace export is off by default. The host exports traces over OTLP only when the 
 
 ## Connected mode
 
-Local Epic can use hosted Index and Backlog alongside local storage. [Hosted MCP setup](hosted-mcp.md) covers sign-in and client registration. Two settings enable connected mode. Neither is a secret, and no setting holds a token.
+Local Epic can use hosted Index and Backlog alongside local storage. [Hosted MCP setup](hosted-mcp.md) covers sign-in and client registration. Two settings enable connected mode, and a third is optional. None is a secret, and no setting holds a token.
 
 | Setting | Meaning |
 | --- | --- |
 | `EPIC_HOSTED_URL` | The address of the host: `https://`, a host name and at most a port. When it is set, Epic runs in connected mode. When it is absent or empty, Epic runs standalone. |
 | `EPIC_HOSTED_CLIENT_ID` | The client ID that the operator of the host issued for local Epic. Required with `EPIC_HOSTED_URL`. |
+| `EPIC_HOSTED_SOURCE_TEXT` | Optional, off by default. The address of the host, the same as in `EPIC_HOSTED_URL`. It lets the Designer tool that records implementation evidence send the text of source lines to that host, when a call asks for it with `includeSource`. Absent, or with any other value, Epic refuses such a call. |
+
+- Set `EPIC_HOSTED_SOURCE_TEXT` only when everyone with Designer read on the host may read the source code, whether or not they may read the repository at its provider. Epic reads the setting at start and has no tool that changes it. A program that may edit the configuration of the MCP client can change it, so review such edits. [Evidence on a host](designer-evidence-on-a-host.md#the-text-of-the-code-stays-on-the-pc) says what can be removed later.
 
 - An address that does not use HTTPS, that carries a path, a query or user information, or that comes without a client ID stops startup. Epic does not fall back to standalone mode, because that would store documents where the person did not ask for.
 - When `MCP_MODULES` includes `index`, `backlog` or `reviews`, connected startup refuses `MCP_ALLOWED_WORKSPACES`, even if empty. This limit names local workspaces and cannot restrict hosted access. Keep restricted installations standalone or configure a separate connected server with access managed by the host. The sign-in and sign-out commands do not read it.

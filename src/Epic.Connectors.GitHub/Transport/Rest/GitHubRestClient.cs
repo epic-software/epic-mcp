@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization.Metadata;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.GitHub.Transport.Rest;
 
@@ -14,7 +15,8 @@ internal sealed record RestPage<T>(T Data, IReadOnlyList<string> Links);
 /// </summary>
 /// <remarks>
 /// A collection is read to its last page, and a continuation is followed only where <see cref="RestLinkPager"/>
-/// can verify it. A write is dispatched once.
+/// can verify it. A write is dispatched once. Every request asks for the credential of the repository its
+/// route lies in: a collection is pull request evidence, and a single read or a write says what it is.
 /// </remarks>
 internal sealed class GitHubRestClient
 {
@@ -43,9 +45,14 @@ internal sealed class GitHubRestClient
     /// <summary>
     /// Reads one resource.
     /// </summary>
-    internal Task<T> GetAsync<T>(GitHubRoute route, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken) =>
+    /// <param name="route">The resource, in a repository.</param>
+    /// <param name="access">What the read is: pull request evidence, or the identity of the repository.</param>
+    /// <param name="typeInfo">The JSON type information of the resource.</param>
+    /// <param name="cancellationToken">Cancels the read on behalf of the caller.</param>
+    internal Task<T> GetAsync<T>(GitHubRoute route, ProviderAccessKind access, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken) =>
         _connection.SendAsync(
             GitHubRequest.Read(route),
+            Target(route, access),
             (response, activity, deadline) => GitHubJson.ReadAsync(response, typeInfo, isWrite: false, activity, deadline),
             expectedFailure: null,
             cancellationToken);
@@ -121,6 +128,7 @@ internal sealed class GitHubRestClient
         {
             RestPage<T[]>? answer = await _connection.SendAsync<RestPage<T[]>?>(
                 GitHubRequest.Read(page),
+                Target(page, ProviderAccessKind.Reviews),
                 async (response, activity, deadline) => await ReadPageAsync(response, typeInfo, activity, deadline).ConfigureAwait(false),
                 expected,
                 cancellationToken).ConfigureAwait(false);
@@ -150,15 +158,24 @@ internal sealed class GitHubRestClient
     /// <summary>
     /// Dispatches a write once and reads its answer.
     /// </summary>
+    /// <param name="method">The method of the write.</param>
+    /// <param name="route">The resource, in a repository.</param>
+    /// <param name="access">What the write is: a pull request comment or an issue.</param>
+    /// <param name="body">The body to send.</param>
+    /// <param name="bodyInfo">The JSON type information of the body.</param>
+    /// <param name="answerInfo">The JSON type information of the answer.</param>
+    /// <param name="cancellationToken">Cancels the write on behalf of the caller until it is sent.</param>
     internal Task<T> WriteAsync<T, TBody>(
         HttpMethod method,
         GitHubRoute route,
+        ProviderAccessKind access,
         TBody body,
         JsonTypeInfo<TBody> bodyInfo,
         JsonTypeInfo<T> answerInfo,
         CancellationToken cancellationToken) =>
         _connection.SendAsync(
             new GitHubRequest(method, route, IsWrite: true, () => GitHubJson.Write(body, bodyInfo)),
+            Target(route, access),
             (response, activity, deadline) => GitHubJson.ReadAsync(response, answerInfo, isWrite: true, activity, deadline),
             expectedFailure: null,
             cancellationToken);
@@ -166,9 +183,13 @@ internal sealed class GitHubRestClient
     /// <summary>
     /// Deletes a resource. A successful answer has no body to read.
     /// </summary>
-    internal Task DeleteAsync(GitHubRoute route, CancellationToken cancellationToken) =>
+    /// <param name="route">The resource, in a repository.</param>
+    /// <param name="access">What the write is: a pull request comment or an issue.</param>
+    /// <param name="cancellationToken">Cancels the write on behalf of the caller until it is sent.</param>
+    internal Task DeleteAsync(GitHubRoute route, ProviderAccessKind access, CancellationToken cancellationToken) =>
         _connection.SendAsync(
             new GitHubRequest(HttpMethod.Delete, route, IsWrite: true),
+            Target(route, access),
             static (_, _, _) => Task.FromResult(true),
             expectedFailure: null,
             cancellationToken);
@@ -186,6 +207,7 @@ internal sealed class GitHubRestClient
         {
             RestPage<TPage> answer = await _connection.SendAsync(
                 GitHubRequest.Read(page),
+                Target(page, ProviderAccessKind.Reviews),
                 (response, activity, deadline) => ReadPageAsync(response, typeInfo, activity, deadline),
                 expectedFailure: null,
                 cancellationToken).ConfigureAwait(false);
@@ -195,6 +217,15 @@ internal sealed class GitHubRestClient
             pager.Advance(answer.Links);
         }
     }
+
+    /// <summary>
+    /// Names the repository of a route as the one whose credential the request is sent with. Every route of
+    /// <see cref="GitHubRoutes"/> inside a repository carries it, and a page keeps the one of its collection.
+    /// </summary>
+    private static GitHubCredentialTarget Target(GitHubRoute route, ProviderAccessKind access) =>
+        route.RepositoryAddress is { } repository
+            ? new(repository.CredentialOrigin, access)
+            : throw new InvalidOperationException("A REST request needs a route that lies in a repository.");
 
     private static async Task<RestPage<T>> ReadPageAsync<T>(
         HttpResponseMessage response,

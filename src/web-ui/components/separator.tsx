@@ -1,5 +1,5 @@
 import * as React from "react"
-import { cn } from "../utils"
+import { cn } from "../utils.ts"
 import { Separator as SeparatorPrimitive } from "radix-ui"
 
 function Separator({

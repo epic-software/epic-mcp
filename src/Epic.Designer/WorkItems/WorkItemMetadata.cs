@@ -17,7 +17,7 @@ namespace Epic.Designer;
 /// <param name="clock">The clock that bounds one read of several items.</param>
 /// <param name="diagnostics">Receives an expired read budget, or null to report nothing.</param>
 public sealed class WorkItemMetadata(IWorkspaceProviderConnections connections, IEnumerable<IWorkspaceWorkItemProvider> providers,
-    TimeProvider clock, IDesignerDiagnostics? diagnostics = null)
+    TimeProvider clock, IDesignerDiagnostics? diagnostics = null) : IWorkItemDetails
 {
     private readonly Dictionary<string, IWorkspaceWorkItemProvider> _providers = providers.ToDictionary(item => item.Provider, StringComparer.Ordinal);
 
@@ -58,7 +58,7 @@ public sealed class WorkItemMetadata(IWorkspaceProviderConnections connections, 
     /// </summary>
     /// <returns>One entry per distinct reference. An item that could not be read has no metadata.</returns>
     /// <exception cref="OperationCanceledException">The caller cancelled.</exception>
-    internal async Task<IReadOnlyDictionary<Guid, WorkItemLinkDetail>> ResolveAsync(Guid workspaceId,
+    public async Task<IReadOnlyDictionary<Guid, WorkItemLinkDetail>> ResolveAsync(Guid workspaceId,
         IEnumerable<WorkItemReference> references, CancellationToken cancellationToken)
     {
         WorkItemReference[] unique = references.DistinctBy(reference => reference.Id).ToArray();

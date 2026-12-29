@@ -72,8 +72,14 @@ public sealed class GitHubConnector
     /// reads and the response body. The connector never disposes it.
     /// </param>
     /// <param name="credentials">
-    /// Supplies the host credential for GitHub. It is asked once for every operation, and only after the
-    /// origin and the arguments of that operation were validated.
+    /// Issues the credential of every request through <see cref="IProviderCredentials.ForOriginAsync"/>, for
+    /// the repository the request addresses and what it does there. It is asked only after the origin and the
+    /// arguments of an operation were validated. A source that answers from its host token sends every
+    /// request with that token; a host may issue a different credential per repository. The repository is
+    /// named as <c>https://github.com/owner/repository</c> in lower case, and the discovery of an account's
+    /// repositories names the account as <c>https://github.com/owner</c>. A credential the source refuses to
+    /// issue fails the operation with <see cref="PullRequestAccessException"/>, and the source learns through
+    /// <see cref="IProviderCredentials.Refused"/> when GitHub refuses one it issued.
     /// </param>
     /// <param name="missingTokenMessage">
     /// The instruction shown when no token is configured. The host knows where its token comes from; when

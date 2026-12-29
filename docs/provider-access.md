@@ -55,6 +55,71 @@ services.AddSingleton<IProviderCredentials>(_ =>
 
 `ProviderCredentials` lives in `Epic.Workspace.Data.Providers`. The lookup receives `EPIC_GITHUB_TOKEN` or `EPIC_ADO_PAT` by setting name. Compose Workspace to register the transports and connector services.
 
+### Credentials per connection in a custom host
+
+A custom .NET host that keeps a credential per provider connection, instead of one token per provider, implements `IProviderCredentials` itself and registers it before it composes Workspace. Every provider request asks the policy anew and Epic keeps no credential, so the policy keeps what it issues and answers from any thread. It may wait for its provider before it answers.
+
+| Member | Asked for | What the request names |
+| --- | --- | --- |
+| `ForConnectionAsync` | Each hosted read: candidate listing, link resolution, Designer hosted reads, hosted Flag verification and work item reads | The provider connection of the workspace, the access, and the native repository IDs the read is for. The IDs are empty when the read lists candidates or finds a repository by name. |
+| `ForOriginAsync` | Each GitHub request of Reviews: pull requests, comments, issues and repository discovery | The provider, the access, and the repository as `https://github.com/owner/repository` in lower case. Repository discovery names the account as `https://github.com/owner`. |
+| `Refused` | A 401, or a 403 that is not a rate limit, to a request that carried the issued token | The credential instance the policy issued. The request is not sent again. |
+| `ForHost`, `ForConnection`, `IsConfigured` | The Azure DevOps connector, and the default answer of the two requests above | The provider, or the connection. |
+
+`ForConnectionAsync`, `ForOriginAsync` and `Refused` have a default implementation. A policy that implements only the three synchronous members answers every request from them, as `ProviderCredentials` does: a hosted read gets the workspace grant of its connection and a Reviews call gets the host grant, whatever the access and the repository.
+
+A policy that issues a credential per request implements `ForConnectionAsync` and `ForOriginAsync`. The synchronous members know neither the access nor the repository of a request and cannot wait, so they cannot carry the decision of such a policy. `ForHost` and `IsConfigured` answer for a token of the host alone: without one, a credential under the host grant without a token, and `false`. `ForConnection` issues nothing: it returns a credential under the host grant without a token and does not throw. Nothing is sent with such a credential. A hosted read that is handed it fails as unavailable, and a Reviews call fails as missing credentials. `ForConnection` does not return `ProviderCredential.Anonymous` there, because a read would then go out as a public read without the decision of the policy. No hosted read and no GitHub request of Reviews asks the synchronous members of such a policy. The Azure DevOps connector and its settings page ask only `ForHost` and `IsConfigured`, so they go by a token that the host configures for Azure DevOps.
+
+The access says what the request does, so a policy can issue a credential that permits that and nothing more. A read never asks for the access of a write.
+
+| Access | Requests |
+| --- | --- |
+| `Discover` | List repository candidates, resolve a repository identity by name or by native ID, list the repositories of an account, read who an issue target is |
+| `Code` | Read branches, commits, trees and files of one repository |
+| `Reviews` | Read pull requests with their commits, files, reviews, checks and branch rules |
+| `Comment` | Post, answer, edit or delete a pull request comment |
+| `Issue` | Open an issue |
+| `WorkItems` | Read Azure DevOps work items |
+| `Runs` | Read pipeline runs. No request of this repository asks for it yet. |
+
+A policy creates a credential with one of three factories. The token goes in and no public member returns it, and its text form names the provider, the grant and a state only.
+
+```csharp
+public sealed class ConnectionCredentials(IConnectionTokens tokens) : IProviderCredentials
+{
+    public async ValueTask<ProviderCredential> ForConnectionAsync(ProviderCredentialRequest request, CancellationToken cancellationToken)
+    {
+        string? token = await tokens.IssueAsync(request.Connection.Id, request.Access, request.NativeRepositoryIds, cancellationToken);
+        return token is null
+            ? ProviderCredential.Anonymous(request.Connection.Provider)
+            : ProviderCredential.Installation(request.Connection.Provider, token);
+    }
+
+    public async ValueTask<ProviderCredential> ForOriginAsync(ProviderOriginCredentialRequest request, CancellationToken cancellationToken)
+    {
+        string? token = await tokens.IssueAsync(request.Origin, request.Access, cancellationToken);
+        return token is null
+            ? throw WorkspaceProviderException.NotFound("This repository has no connection in the workspace.")
+            : ProviderCredential.Installation(request.Provider, token);
+    }
+
+    public void Refused(ProviderCredential credential) => tokens.Drop(credential);
+
+    public ProviderCredential ForHost(string provider) => ProviderCredential.PersonalToken(provider, ProviderGrant.Host, null);
+    public ProviderCredential ForConnection(WorkspaceProviderConnection connection) => ProviderCredential.PersonalToken(connection.Provider, ProviderGrant.Host, null);
+    public bool IsConfigured(string provider) => false;
+}
+```
+
+- `ProviderCredential.PersonalToken` carries a token that a person or an operator configured, under the grant the policy names. `ProviderCredential.Installation` carries a short-lived token that the provider issued to the host for one installation of its application, under the workspace grant. It refuses an empty token, because a workspace credential without a token is a public read. `ProviderCredential.Anonymous` is that public read.
+- A hosted read sends a credential only when it names the provider of the connection under the workspace grant. A Reviews call sends a credential only when it names GitHub and carries a token, under the grant the policy chose.
+- GitHub lists repository candidates from `installation/repositories` with an installation credential and from `user/repos` with a personal token. A list never joins pages of both. The route of an installation announces its number of repositories, and a list that ends with fewer fails as incomplete instead of being shown as complete.
+- A policy that cannot issue a credential throws `WorkspaceProviderException` with a message that is safe to show. A hosted read fails with that exception. A Reviews call fails as unavailable for `WorkspaceProviderException.Unavailable` and as missing credentials otherwise, with the same message. Nothing is sent in either case.
+- The wait of `ForConnectionAsync` ends with the caller's cancellation and lies outside the 10 seconds of the hosted read. The wait of `ForOriginAsync` counts against the 100 seconds of its Reviews operation.
+- Obtaining a token from a provider application, such as signing its request or finding its installation, is the work of the host. This repository holds none of it.
+
+[Hosted read requests](../tests/Epic.ContractTests/HostedCredentialRequestTests.cs), [Reviews call requests](../tests/Epic.Connectors.Tests/GitHubOriginCredentialTests.cs)
+
 ## Deadlines and retries
 
 Both providers use the same limits so a transient outage has a bounded cost. Each provider has one pipeline shared by Reviews, work-item access and hosted reads.
@@ -72,6 +137,7 @@ Both providers use the same limits so a transient outage has a bounded cost. Eac
 - The Azure DevOps transport leases SDK connections by admitted organization URL and credential fingerprint. It reads the current PAT while admitting the lease. A PAT rotation retires every connection using the old PAT across all organizations. An in-flight operation keeps its connection until it finishes.
 - Each deadline covers body consumption, including Azure DevOps SDK buffering. A replay-safe read can retry an interrupted or stalled body within the same operation budget. Malformed JSON is an invalid response. Each GitHub Reviews operation shares one budget across pages and related requests.
 - GitHub uses the status and headers of a throttled or transient read response even if its body is unreadable. A 503 with an advertised wait includes that delay in the failure message. [GitHub retry checks](../tests/Epic.Connectors.Tests/GitHubPullRequestTests.cs)
+- GitHub can report a secondary rate limit with a 403 that has no throttling header. Reviews calls and hosted reads then read at most 16 KiB of the answer and take a message that names a secondary rate limit as a throttle. The request fails as rate limited, is not sent again and is not reported to the policy as a refused credential. [Reviews checks](../tests/Epic.Connectors.Tests/GitHubOriginCredentialTests.cs), [hosted read checks](../tests/Epic.ContractTests/DesignerProviderTests.cs)
 - Workspace owns and disposes both HTTP pipelines. Provider requests use explicit grants and a keyed primary handler factory (`ProviderEndpoint`). Host-wide HTTP client defaults apply only to other clients. This keeps credentials and replay policy at the provider boundary.
 
 ## Hosted commit verification
@@ -96,3 +162,5 @@ Both providers use the same limits so a transient outage has a bounded cost. Eac
 - [Azure DevOps connection lifetime](../tests/Epic.Connectors.Tests/AdoTransportTests.cs)
 - [Credential grants](../tests/Epic.UnitTests/ProviderCredentialsTests.cs)
 - [GitHub transport grant and origin checks](../tests/Epic.Connectors.Tests/GitHubConnectorTests.cs)
+- [Credential requests of hosted reads](../tests/Epic.ContractTests/HostedCredentialRequestTests.cs)
+- [Credential requests of GitHub Reviews calls](../tests/Epic.Connectors.Tests/GitHubOriginCredentialTests.cs)

@@ -45,11 +45,15 @@ internal sealed class ReviewAgent(HttpClient client, string? apiKey, string mode
             """);
         var input = new
         {
-            intent.Question, intent.Context, check, source.Files,
+            intent.Question,
+            intent.Context,
+            check,
+            source.Files,
             location = claim is null ? null : new { claim.File, claim.Line },
             cases = rule == null ? null : new
             {
-                rule.Trigger, rule.ControlCase,
+                rule.Trigger,
+                rule.ControlCase,
                 outcomes = new[] { rule.Expected, rule.Observed, rule.ControlExpected }.Distinct().Order(StringComparer.Ordinal)
             }
         };
@@ -114,7 +118,10 @@ internal sealed class ReviewAgent(HttpClient client, string? apiKey, string mode
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         request.Content = JsonContent.Create(new
         {
-            model, store = false, instructions, input,
+            model,
+            store = false,
+            instructions,
+            input,
             text = new { format = new { type = "json_schema", name = "review", strict = true, schema } }
         });
         using HttpResponseMessage response = await client.SendAsync(request, token);

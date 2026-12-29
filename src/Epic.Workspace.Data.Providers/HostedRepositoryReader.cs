@@ -160,17 +160,8 @@ internal sealed class HostedRepositoryReader(Func<HostedProviderHttp> gitHub, Fu
             throw WorkspaceProviderException.Invalid("Use an HTTPS provider endpoint without credentials, a query, or a fragment.");
         }
 
-        if (provider == "GitHub" && address.Host == "github.com" && address.AbsolutePath == "/")
-        {
-            return new Uri("https://github.com/");
-        }
-
-        if (provider == "AzureDevOps" && AdoRepositoryAddress.NormalizeOrganizationEndpoint(address) is { } endpoint)
-        {
-            return endpoint;
-        }
-
-        throw WorkspaceProviderException.Invalid("Use https://github.com or an Azure DevOps Services organization.");
+        return HostedServiceAddress.Normalize(provider, address)
+            ?? throw WorkspaceProviderException.Invalid("Use https://github.com or an Azure DevOps Services organization.");
     }
 
     private static WorkspaceProviderConnection Normalize(WorkspaceProviderConnection connection) =>
