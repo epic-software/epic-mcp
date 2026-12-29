@@ -442,6 +442,38 @@ public sealed class ReviewsStorageContractTests : IDisposable
         await Assert.That((await store.Reviews.ListAsync(CatalogSeed.Workspace, Token)).Single()).IsEqualTo(new PullRequestReviewReference(CatalogSeed.Repository, locator));
     }
 
+    [Test, Property("Requirement", "labs-workspace-pull-requests")]
+    public async Task SelectForReviewAsync_CommitThatFails_AsksToTryAgainAndRetainsOnTheNextTry()
+    {
+        // Arrange
+        Store store = await Sut;
+        var target = new PullRequestRepository("github", "acme", "native-1");
+        var pullRequest = new PullRequest(target, 42, null, null, null, null, "Change", "open", false, null, null, null, null, Now);
+        // A deferred foreign key that a trigger violates makes the commit itself fail, after every statement succeeded.
+        await store.ExecuteAsync($"""
+            CREATE TABLE commit_probe (finding_id TEXT REFERENCES Findings(FindingId) DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER fail_commit AFTER INSERT ON WorkspacePullRequestReviews
+            BEGIN
+                INSERT INTO commit_probe VALUES ('absent');
+            END;
+            """);
+
+        // Act
+        Func<Task> act = () =>
+            store.Reviews.SelectForReviewAsync(CatalogSeed.Workspace, CatalogSeed.Repository, pullRequest, Token);
+
+        // Assert
+        ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.OutcomeUnknown);
+        // The page that shows this message offers a Try again button. An agent reads the same words.
+        await Assert.That(error.Message).IsEqualTo("The review outcome is uncertain. Try again to reconcile it.");
+        await Assert.That(await store.Reviews.ListAsync(CatalogSeed.Workspace, Token)).IsEmpty();
+        await store.ExecuteAsync($"DROP TRIGGER fail_commit");
+        await act();
+        await Assert.That(await store.Reviews.ListAsync(CatalogSeed.Workspace, Token)).HasSingleItem();
+    }
+
     [Test, Property("Requirement", "review-stored-formats")]
     public async Task FlagStates_AreStoredUnderTheirFrozenNames()
     {

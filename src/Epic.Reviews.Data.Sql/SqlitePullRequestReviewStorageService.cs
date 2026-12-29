@@ -17,7 +17,7 @@ namespace Epic.Reviews.Data.Sql;
 public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog,
     IWorkspaceRepositoryAssignments assignments) : IPullRequestReviewStorageService
 {
-    private const string UncertainRetention = "The review outcome is uncertain. Choose Review again to reconcile it.";
+    private const string UncertainRetention = "The review outcome is uncertain. Try again to reconcile it.";
 
     /// <inheritdoc/>
     public Task<PullRequestReviewReference[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken) => unitOfWork.ReadAsync(

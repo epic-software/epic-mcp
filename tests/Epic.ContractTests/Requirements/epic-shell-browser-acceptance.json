@@ -46,7 +46,7 @@
     },
     "workspace-repositories-browser-pull-request-list": {
       "suite": "browser",
-      "description": "A pull request title opens the pull request like Review does, by pointer or keyboard. The title of a saved pull request is a link that can also open in another tab. The title of a new pull request is a button, because Review saves the pull request before its page can load. While review status is unavailable, the title is plain text. The hover underline of a title stays inside the two lines that clip it."
+      "description": "The button on a pull request reads Start review until Epic has saved the pull request, and Continue review from then on. A pull request title opens the pull request like that button does, by pointer or keyboard. The title of a saved pull request is a link that can also open in another tab. The title of a new pull request is a button, because Start review saves the pull request before its page can load. While review status is unavailable, the button is disabled and the title is plain text. The hover underline of a title stays inside the two lines that clip it."
     },
     "epic-shell-browser-recent-workspace": {
       "suite": "browser",

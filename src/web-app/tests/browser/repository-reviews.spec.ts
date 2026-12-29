@@ -15,12 +15,11 @@ test("a repository retry shows its progress until the catalog answers", async ({
   await expect(repository.getByRole("button", { name: /^Try/ })).toHaveCount(0)
 })
 
-test("Review retains the selected remote pull request before opening its detail", async ({ page }) => {
+test("Start review retains the selected remote pull request before opening its detail", async ({ page }) => {
   const route = encodeURIComponent("#/workspace/repositories/pull-requests")
   await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&page=" + route)
   const app = page.frameLocator("iframe")
-  // The seeded pull request is titled Review, so its title is a second button with that name.
-  await app.locator('[data-slot="card-footer"]').getByRole("button", { name: "Review", exact: true }).click()
+  await app.getByRole("button", { name: "Start review", exact: true }).click()
   await expect(page.locator("html")).toHaveAttribute("data-reviewed-pull", /external:reviews\/42/)
   await expect(app.getByText("Retained pull request").first()).toBeVisible()
 })
@@ -31,7 +30,7 @@ for (const saved of [false, true]) test(`a ${saved ? "saved" : "new"} pull reque
   const route = encodeURIComponent("#/workspace/repositories/pull-requests")
   await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull" + (saved ? "&savedPull" : "") + "&page=" + route)
   const app = page.frameLocator("iframe")
-  await expect(app.locator('[data-slot="card-footer"]').getByRole("button", { name: saved ? "Open review" : "Review", exact: true })).toBeEnabled()
+  await expect(app.getByRole("button", { name: saved ? "Continue review" : "Start review", exact: true })).toBeEnabled()
   const heading = app.getByRole("heading", { name: "Review", exact: true })
   // A new pull request is retained before its page opens, so only a saved one offers a link for another tab.
   await expect(heading.getByRole("link")).toHaveCount(saved ? 1 : 0)
@@ -65,7 +64,7 @@ test("a pull request title is plain text while its review status is unavailable"
   const route = encodeURIComponent("#/workspace/repositories/pull-requests")
   await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&reviewStatusError&page=" + route)
   const app = page.frameLocator("iframe")
-  await expect(app.getByRole("button", { name: "Review", exact: true })).toBeDisabled()
+  await expect(app.getByRole("button", { name: "Start review", exact: true })).toBeDisabled()
   const title = app.getByRole("heading", { name: "Review", exact: true })
   await expect(title).toBeVisible()
   await expect(title.getByRole("link")).toHaveCount(0)
