@@ -2129,6 +2129,105 @@ test("a Finding with a PR and no GitHub link shows comments and keeps the source
   await expect(record.getByText(/Accepted Flag/)).toHaveCount(0)
 })
 
+test("the app reports its open page to the host and starts on the page in its address", { tag: "@requirement:epic-shell-browser-reload-page" }, async ({ page }) => {
+  await page.goto(`${reviewsRoute}&page=${encodeURIComponent("#/workspace/review/flags")}`)
+  const app = page.frameLocator("iframe")
+  const reported = page.locator("body")
+  await expect(app.getByRole("tab", { name: /^Flags/ })).toHaveAttribute("aria-selected", "true")
+  await expect(reported).toHaveAttribute("data-reported-page", "#/workspace/review/flags")
+  await app.getByRole("link", { name: "Changes", exact: true }).click()
+  await expect(reported).toHaveAttribute("data-reported-page", /^#\/workspace\/changes/)
+})
+
+test("the first launch opens the page in its address in that page's module, and a later launch opens its own", { tag: "@requirement:epic-shell-browser-reload-page" }, async ({ page }) => {
+  const reported = page.locator("body")
+  await page.goto(`${reviewsRoute}&views=workspace,designer&page=${encodeURIComponent("#/designer")}`)
+  await expect(reported).toHaveAttribute("data-reported-page", "#/designer")
+  await page.evaluate(() => window.dispatchEvent(new Event("relaunch")))
+  await expect(reported).toHaveAttribute("data-reported-page", /^#\/workspace\//)
+
+  // A page of a module that is not enabled opens the launched module, not the first enabled one.
+  await page.goto(`/epic-app.html?view=index&views=workspace,index&page=${encodeURIComponent("#/designer")}`)
+  await expect(reported).toHaveAttribute("data-reported-page", /^#\/index/)
+})
+
+/** The host asks for a page, as the browser launcher does for a page typed into its address. Resolves once the app has handled it. */
+const askForPage = (page: Page, hash: string) => page.evaluate(detail => new Promise<void>(resolve => {
+  window.addEventListener("page-asked", () => resolve(), { once: true })
+  window.dispatchEvent(new CustomEvent("open-page", { detail }))
+}), hash)
+
+test("a page the host asks for takes the exit of a page link out of a Reviews comment", { tag: "@requirement:epic-shell-browser-reload-page" }, async ({ page }) => {
+  await page.goto(`${reviewsRoute}&views=workspace,index&findingDraft`)
+  const app = page.frameLocator("iframe")
+  const reported = page.locator("body")
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  const comment = app.getByRole("textbox", { name: "Comment text" })
+  await app.getByRole("button", { name: "Comment FND-1", exact: true }).click()
+  await app.getByRole("button", { name: "Edit comment", exact: true }).click()
+  await comment.fill("Unsent review comment")
+
+  // A page of a module that is not enabled, or of none, shows as not found in place of the draft, so it asks too.
+  for (const asked of ["#/workspace/changes", "#/designer", "#/nowhere"]) {
+    await askForPage(page, asked)
+    await expect(guard).toContainText("Leaving this page discards the open draft in Reviews comment.")
+    await guard.getByRole("button", { name: "Keep drafts" }).click()
+    await expect(guard).toHaveCount(0)
+    await expect(comment).toHaveValue("Unsent review comment")
+    await expect(reported).toHaveAttribute("data-reported-page", "#/workspace/review")
+  }
+
+  // Another module keeps the draft, so its page opens at once and the open question goes away. The second round visits both again.
+  for (let round = 0; round < 2; round++) {
+    await askForPage(page, "#/workspace/changes")
+    await expect(guard).toBeVisible()
+    await askForPage(page, "#/index")
+    await expect(reported).toHaveAttribute("data-reported-page", "#/index")
+    await expect(guard).toHaveCount(0)
+    await askForPage(page, "#/workspace/review")
+    await expect(comment).toHaveValue("Unsent review comment")
+  }
+
+  // The question of a workspace switch goes first.
+  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  await app.getByRole("option", { name: /^Alpha\b/ }).click()
+  await expect(guard).toContainText("Switching workspaces")
+  await askForPage(page, "#/workspace/changes")
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  await expect(guard).toHaveCount(0)
+  await expect(comment).toHaveValue("Unsent review comment")
+
+  // The last page of several in a row opens.
+  await askForPage(page, "#/workspace/settings")
+  await askForPage(page, "#/workspace/changes")
+  await guard.getByRole("button", { name: "Discard drafts" }).click()
+  await expect(reported).toHaveAttribute("data-reported-page", "#/workspace/changes")
+  await askForPage(page, "#/workspace/review")
+  await expect(app.getByRole("button", { name: "Comment FND-1", exact: true })).toBeVisible()
+  await expect(comment).toHaveCount(0)
+})
+
+test("the page that is open stays as it is when the host asks for it", { tag: "@requirement:epic-shell-browser-reload-page" }, async ({ page }) => {
+  await page.goto(`${reviewsRoute}&page=${encodeURIComponent("#/workspace/review")}`)
+  const app = page.frameLocator("iframe")
+  await app.getByRole("link", { name: "Settings", exact: true }).click()
+  await expect(page.locator("body")).toHaveAttribute("data-reported-page", "#/workspace/settings")
+  // A link to Settings on Settings is the way back to the page before it.
+  await askForPage(page, "#/workspace/settings")
+  expect(await app.locator("body").evaluate(body => body.ownerDocument.location.hash)).toBe("#/workspace/settings")
+})
+
+test("a page the host asks for before the launch opens in its own module", { tag: "@requirement:epic-shell-browser-reload-page" }, async ({ page }) => {
+  const reported = page.locator("body")
+  await page.goto(`${reviewsRoute}&views=workspace,index&holdEntry&page=${encodeURIComponent("#/workspace/changes")}`)
+  await expect(reported).toHaveAttribute("data-reported-page", "#/workspace/changes")
+  await askForPage(page, "#/index")
+  await expect(reported).toHaveAttribute("data-reported-page", "#/index")
+  await page.evaluate(() => window.dispatchEvent(new Event("release-entry")))
+  await expect(page.frameLocator("iframe").getByRole("button", { name: "Create index" })).toBeVisible()
+  await expect(reported).toHaveAttribute("data-reported-page", "#/index")
+})
+
 test("a Finding opened from a scrolled list starts at the top and keeps its record navigation in view", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 })
   await page.goto(`${reviewsRoute}&findingDraft&page=${encodeURIComponent("#/workspace/review")}`)
