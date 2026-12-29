@@ -61,7 +61,8 @@
 .epic-workspace-nav, .epic-destinations {
   color-scheme: dark;
   color: white;
-  background: #10141b;
+  --nav-background: #080f17;
+  background: var(--nav-background);
   font: 14px/1.5 "Segoe UI", Arial, Helvetica, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -72,7 +73,20 @@
   gap: 12px;
   height: 68px;
   padding-inline: 22px;
-  border-bottom: 1px solid #ffffff1a;
+  position: relative;
+  isolation: isolate;
+  /* Keep the landing page glow behind the translucent bar even on light workspaces. */
+  background-image: radial-gradient(ellipse 70% 60% at 50% 0, #162b4259, transparent 80%);
+  background-size: 100% 1200px;
+}
+.epic-workspace-nav::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--nav-background) 82%, transparent);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid color-mix(in srgb, #26384b 70%, transparent);
 }
 .epic-workspace-nav :is(.epic-start, .epic-actions, [data-menus]) {
   display: flex;
