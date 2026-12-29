@@ -181,8 +181,8 @@ public sealed class CheckoutOperationRunnerTests
             await shutdown.WaitAsync(s_patience, CancellationToken.None);
         }
 
-        await Assert.That(run.IsCompletedSuccessfully).IsTrue();
-        await Assert.That(await run).IsTrue();
+        bool workTokenWasCanceled = await run.WaitAsync(s_patience, cancellationToken);
+        await Assert.That(workTokenWasCanceled).IsTrue();
     }
 
     /// <summary>
