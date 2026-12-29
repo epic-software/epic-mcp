@@ -1,9 +1,12 @@
 import assert from "node:assert/strict"
+import { execFile } from "node:child_process"
 import { mkdtemp, rm, rmdir, unlink, writeFile } from "node:fs/promises"
 import { request, type IncomingHttpHeaders } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { fileURLToPath } from "node:url"
+import { promisify } from "node:util"
 
 import { startMcpApp } from "../../../scripts/browser/start-mcp-app.mts"
 
@@ -200,6 +203,32 @@ for (const module of ["workspace", "index"]) {
     })
 }
 
+// Runs the real start-workspace.mjs; only the module that starts the host is replaced, to print the selection it would get.
+async function selectedModules(view: string, configured: string) {
+  const stub = "export const startMcpApp = async options => console.log(JSON.stringify(options.modules))"
+  const preload = `import { registerHooks } from "node:module"
+registerHooks({ load: (url, context, next) => url.endsWith("/start-mcp-app.mts")
+  ? { format: "module", source: ${JSON.stringify(stub)}, shortCircuit: true } : next(url, context) })`
+  const { stdout } = await promisify(execFile)(process.execPath, ["--import", "data:text/javascript," + encodeURIComponent(preload),
+    fileURLToPath(new URL("../start-workspace.mjs", import.meta.url)), "Epic.Mcp.Host.dll", view],
+  { env: { ...process.env, MCP_MODULES: configured }, timeout: 30_000 })
+  return JSON.parse(stdout) as string
+}
+
+for (const [view, configured, expected] of [
+  ["workspace", "index", "index,workspace"],
+  ["workspace", "designer", "designer,workspace"],
+  ["workspace", " index , workspace-catalog ", "index , workspace-catalog,workspace"],
+  ["workspace", "", "workspace"],
+  ["workspace", "reviews,workspace-catalog", "reviews,workspace-catalog"],
+  ["workspace", "index, reviews, workspace-catalog", "index, reviews, workspace-catalog"],
+  ["workspace", "index, workspace", "index, workspace"],
+  ["index", "reviews,workspace-catalog", "reviews,workspace-catalog,index"],
+] as const) {
+  test(`the ${view} command includes its view when MCP_MODULES is ${JSON.stringify(configured)}`, async () => {
+    assert.equal(await selectedModules(view, configured), expected)
+  })
+}
 
 for (const restriction of [undefined, "", "11111111-1111-1111-1111-111111111111",
   "11111111-1111-1111-1111-111111111111,22222222-2222-2222-2222-222222222222"]) {

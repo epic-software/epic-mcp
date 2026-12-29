@@ -7,7 +7,9 @@ const view = process.argv[3] ?? "workspace"
 const designer = view === "designer"
 const context = process.env.EPIC_WORKSPACE_CONTEXT ? { context: JSON.parse(process.env.EPIC_WORKSPACE_CONTEXT) } : {}
 const configuredModules = process.env.MCP_MODULES ?? (view === "workspace" ? "reviews,workspace-catalog" : view)
-const modules = (view === "index" || designer) && !configuredModules.split(",").some(module => module.trim() === view)
+// Reviews is part of the Workspace view, so selecting either one enables that view.
+const enabledBy = view === "workspace" ? ["workspace", "reviews"] : [view]
+const modules = !configuredModules.split(",").some(module => enabledBy.includes(module.trim()))
   ? [configuredModules.trim(), view].filter(Boolean).join(",")
   : configuredModules
 const launch = { name: "epic_open", arguments: { module: view, ...context } }
