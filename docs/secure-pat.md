@@ -1,6 +1,6 @@
 # Store provider tokens in macOS Keychain
 
-Epic reads provider tokens from the host process environment. On macOS, you can use a launcher to read a token from Keychain and pass it to Epic. This keeps that token out of the launcher file and client configuration. For Windows and Linux, see [Codex CLI setup](provider-access.md#codex-cli-on-windows-and-linux).
+Epic reads provider tokens from the host process environment. On macOS, you can use a launcher to read a token from Keychain and pass it to Epic. This keeps that token out of the launcher file and client configuration. For Windows and Linux, see [terminal setup](provider-access.md#terminal-setup-on-windows-and-linux).
 
 Start with an existing Epic stdio registration. This example uses an Azure DevOps PAT. For GitHub, use `EPIC_GITHUB_TOKEN` in the launcher and `epic-github-token` as the Keychain item name in each command. See [provider access](provider-access.md) for token scopes.
 
@@ -53,11 +53,12 @@ Start with an existing Epic stdio registration. This example uses an Azure DevOp
    env = { MCP_MODULES = "reviews,workspace-catalog", EPIC_DATABASE = "/Users/sam/.epic/epic.db" }
    ```
 
-   After putting `/usr/local/share/dotnet/dotnet` in the launcher's `exec` line, change only the command in this example.
+   After putting `/usr/local/share/dotnet/dotnet` in the launcher's `exec` line, change the command as shown below. Keychain may ask for permission at every launch before Epic can respond. If you need longer than [Codex’s default 10 seconds](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), allow 60 seconds with the optional timeout shown here.
 
    ```toml
    [mcp_servers.epic]
    command = "/Users/sam/.epic/launch-mcp"
+   startup_timeout_sec = 60
    args = ["/Users/sam/Epic/Epic.Mcp.Host.dll"]
    env = { MCP_MODULES = "reviews,workspace-catalog", EPIC_DATABASE = "/Users/sam/.epic/epic.db" }
    ```
@@ -85,7 +86,7 @@ Restart your client and [verify provider access](provider-access.md#verify-provi
 
 ## Upgrade a packaged host
 
-After a [macOS package update](macos-package.md), keep the client’s `command` pointing to the launcher. Put the new `Epic.Mcp.Host` path in the launcher’s `exec` line instead. Restart the client and repeat the [private provider check](provider-access.md#verify-provider-access).
+Keep the client’s `command` pointing to the launcher. Installer updates keep the same `current` path. When you [update a manual archive](install/manage.md#update-a-manual-archive), change the `Epic.Mcp.Host` path in the launcher’s `exec` line and set `EPIC_DATABASE` in each registration to the prepared copy. Restart the client and repeat the [private provider check](provider-access.md#verify-provider-access).
 
 ## Rotate an existing token
 

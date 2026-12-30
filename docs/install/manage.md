@@ -52,7 +52,9 @@ Run the commands once per source database. Each run creates a fresh destination 
 )
 ```
 
-After both commands succeed, point every client that shared the source database at the new executable and set `EPIC_DATABASE` to the same prepared copy. Confirm a known workspace is still there. Keep the original database and executable together for rollback.
+After both commands succeed, set `EPIC_DATABASE` to the same prepared copy in every client that shared the source database. Point each client at the new executable. If you use the [macOS Keychain launcher](../secure-pat.md#upgrade-a-packaged-host), keep the launcher as the client command and update its `exec` line instead.
+
+Confirm a known workspace is still there. With the launcher, also [verify private provider access](../provider-access.md#verify-provider-access). Keep the original database and executable together for rollback.
 
 ## Roll back
 
