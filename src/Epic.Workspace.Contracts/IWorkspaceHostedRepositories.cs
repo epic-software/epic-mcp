@@ -6,7 +6,8 @@ namespace Epic.Workspace.Contracts;
 /// <remarks>
 /// <para>
 /// A connection is sent a host credential only when the operator approved its endpoint for its workspace.
-/// Every other read is anonymous. Each failure is a <see cref="WorkspaceProviderException"/> whose
+/// Every other read is anonymous, which reads a public repository of GitHub and nothing of Azure DevOps.
+/// Each failure is a <see cref="WorkspaceProviderException"/> whose
 /// <see cref="WorkspaceProviderException.Failure"/> tells a caller's mistake from hidden content and from
 /// a provider that could not answer. For the last, <see cref="WorkspaceProviderException.Reason"/> says why and
 /// <see cref="WorkspaceProviderException.RetryAfter"/> holds the wait, when there is one.
