@@ -85,7 +85,7 @@ public sealed class PullRequestReviews(IWorkspaceRepositoryAssignments catalog, 
         RepositoryCheckout checkout = Resolve(workspaceId, repositoryId, cancellationToken);
         if (!await store.IsRetainedAsync(workspaceId, repositoryId, identity, cancellationToken))
         {
-            throw new PullRequestAccessException("Choose Review on the repository page before opening this pull request.");
+            throw new PullRequestAccessException("Choose Start review on the Pull requests page before opening this pull request.");
         }
 
         string origin = await origins.GetOriginAsync(checkout.CheckoutPath, cancellationToken);

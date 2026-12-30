@@ -58,7 +58,7 @@ function PullRequestReviewCard({ pull, href, onReview, openLink, reviewsAvailabl
             : pull.isLocal ? <Button asChild variant="link" className={titleControl}>
               <a href={href} onClick={followPage(() => onReview(pull), href)}>{titleText}</a>
             </Button>
-            // A new pull request opens only after Review retains it, so its title cannot open in another tab.
+            // A new pull request opens only after Start review retains it, so its title cannot open in another tab.
             : <Button type="button" variant="link" className={titleControl} onClick={() => onReview(pull)}>{titleText}</Button>}
         </h3>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -91,7 +91,7 @@ function PullRequestReviewCard({ pull, href, onReview, openLink, reviewsAvailabl
     </CardContent>
     <CardFooter className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t px-0 text-xs [.border-t]:pt-3 text-muted-foreground">
       <p className="flex items-center gap-1.5"><Clock3 aria-hidden="true" className="size-3.5 shrink-0" />Observed <time dateTime={pull.observedAtUtc}>{formatReviewDate(pull.observedAtUtc)}</time> UTC</p>
-      <Button size="sm" className="ml-auto" disabled={!reviewsAvailable} onClick={() => onReview(pull)}>{pull.isLocal ? "Open review" : "Review"}</Button>
+      <Button size="sm" className="ml-auto" disabled={!reviewsAvailable} onClick={() => onReview(pull)}>{pull.isLocal ? "Continue review" : "Start review"}</Button>
     </CardFooter>
   </Card>
 }

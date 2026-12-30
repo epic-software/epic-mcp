@@ -35,7 +35,7 @@ test("the Flags page keeps its scrollbar and layout while a filter or view menu 
 test("the Pull requests page keeps its scrollbar and layout while its filter is open", requirement, async ({ page }) => {
   await page.goto(`/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&page=${encodeURIComponent("#/workspace/repositories/pull-requests")}`)
   const app = page.frameLocator("iframe")
-  await expect(app.locator('[data-slot="card-footer"]').getByRole("button", { name: "Review", exact: true })).toBeVisible()
+  await expect(app.getByRole("button", { name: "Start review", exact: true })).toBeVisible()
   const frame = page.frames().find(item => item !== page.mainFrame())
   if (!frame) throw new Error("The Epic frame is missing.")
   const before = await layout(frame)

@@ -85,6 +85,24 @@ public sealed class PullRequestReviewTests
     }
 
     [Test]
+    public async Task DetailAsync_PullRequestIsNotRetained_NamesTheButtonThatRetainsIt(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var workspace = Guid.NewGuid();
+        var checkout = new RepositoryCheckout(workspace, "Team", Guid.NewGuid(), "Orders", "orders", "/orders");
+        var identity = new PullRequestLocatorDto(new("ado", "team", "orders"), "number:42");
+        _catalog.ListRepositories(workspace, WorkspaceCatalogScope.OrganizationId, cancellationToken).Returns([checkout]);
+        _store.IsRetainedAsync(workspace, checkout.RepositoryId, identity, cancellationToken).Returns(false);
+
+        // Act
+        Func<Task> read = () => Sut.DetailAsync(workspace, checkout.RepositoryId, identity, cancellationToken);
+
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(read).ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(failure.Message).IsEqualTo("Choose Start review on the Pull requests page before opening this pull request.");
+    }
+
+    [Test]
     public async Task DetailAsync_CatalogIsUnavailable_ReportsReviewStorageFailure(CancellationToken cancellationToken)
     {
         // Arrange
