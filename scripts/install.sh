@@ -68,6 +68,63 @@ print(expected)
 PYTHON
 }
 
+runtime_root=
+runtime_key=
+ensure_shared_runtime() {
+  package_dir=$1
+  marker=$package_dir/ASP.NET-CORE-RUNTIME
+  [ -f "$marker" ] || return 0
+  required_runtime=$(cat "$marker")
+  [ "$required_runtime" = 11.0 ] || { echo "Unsupported runtime requirement: $required_runtime." >&2; return 1; }
+
+  case "$rid" in
+    linux-x64) runtime_key=DOTNET_ROOT_X64; runtime_root=${DOTNET_ROOT_X64:-} ;;
+    osx-arm64) runtime_key=DOTNET_ROOT_ARM64; runtime_root=${DOTNET_ROOT_ARM64:-} ;;
+  esac
+  override=$runtime_key
+  if [ -z "$runtime_root" ]; then
+    override=DOTNET_ROOT
+    runtime_root=${DOTNET_ROOT:-}
+  fi
+
+  # Ask the apphost, not a dotnet executable on PATH: it may resolve a different runtime.
+  probe=$package_dir/Epic.Database.Migrations
+  if diagnostic=$("$probe" --check-runtime 2>&1); then return 0; else status=$?; fi
+  # The .NET apphost uses 131 for a missing host library and 150 for a missing framework.
+  case "$status" in
+    131|150) ;;
+    *) printf 'Epic could not start: %s\n' "$diagnostic" >&2; return 1 ;;
+  esac
+
+  package=aspnetcore-runtime-11.0
+  manual="Install the ${rid#*-} ASP.NET Core Runtime 11 and run this installer again: https://dotnet.microsoft.com/download/dotnet/11.0"
+  if [ -n "$runtime_root" ]; then
+    printf 'Update or clear %s=%s before retrying. It can override the system runtime.\nIf the runtime is still missing: %s\n' "$override" "$runtime_root" "$manual" >&2
+    return 1
+  fi
+  if [ "$rid" != linux-x64 ] || [ "$interactive" -ne 1 ] ||
+     ! command -v apt-get >/dev/null 2>&1 ||
+     ! command -v apt-cache >/dev/null 2>&1 || ! apt-cache show "$package" >/dev/null 2>&1; then
+    printf '%s\n' "$manual" >&2
+    return 1
+  fi
+  printf 'Epic needs ASP.NET Core Runtime 11. Install it with apt? [y/N] '
+  IFS= read -r answer || answer=
+  case "$answer" in
+    y|Y|yes|YES) ;;
+    *) printf '%s\n' "$manual" >&2; return 1 ;;
+  esac
+  if [ "$(id -u)" -eq 0 ]; then
+    apt-get install "$package" || { printf '%s\n' "$manual" >&2; return 1; }
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo apt-get install "$package" || { printf '%s\n' "$manual" >&2; return 1; }
+  else
+    printf '%s\n' "$manual" >&2
+    return 1
+  fi
+  "$probe" --check-runtime || { printf '%s\n' "$manual" >&2; return 1; }
+}
+
 version=
 beta=0
 client=
@@ -241,6 +298,7 @@ same_database() {
 }
 
 if [ -f "$current/VERSION" ] && [ "$(tr -d '\r\n' < "$current/VERSION")" = "$version" ] && same_database; then
+  ensure_shared_runtime "$current"
   printf 'Already installed: %s\n' "$version"
 else
   printf '[2/4] Downloading and verifying %s...\n' "$version"
@@ -276,6 +334,7 @@ else
     [ -f "$contents/Epic.Modules.$module.dll" ] || { echo "Invalid release bundle: missing $module module." >&2; exit 1; }
   done
   chmod u+x "$contents/Epic.Mcp.Host" "$contents/Epic.Database.Migrations"
+  ensure_shared_runtime "$contents"
   printf '%s\r\n' "$version" > "$contents/VERSION"
   printf '%s\r\n' "$database" > "$contents/DATABASE"
   echo '[3/4] Preparing a database copy. Stop all clients using Epic before updating.'
@@ -311,6 +370,9 @@ done
 # Client tools run below with the caller's own umask.
 umask "$user_umask"
 printf 'Database: %s\n' "$database"
+if [ -n "$runtime_root" ]; then
+  printf 'For existing Epic entries, set %s=%s and restart the client.\n' "$runtime_key" "$runtime_root"
+fi
 modules=reviews,index,workspace-catalog
 host=$current/Epic.Mcp.Host
 clients=$client
@@ -355,9 +417,11 @@ print_command() {
 }
 
 for client in $clients; do
+  set -- --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules"
+  if [ -n "$runtime_root" ]; then set -- "$@" --env "$runtime_key=$runtime_root"; fi
   case "$client" in
     codex)
-      set -- mcp add epic --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules" -- "$host"
+      set -- mcp add epic "$@" -- "$host"
       show_command=1
       if [ -n "${codex_cli:-}" ]; then
         # Codex add can replace an entry. Proceed only on the CLI's specific missing-server result.
@@ -376,7 +440,7 @@ for client in $clients; do
       fi
       ;;
     claude)
-      set -- mcp add --scope user --transport stdio epic --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules" -- "$host"
+      set -- mcp add --scope user --transport stdio epic "$@" -- "$host"
       # Claude Code rejects duplicate names in the requested scope.
       if [ -z "${claude_cli:-}" ] || ! "$claude_cli" "$@" </dev/null; then
         echo 'Register with Claude Code (user scope). If epic already exists, review it with: claude mcp get epic'
@@ -389,7 +453,7 @@ for client in $clients; do
       else
         setup_junie=no
       fi
-      python3 - "$database" "$modules" "$host" "$setup_junie" <<'PYTHON'
+      python3 - "$database" "$modules" "$host" "$setup_junie" "$runtime_key" "$runtime_root" <<'PYTHON'
 import json
 import os
 from pathlib import Path
@@ -397,8 +461,11 @@ import stat
 import sys
 import tempfile
 
-database, modules, host, setup = sys.argv[1:]
+database, modules, host, setup, runtime_key, runtime_root = sys.argv[1:]
 server = {"command": host, "args": [], "env": {"EPIC_DATABASE": database, "MCP_MODULES": modules}}
+
+if runtime_root:
+    server["env"][runtime_key] = runtime_root
 
 def unique_keys(pairs):
     result = {}
