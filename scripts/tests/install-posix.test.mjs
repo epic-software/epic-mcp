@@ -64,7 +64,7 @@ const generateKey = () => generateKeyPairSync("rsa", { modulusLength: 3072 })
 const [oldKey, releaseKey, foreignKey] = [generateKey(), generateKey(), generateKey()]
 const fixtureKey = key => key.privateKey.export({ type: "pkcs8", format: "pem" })
 const state = { version: "v0.0.1", bundle, hash: "", signingKey: fixtureKey(releaseKey) }
-const env = { ...process.env, EPIC_FIXTURE_ROOT: root, HOME: posix(root), XDG_DATA_HOME: posix(localData), EPIC_DATABASE: posix(database),
+const env = { ...process.env, EPIC_FIXTURE_ROOT: root, HOME: posix(root), ZDOTDIR: undefined, XDG_DATA_HOME: posix(localData), EPIC_DATABASE: posix(database),
   CODEX_HOME: posix(join(root, ".codex")), JUNIE_HOME: posix(join(root, ".junie")), CLAUDE_CONFIG_DIR: posix(root),
   OS_NAME: process.platform === "darwin" ? "Darwin" : "Linux", OS_ARCH: process.arch === "arm64" ? "arm64" : "x86_64" }
 const rolloutInstaller = readFileSync(join(repository, "scripts/install.sh"), "utf8").replaceAll("\r", "")
@@ -315,6 +315,9 @@ try {
     assert(message.includes(`Use ${quote(binCommand)} dashboard.`))
 
     const launcher = readFileSync(binCommand)
+    writeFileSync(binCommand, launcher.toString().replace("# Epic MCP managed launcher\n", "").replace(" --epic-cli", ""))
+    run({}, undefined, ["--client", "skip"])
+    assert.deepEqual(readFileSync(binCommand), launcher)
     writeFileSync(binCommand, "# unrelated command\n")
     const fallback = run({}, undefined, ["--client", "skip"])
     assert.match(fallback, /An existing command is already at/)

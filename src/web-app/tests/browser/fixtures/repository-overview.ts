@@ -2,6 +2,15 @@ import type { CheckoutOperation, RepositoryWorktree, WorkspaceRepositoryOverview
 import type { Tool } from "./fake-host"
 
 type Repository = WorkspaceRepositoryOverview["repositories"][number]
+export interface WorktreeGit {
+  headCommit: string | null
+  defaultBranch: boolean
+  failChanges: boolean
+  /** The tool whose replies wait until the test names another one. */
+  hold?: string
+  /** What the worktree list reports instead of the usual row. */
+  row?: Partial<RepositoryWorktree>
+}
 const sections = { baseRef: "origin/main", truncated: false }
 const worktree = (id: string, branch: string | null, placement: RepositoryWorktree["placement"]): RepositoryWorktree => ({
   id, branch, placement, missing: false, changedFiles: 3, addedLines: 5, deletedLines: 2, commitsAhead: 1,
@@ -38,8 +47,21 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
   let polls = 0
   let failNext = true
   let failCatalog = params.has("failFirstCheckoutCatalog")
+  // What Git reports for the outside worktree. A test changes it while the app runs, and can fail or hold a read:
+  // a strict-mode remount repeats the first read, so both last until the test changes them again.
+  const git: WorktreeGit = { headCommit: "1234567890", defaultBranch: true, failChanges: params.has("failWorktreeChanges") }
+  document.addEventListener("worktree-git", event => Object.assign(git, (event as CustomEvent<Partial<WorktreeGit>>).detail))
+  const comparisons: string[] = []
+  let worktreeReads = 0
   const mark = (key: string, value: unknown) => { document.documentElement.dataset[key] = JSON.stringify(value) }
   const reply = (structuredContent: Record<string, unknown>) => ({ content: [], structuredContent })
+  const failed = (text: string) => ({ isError: true, content: [{ type: "text" as const, text }] })
+  const held = async (tool: string) => {
+    while (git.hold === tool) {
+      mark("held", tool)
+      await new Promise(resolve => document.addEventListener("worktree-git", resolve, { once: true }))
+    }
+  }
   const checkScope = (args: Parameters<Tool>[0]) => {
     if (args?.workspaceId !== workspaceId) throw new Error("Repository call omitted its workspace scope.")
   }
@@ -86,20 +108,39 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
       repositories.push(repository("discovered"))
       return reply({ linked: ["discovered"], skipped: [] })
     },
-    repository_worktrees_list: args => {
+    repository_worktrees_list: async args => {
       checkScope(args)
       mark("includeOutside", args?.includeOutside)
+      mark("worktreeReads", ++worktreeReads)
+      await held("repository_worktrees_list")
       return reply({ ...sections, worktrees: (worktrees.get(String(args?.repositoryId)) ?? []).map(tree =>
+        tree.id === "worktree-outside" ? { ...tree, ...git.row } : tree).map(tree =>
         tree.placement === "outside" && args?.includeOutside === false
           ? { id: tree.id, branch: tree.branch, placement: tree.placement, missing: tree.missing, canForget: tree.canForget,
               forgetBlockedReason: tree.forgetBlockedReason } : tree) })
     },
-    repository_changes_list: args => {
+    repository_changes_list: async args => {
       checkScope(args)
       mark("changesCheckout", args)
-      const branch = [...worktrees.values()].flat().find(tree => tree.id === args?.worktreeId)?.branch ?? null
-      return reply({ branch, headCommit: "1234567890", baseRef: null, baseCommit: null, files: [],
+      comparisons.push(String(args?.comparison))
+      mark("comparisons", comparisons)
+      await held("repository_changes_list")
+      if (git.failChanges && args?.worktreeId) return failed("Git is busy in this worktree. Try again.")
+      if (git.headCommit === null && args?.comparison !== "workingTree") return failed("This branch has no commits to compare.")
+      if (!git.defaultBranch && args?.comparison === "againstMain") return failed("No locally known default branch is available. Fetch the branch or choose a commit.")
+      const tree = [...worktrees.values()].flat().find(tree => tree.id === args?.worktreeId)
+      const branch = (tree?.id === "worktree-outside" ? git.row?.branch : undefined) ?? tree?.branch ?? null
+      // The main checkout holds its two uncommitted files; every other worktree is clean.
+      const files = args?.worktreeId === "worktree-main" && (args?.comparison ?? "workingTree") === "workingTree"
+        ? [{ path: "README.md", layer: "unstaged", status: "modified" }, { path: "notes.md", layer: "unstaged", status: "untracked" }] : []
+      return reply({ branch, headCommit: git.headCommit, baseRef: null, baseCommit: null, files,
         comparison: args?.comparison ?? "workingTree", commit: args?.commit ?? null })
+    },
+    repository_commits_list: args => {
+      checkScope(args)
+      const sha = git.headCommit ?? ""
+      const head = { sha, shortSha: sha.slice(0, 7), subject: sha === "1234567890" ? "Show what each worktree holds" : "Move the head", author: "Example author", committedAt: "2026-12-07T10:00:00Z" }
+      return reply({ commits: args?.query === head.sha ? [head] : [] })
     },
     workspace_repository_candidates_list: args => {
       checkScope(args)
@@ -176,6 +217,8 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
         await new Promise<void>(resolve => document.addEventListener("release-pull-request-checkout", () => resolve(), { once: true }))
       }
       mark("pullRequestSettled", true)
+      const created = worktrees.get(String(args?.repositoryId))
+      if (created && !created.some(tree => tree.id === "worktree-pr-42")) created.push(worktree("worktree-pr-42", null, "managed"))
       return reply({ id: "worktree-pr-42" })
     },
   }

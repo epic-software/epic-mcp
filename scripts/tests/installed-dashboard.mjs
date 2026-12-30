@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync, spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
+import { request } from "node:http"
 import { createConnection } from "node:net"
 import { delimiter, dirname, join } from "node:path"
 import { createInterface } from "node:readline"
@@ -93,9 +94,32 @@ async function launch(env, expectedDatabase, mode) {
     const frame = await fetch(view, { signal })
     assert.equal(frame.status, 200)
     await frame.body.cancel()
+    const key = url.hash.slice("#key=".length)
+    const headers = { Origin: url.origin, "Content-Type": "application/json", "X-Epic-Bridge": key }
+    if (mode === "workspace") {
+      const missing = await fetch(new URL("/launch", url), { method: "POST", signal, body: "{}", headers: { Origin: url.origin, "Content-Type": "application/json" } })
+      assert.equal(missing.status, 403)
+      for (const invalid of ["", "wrong", key.slice(1)]) {
+        const denied = await fetch(new URL("/launch", url), {
+          method: "POST", signal, body: "{}", headers: { ...headers, "X-Epic-Bridge": invalid },
+        })
+        assert.equal(denied.status, 403)
+      }
+      for (const invalid of [{ Host: "foreign.example" }, { Origin: "https://foreign.example" }, { "Content-Type": "application/x-www-form-urlencoded" }]) {
+        const post = request(new URL("/launch", url), { method: "POST", signal, headers: { ...headers, ...invalid } })
+        post.end("{}")
+        const [denied] = await once(post, "response")
+        denied.resume()
+        assert.equal(denied.statusCode, 403)
+      }
+      const tool = await fetch(new URL("/tool", url), {
+        method: "POST", signal, headers, body: JSON.stringify({ name: "not_an_app_tool" }),
+      })
+      assert.equal(tool.status, 404)
+    }
     const response = await fetch(new URL("/launch", url), {
       method: "POST", signal, body: "{}",
-      headers: { Origin: url.origin, "Content-Type": "application/json", "X-Epic-Bridge": url.hash.slice("#key=".length) },
+      headers,
     })
     assert.equal(response.status, 200)
     const entry = (await response.json()).structuredContent.workspaceEntry

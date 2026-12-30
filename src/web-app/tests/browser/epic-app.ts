@@ -20,6 +20,7 @@ import noViewLaunch from "../../../../tests/Payloads/epic_open/no-view.json"
 import type { Scenario, ScenarioNarrative } from "../../src/features/designer/scenario-model"
 import type { FindingDetail } from "../../src/features/reviews/review-contracts"
 import { findingHref } from "../../src/features/reviews/finding-navigation"
+import { openPageNotification, pageChangedNotification } from "../../src/shell/launch"
 
 const params = new URLSearchParams(location.search)
 if (params.has("app")) {
@@ -862,6 +863,16 @@ if (params.has("app")) {
     document.body.dataset.openedLink = url
     return {}
   }
+  bridge.fallbackNotificationHandler = async ({ method, params: notified }) => {
+    if (method === pageChangedNotification) document.body.dataset.reportedPage = String(notified?.page)
+  }
+  // The host asks the app to open a page. The app answers the ping after it handled the request.
+  window.addEventListener("open-page", async event => {
+    await bridge.notification({ method: openPageNotification, params: { page: (event as CustomEvent<string>).detail } })
+    await bridge.request({ method: "ping" })
+    window.dispatchEvent(new Event("page-asked"))
+  })
+  const heldEntry = params.has("holdEntry") ? release("release-entry") : undefined
   bridge.onreadresource = async ({ uri }) => {
     if (uri !== "epic://workspace/mermaid.js") throw new Error("Unexpected resource: " + uri)
     document.body.dataset.diagramRendererReads = String(Number(document.body.dataset.diagramRendererReads ?? 0) + 1)
@@ -903,8 +914,11 @@ if (params.has("app")) {
       workspaceId: workspaceId ?? linked ?? recent?.id ?? (workspacesForLaunch?.length === 1 ? workspacesForLaunch[0].id : null),
       selectionSource: workspaceId ? "explicit" : linked ? params.has("projectDefault") ? "project" : "thread" : recent ? "recent" : null,
       catalogError: params.has("failedCatalog") ? "The Workspace database is unavailable." : null }
+    await heldEntry
     await bridge.sendToolInput({ arguments: {} })
     await bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: launch }))
+    // The host launches the same module again in this frame.
+    window.addEventListener("relaunch", () => void bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: launch })))
   }
   const target = frame.contentWindow!
   await bridge.connect(new PostMessageTransport(target, target))

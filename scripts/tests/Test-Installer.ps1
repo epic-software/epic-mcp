@@ -286,7 +286,12 @@ try {
   try {
     Set-Content -LiteralPath (Join-Path $root 'epic.cmd') -Value '@exit /b 1' -Encoding ascii
     $env:PATH = "$root;$previousPath"
+    $command = Join-Path $bin 'epic.cmd'
+    $launcher = [IO.File]::ReadAllText($command)
+    $legacy = $launcher.Replace("rem Epic MCP managed launcher`r`n", "").Replace(' --epic-cli', '')
+    [IO.File]::WriteAllText($command, $legacy)
     $message = (& $installer -Client skip 6>&1 | ForEach-Object ToString) -join "`n"
+    if ([IO.File]::ReadAllText($command) -cne $launcher) { throw 'The previous Epic launcher was not updated.' }
     $escaped = (Join-Path $bin 'epic.cmd').Replace("'", "''")
     if (-not $message.Contains("Use & '$escaped' dashboard.")) { throw 'The fallback command did not escape the launcher path.' }
   }

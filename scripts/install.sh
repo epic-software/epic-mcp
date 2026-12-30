@@ -317,11 +317,13 @@ from pathlib import Path
 import shlex
 import shutil
 import sys
+import tempfile
 
 home = Path.home()
 bin_dir = Path(sys.argv[1])
 command = bin_dir / "epic"
 launcher = """#!/bin/sh
+# Epic MCP managed launcher
 if [ "$#" -eq 0 ]; then
   echo 'Usage: epic dashboard'
   exit 0
@@ -342,8 +344,19 @@ try:
     with command.open("x", encoding="utf-8") as file:
         file.write(launcher)
 except FileExistsError:
-    if command.is_symlink() or not command.is_file() or command.read_text(encoding="utf-8") != launcher:
-        sys.exit(f"An existing command is already at {command}.")
+    conflict = f"An existing command is already at {command}."
+    if command.is_symlink() or not command.is_file():
+        sys.exit(conflict)
+    existing = command.read_bytes()
+    legacy = launcher.replace("# Epic MCP managed launcher\n", "").encode()
+    if not existing.startswith(b"#!/bin/sh\n# Epic MCP managed launcher\n") and existing not in (legacy, legacy.replace(b" --epic-cli", b"")):
+        sys.exit(conflict)
+    if existing != launcher.encode():
+        with tempfile.TemporaryDirectory(dir=bin_dir) as stage:
+            replacement = Path(stage) / "epic"
+            replacement.write_text(launcher, encoding="utf-8")
+            replacement.chmod(0o700)
+            replacement.replace(command)
 command.chmod(0o700)
 
 quoted_bin = shlex.quote(str(bin_dir))
@@ -363,13 +376,15 @@ if shutil.which("bash"):
 if shutil.which("zsh"):
     profiles.append(Path(os.environ.get("ZDOTDIR") or home) / ".zshrc")
 for profile in profiles:
-    if profile.is_symlink():
-        print(f"Add {bin_dir} to PATH in {profile} to use Epic from that shell.", file=sys.stderr)
-        continue
-    if profile.exists() and path_block in profile.read_text(encoding="utf-8"):
-        continue
-    with profile.open("a", encoding="utf-8") as file:
-        file.write(path_block)
+    try:
+        if not profile.is_symlink():
+            if not profile.exists() or path_block not in profile.read_text(encoding="utf-8"):
+                with profile.open("a", encoding="utf-8") as file:
+                    file.write(path_block)
+            continue
+    except (OSError, UnicodeError):
+        pass
+    print(f"Add {bin_dir} to PATH in {profile} to use Epic from that shell.", file=sys.stderr)
 
 existing = shutil.which("epic")
 if existing and Path(existing).resolve() != command.resolve():

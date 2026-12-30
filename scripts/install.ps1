@@ -112,6 +112,7 @@ function Install-EpicCommand {
   $command = Join-Path $bin 'epic.cmd'
   $launcher = @'
 @echo off
+rem Epic MCP managed launcher
 if "%~1"=="" (
   echo Usage: epic dashboard
   exit /b 0
@@ -129,8 +130,20 @@ if not exist "%~dp0..\current\dashboard-host.js" (
   [void][IO.Directory]::CreateDirectory($bin)
   $existingCommand = Get-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
   if ($existingCommand) {
-    if (($existingCommand.Attributes -band [IO.FileAttributes]::ReparsePoint) -or [IO.File]::ReadAllText($command) -cne $launcher) {
+    if ($existingCommand.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "An existing command is already at $command." }
+    $existing = [IO.File]::ReadAllText($command)
+    $legacy = $launcher.Replace("rem Epic MCP managed launcher`r`n", "")
+    if (-not $existing.StartsWith("@echo off`r`nrem Epic MCP managed launcher`r`n", [StringComparison]::Ordinal) -and
+        $existing -cne $legacy -and $existing -cne $legacy.Replace(' --epic-cli', '')) {
       throw "An existing command is already at $command."
+    }
+    if ($existing -cne $launcher) {
+      $replacement = Join-Path $bin ([IO.Path]::GetRandomFileName())
+      try {
+        [IO.File]::WriteAllText($replacement, $launcher, [Text.Encoding]::ASCII)
+        [IO.File]::Replace($replacement, $command, [NullString]::Value)
+      }
+      finally { [IO.File]::Delete($replacement) }
     }
   }
   else {

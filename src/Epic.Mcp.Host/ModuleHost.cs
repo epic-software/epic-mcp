@@ -58,6 +58,10 @@ public static class ModuleHost
                 ValidateOnBuild = true
             }));
             builder.Logging.ClearProviders();
+            if (dashboardMode)
+            {
+                builder.Logging.SetMinimumLevel(LogLevel.Warning);
+            }
             builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
             builder.Services.Configure<ConsoleLoggerOptions>(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
             var permissions = new CapabilityAuthorization(Environment.GetEnvironmentVariable("MCP_ALLOWED_ACTIONS"));
