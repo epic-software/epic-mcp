@@ -17,6 +17,7 @@ public sealed class HostedCredentialRequestTests
     private const string LastChange = "5555555555555555555555555555555555555555";
     private const string RefName = "refs/heads/main";
     private const string GitHubRepository = """{"id":42,"name":"ledger","owner":{"login":"Owner"}}""";
+    private const string GitHubRun = $$$"""{"id":7,"run_attempt":1,"head_sha":"{{{Commit}}}","repository":{"id":42}}""";
     private const string AdoId = "10000000-0000-0000-0000-000000000001";
     private const string AdoRoot = "/approved/_apis/git/repositories/" + AdoId;
     private const string AdoRepository = $$$"""{"id":"{{{AdoId}}}","name":"Ledger","project":{"name":"Finance"}}""";
@@ -236,6 +237,22 @@ public sealed class HostedCredentialRequestTests
         HostedFile[] files = await reader.ReadFilesAsync(connection, repository, Commit, [new("README.md", 64)], cancellationToken);
         await Assert.That(files[0].LastChangedCommit).IsEqualTo(LastChange);
         await Assert.That(source.Take()).IsEquivalentTo(Enumerable.Repeat((id, ProviderAccessKind.Code, "42"), 4), CollectionOrdering.Matching);
+
+        HostedBranch[] branches = await reader.ListBranchesAsync(connection, repository, cancellationToken);
+        await Assert.That(branches).IsEmpty();
+        await Assert.That(source.Take()).IsEquivalentTo(new[] { (id, ProviderAccessKind.Code, "42") }, CollectionOrdering.Matching);
+
+        HostedTree tree = await reader.ReadTreeAsync(connection, repository, Commit, new("", Recursive: true, 1024), cancellationToken);
+        await Assert.That(tree.Entries[0].Path).IsEqualTo("README.md");
+        await Assert.That(source.Take()).IsEquivalentTo(Enumerable.Repeat((id, ProviderAccessKind.Code, "42"), 2), CollectionOrdering.Matching);
+
+        HostedRunPage runs = await reader.ListRunsAsync(connection, repository, 1, cancellationToken);
+        await Assert.That(runs.Runs[0].Id).IsEqualTo(7);
+        await Assert.That(source.Take()).IsEquivalentTo(new[] { (id, ProviderAccessKind.Runs, "42") }, CollectionOrdering.Matching);
+
+        HostedRunDetail run = await reader.ReadRunAsync(connection, repository, 7, cancellationToken);
+        await Assert.That(run.Jobs).IsEmpty();
+        await Assert.That(source.Take()).IsEquivalentTo(Enumerable.Repeat((id, ProviderAccessKind.Runs, "42"), 2), CollectionOrdering.Matching);
     }
 
     /// <summary>
@@ -278,6 +295,14 @@ public sealed class HostedCredentialRequestTests
         HostedFile[] files = await reader.ReadFilesAsync(connection, repository, Commit, [new("README.md", 64)], cancellationToken);
         await Assert.That(files[0].LastChangedCommit).IsEqualTo(LastChange);
         await Assert.That(source.Take()).IsEquivalentTo(Enumerable.Repeat((id, ProviderAccessKind.Code, AdoId), 3), CollectionOrdering.Matching);
+
+        HostedBranch[] branches = await reader.ListBranchesAsync(connection, repository, cancellationToken);
+        await Assert.That(branches[0].RefName).IsEqualTo(RefName);
+        await Assert.That(source.Take()).IsEquivalentTo(new[] { (id, ProviderAccessKind.Code, AdoId) }, CollectionOrdering.Matching);
+
+        HostedTree tree = await reader.ReadTreeAsync(connection, repository, Commit, new("", Recursive: true, 1024), cancellationToken);
+        await Assert.That(tree.Entries[0].Path).IsEqualTo("README.md");
+        await Assert.That(source.Take()).IsEquivalentTo(new[] { (id, ProviderAccessKind.Code, AdoId) }, CollectionOrdering.Matching);
 
         await new AdoWorkItemProvider(services.AdoHttp).ResolveAsync(connection, "7", cancellationToken);
         await Assert.That(source.Take()).IsEquivalentTo(new[] { (id, ProviderAccessKind.WorkItems, "") }, CollectionOrdering.Matching);
@@ -467,9 +492,13 @@ public sealed class HostedCredentialRequestTests
         "/repositories/42/branches" => Json("[]"),
         "/repositories/42/git/commits/" + Commit => Json($$$"""{"sha":"{{{Commit}}}","tree":{"sha":"{{{Tree}}}"}}"""),
         "/repositories/42/git/ref/heads/main" => Json($$$"""{"ref":"{{{RefName}}}","object":{"sha":"{{{Commit}}}"}}"""),
-        "/repositories/42/git/trees/" + Tree => Json($$$"""{"tree":[{"path":"README.md","type":"blob","mode":"100644","sha":"{{{Blob}}}"}]}"""),
+        "/repositories/42/git/trees/" + Tree =>
+            Json($$$"""{"sha":"{{{Tree}}}","tree":[{"path":"README.md","type":"blob","mode":"100644","sha":"{{{Blob}}}"}]}"""),
         "/repositories/42/git/blobs/" + Blob => new(HttpStatusCode.OK) { Content = new ByteArrayContent("fixture"u8.ToArray()) },
         "/repositories/42/commits" => Json($$$"""[{"sha":"{{{LastChange}}}"}]"""),
+        "/repositories/42/actions/runs" => Json($$"""{"total_count":1,"workflow_runs":[{{GitHubRun}}]}"""),
+        "/repositories/42/actions/runs/7" => Json(GitHubRun),
+        "/repositories/42/actions/runs/7/attempts/1/jobs" => Json("""{"total_count":0,"jobs":[]}"""),
         _ => new(HttpStatusCode.NotFound) { Content = new StringContent("{}") }
     };
 
@@ -479,6 +508,9 @@ public sealed class HostedCredentialRequestTests
         "/approved/Finance/_apis/git/repositories/Ledger" or AdoRoot => Json(AdoRepository),
         AdoRoot + "/refs" => Json($$$"""{"value":[{"name":"{{{RefName}}}","objectId":"{{{Commit}}}"}]}"""),
         AdoRoot + "/commits/" + Commit => Json($$$"""{"commitId":"{{{Commit}}}"}"""),
+        AdoRoot + "/items" when request.RequestUri.Query.Contains("recursionLevel", StringComparison.Ordinal) => Json($$$"""
+            {"value":[{"path":"/","gitObjectType":"tree","objectId":"{{{Tree}}}"},{"path":"/README.md","gitObjectType":"blob","objectId":"{{{Blob}}}"}]}
+            """),
         AdoRoot + "/items" => Json($$$"""{"path":"/README.md","gitObjectType":"blob","objectId":"{{{Blob}}}","isSymLink":false}"""),
         AdoRoot + "/blobs/" + Blob => new(HttpStatusCode.OK) { Content = new ByteArrayContent("fixture"u8.ToArray()) },
         AdoRoot + "/commits" => Json($$$"""{"value":[{"commitId":"{{{LastChange}}}"}]}"""),

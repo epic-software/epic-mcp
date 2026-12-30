@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text.Json;
-using Epic.Connectors.Ado.Transport;
+using Epic.Connectors.Ado.Rest.Transport;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Providers.Http;
 using Epic.Workspace.Contracts;
@@ -29,7 +29,7 @@ namespace Epic.Workspace.Data.Providers;
 internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProviderCredentials credentials, TimeProvider clock, ILogger? logger = null)
 {
     /// <summary>
-    /// Caps the size of both metadata and source objects received from a provider.
+    /// Caps the size of metadata received from a provider, for every read whose caller states no cap of its own.
     /// </summary>
     internal const int ResponseLimit = 4 * 1024 * 1024;
 
@@ -49,7 +49,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// <summary>
     /// Keeps Azure Boards and Repos reads independent of GitHub composition.
     /// </summary>
-    internal HostedProviderHttp(AdoTransport transport, IProviderCredentials credentials, TimeProvider clock, ILogger? logger)
+    internal HostedProviderHttp(AdoRestTransport transport, IProviderCredentials credentials, TimeProvider clock, ILogger? logger)
         : this((connection, route, mediaType, credential, read, token) =>
             transport.ReadAsync(connection.ServiceUrl, route.Address, route.Template, mediaType, credential, s_readBudget, read, token),
             credentials, clock, logger)
@@ -82,15 +82,16 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// sent, so the route and the credential of one read always belong together.
     /// </param>
     /// <param name="whenHidden">
-    /// Replaces the failure of an answer that hides the content: a 404, or a 401 or 403 to a read without a
-    /// token. It sees answers of the provider only, so a failure of the credential source reaches the caller
-    /// as the source reported it. Null keeps the failure.
+    /// Replaces the failure of an answer that hides the content: a 404, or a 401, a 403 or a sign-in answer of
+    /// Azure DevOps to a read without a token. It sees answers of the provider only, so a failure of the
+    /// credential source reaches the caller as the source reported it. A replacement that has the given failure
+    /// as its cause is still logged as hidden content. Null keeps the failure.
     /// </param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <exception cref="WorkspaceProviderException">The provider returned an unavailable or malformed response.</exception>
     internal async Task<JsonElement> JsonAsync(ProviderCredentialRequest request, Func<ProviderCredentialKind, HostedProviderRoute> route,
         Func<WorkspaceProviderException, WorkspaceProviderException>? whenHidden, CancellationToken cancellationToken) =>
-        (await ReadJsonAsync(request, route, requiredStatus: null, readContinuations: false, allowMissingCommit: false,
+        (await ReadJsonAsync(request, route, ResponseLimit, requiredStatus: null, readContinuations: false, allowMissingCommit: false,
             whenHidden, cancellationToken).ConfigureAwait(false)).Value;
 
     /// <summary>
@@ -99,13 +100,14 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// <exception cref="WorkspaceProviderException">The provider returned an unavailable, incomplete or malformed response.</exception>
     internal async Task<JsonElement?> CommitJsonAsync(ProviderCredentialRequest request, HostedProviderRoute route, CancellationToken cancellationToken)
     {
-        (JsonElement value, _) = await ReadJsonAsync(request, _ => route, HttpStatusCode.OK, readContinuations: false,
+        (JsonElement value, _) = await ReadJsonAsync(request, _ => route, ResponseLimit, HttpStatusCode.OK, readContinuations: false,
             allowMissingCommit: true, whenHidden: null, cancellationToken).ConfigureAwait(false);
         return value.ValueKind == JsonValueKind.Undefined ? null : value;
     }
 
     /// <summary>
-    /// Reads one complete Azure DevOps metadata page and preserves its continuation headers for the next request.
+    /// Reads one complete page of provider metadata, of Azure DevOps or of the jobs of a GitHub run, and preserves its
+    /// continuation headers, when it has any, for the next request.
     /// </summary>
     /// <param name="request">The connection of the read, what it does and the repositories it is for.</param>
     /// <param name="route">The address to read and its template.</param>
@@ -116,7 +118,21 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// <param name="cancellationToken">Cancels the read.</param>
     internal Task<(JsonElement Value, string[] Continuations)> JsonPageAsync(ProviderCredentialRequest request, HostedProviderRoute route,
         Func<WorkspaceProviderException, WorkspaceProviderException>? whenHidden, CancellationToken cancellationToken) =>
-        ReadJsonAsync(request, _ => route, HttpStatusCode.OK, readContinuations: true, allowMissingCommit: false, whenHidden, cancellationToken);
+        ReadJsonAsync(request, _ => route, ResponseLimit, HttpStatusCode.OK, readContinuations: true, allowMissingCommit: false, whenHidden,
+            cancellationToken);
+
+    /// <summary>
+    /// Reads provider metadata whose size the caller bounds, such as the entries of a tree, from an HTTP 200 answer.
+    /// </summary>
+    /// <param name="request">The connection of the read, what it does and the repositories it is for.</param>
+    /// <param name="route">The address to read and its template.</param>
+    /// <param name="sizeLimit">The largest answer accepted, in bytes. It replaces <see cref="ResponseLimit"/> for this read.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <exception cref="WorkspaceProviderException">The provider returned an unavailable, oversized or malformed response.</exception>
+    internal async Task<JsonElement> JsonAsync(ProviderCredentialRequest request, HostedProviderRoute route, int sizeLimit,
+        CancellationToken cancellationToken) =>
+        (await ReadJsonAsync(request, _ => route, sizeLimit, HttpStatusCode.OK, readContinuations: false, allowMissingCommit: false,
+            whenHidden: null, cancellationToken).ConfigureAwait(false)).Value;
 
     /// <summary>
     /// Reads the exact bytes of one bounded Git blob.
@@ -127,10 +143,10 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             allowMissingCommit: false, whenHidden: null, cancellationToken).ConfigureAwait(false)).Bytes;
 
     private async Task<(JsonElement Value, string[] Continuations)> ReadJsonAsync(ProviderCredentialRequest request,
-        Func<ProviderCredentialKind, HostedProviderRoute> route, HttpStatusCode? requiredStatus, bool readContinuations,
+        Func<ProviderCredentialKind, HostedProviderRoute> route, int sizeLimit, HttpStatusCode? requiredStatus, bool readContinuations,
         bool allowMissingCommit, Func<WorkspaceProviderException, WorkspaceProviderException>? whenHidden, CancellationToken cancellationToken)
     {
-        (byte[] bytes, string[] continuations, bool missingCommit) = await ReadAsync(request, route, "application/json", ResponseLimit,
+        (byte[] bytes, string[] continuations, bool missingCommit) = await ReadAsync(request, route, "application/json", sizeLimit,
             requiredStatus, readContinuations, allowMissingCommit, whenHidden, cancellationToken).ConfigureAwait(false);
         if (missingCommit)
         {
@@ -177,7 +193,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             // The failure itself is not attached: an error report prints the cause of an exception. The entry
             // keeps what stopped the read, in a word of the transport.
             ProviderReadLog.Incomplete(_logger, connection.Provider, route.Template, failure.Cause);
-            throw WorkspaceProviderException.Unavailable("The provider could not complete the read.");
+            throw WorkspaceProviderException.Outage("The provider could not complete the read.");
         }
         catch (WorkspaceProviderException) when (refused is not null)
         {
@@ -200,10 +216,10 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             throw;
         }
 
-        WorkspaceProviderException Failed(HttpStatusCode status, string message)
+        WorkspaceProviderException Failed(HttpStatusCode status, WorkspaceProviderException failure)
         {
-            refused = (status, message);
-            return WorkspaceProviderException.Unavailable(message);
+            refused = (status, failure.Message);
+            return failure;
         }
 
         async Task<(byte[] Bytes, string[] Continuations, bool MissingCommit)> ReadResponseAsync(
@@ -218,17 +234,23 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
                 string message = delay is { } wait
                     ? $"The provider is limiting reads. Wait {Math.Ceiling(wait.TotalSeconds).ToString(CultureInfo.InvariantCulture)} seconds before retrying."
                     : "The provider is limiting reads. Try again later.";
-                throw Failed(response.StatusCode, message);
+                throw Failed(response.StatusCode, WorkspaceProviderException.RateLimited(message, delay));
             }
 
             // A refused credential is an outage of this connection. Reporting it as hidden content would
             // make retained evidence look as if it had never been recorded. A provider answers 403 as well
             // as 401 when it refuses a credential it knows, for example after single sign-on is enforced
-            // or a permission is withdrawn.
-            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden && !credential.IsAnonymous)
+            // or a permission is withdrawn. A caller may retire the connection on the 401 and not on the 403.
+            // A sign-in answer refuses the credential as a 401 does. Its page is not read and its address is
+            // neither followed nor kept.
+            bool signIn = IsSignInAnswer(connection, response.StatusCode);
+            if ((signIn || response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) && !credential.IsAnonymous)
             {
                 credentialRefused = true;
-                throw Failed(response.StatusCode, "The provider refused the credential approved for this connection.");
+                const string Refusal = "The provider refused the credential approved for this connection.";
+                throw Failed(response.StatusCode, response.StatusCode == HttpStatusCode.Forbidden
+                    ? WorkspaceProviderException.PermissionDenied(Refusal)
+                    : WorkspaceProviderException.CredentialRefused(Refusal));
             }
 
             if (allowMissingCommit && response.StatusCode == HttpStatusCode.NotFound)
@@ -236,31 +258,59 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
                 return ([], [], true);
             }
 
-            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            if (signIn || response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                refused = (response.StatusCode, null);
                 var hidden = WorkspaceProviderException.NotFound("The requested content is unavailable through this provider connection.");
-                throw whenHidden?.Invoke(hidden) ?? hidden;
+                WorkspaceProviderException reported = whenHidden?.Invoke(hidden) ?? hidden;
+                if (reported.Failure != WorkspaceProviderFailure.NotFound && !ReferenceEquals(reported.InnerException, hidden))
+                {
+                    // The reader of a list reports a hidden later page as a list it could not complete. The entry
+                    // says the same as the failure the caller receives. A replacement that keeps the hidden answer
+                    // as its cause only words it for the caller, such as a listing without a token. That is an
+                    // expected state of a workspace and is logged as hidden.
+                    throw Failed(response.StatusCode, reported);
+                }
+
+                refused = (response.StatusCode, null);
+                throw reported;
             }
 
             if (!response.IsSuccessStatusCode || requiredStatus.HasValue && response.StatusCode != requiredStatus.Value)
             {
-                TimeSpan? wait = ProviderThrottling.IsTransient(response.StatusCode)
-                    ? ProviderThrottling.RetryAfter(response, clock.GetUtcNow()) : null;
+                bool outage = IsOutage(response.StatusCode);
+                TimeSpan? wait = outage ? ProviderThrottling.RetryAfter(response, clock.GetUtcNow()) : null;
                 string message = wait is { } delay
                     ? $"The provider could not complete the read. Wait {Math.Ceiling(delay.TotalSeconds).ToString(CultureInfo.InvariantCulture)} seconds before retrying."
                     : "The provider could not complete the read.";
-                throw Failed(response.StatusCode, message);
+                throw Failed(response.StatusCode, outage
+                    ? WorkspaceProviderException.Outage(message, wait)
+                    : WorkspaceProviderException.Unavailable(message));
             }
 
-            byte[] bytes = await ReadBoundedAsync(response.Content, sizeLimit, token).ConfigureAwait(false)
-                ?? throw Failed(response.StatusCode, "The provider response exceeded the inspection size limit.");
+            byte[] bytes = await DecodedAsync(ReadBoundedAsync(response.Content, sizeLimit, token)).ConfigureAwait(false)
+                ?? throw Failed(response.StatusCode, WorkspaceProviderException.ResponseTooLarge("The provider response exceeded the inspection size limit."));
             string[] continuations = readContinuations && response.Headers.TryGetValues("x-ms-continuationtoken", out IEnumerable<string>? values)
                 ? values.ToArray()
                 : [];
             return (bytes, continuations, false);
         }
     }
+
+    /// <summary>
+    /// Recognizes the answers with which Azure DevOps asks for a sign-in instead of refusing with a 401: a
+    /// redirect to its sign-in page, or that page itself with a 203. A redirect of GitHub can mean a renamed
+    /// repository and says nothing about the credential.
+    /// </summary>
+    private static bool IsSignInAnswer(WorkspaceProviderConnection connection, HttpStatusCode status) =>
+        connection.Provider == "AzureDevOps"
+        && (status == HttpStatusCode.NonAuthoritativeInformation || (int)status is >= 300 and <= 399);
+
+    /// <summary>
+    /// Recognizes an answer with which the provider reports a failure of its own. This is wider than
+    /// <see cref="ProviderThrottling.IsTransient"/>, which decides only whether a request is sent again.
+    /// </summary>
+    private static bool IsOutage(HttpStatusCode status) =>
+        status == HttpStatusCode.RequestTimeout || (int)status is >= 500 and <= 599;
 
     private static async Task<bool> IsRateLimitedAsync(WorkspaceProviderConnection connection, HttpResponseMessage response,
         CancellationToken cancellationToken)
@@ -276,14 +326,33 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             return false;
         }
 
-        if (response.Headers.RetryAfter is not null)
+        // The header alone tells a limit from a refusal. Its value can be one that cannot be read as a wait.
+        if (response.Headers.Contains("Retry-After"))
         {
             return true;
         }
 
         // GitHub can signal secondary throttling with only the error message, including on anonymous reads.
         return connection.Provider == "GitHub" && ProviderThrottling.IsGitHubSecondaryLimit(
-            await ProviderThrottling.GitHubErrorMessageAsync(response.Content, cancellationToken).ConfigureAwait(false));
+            await DecodedAsync(ProviderThrottling.GitHubErrorMessageAsync(response.Content, cancellationToken)).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Reports a body that cannot be decoded as an answer that did not arrive. A decompressing stream throws
+    /// these two exceptions on corrupt data. Only the read of a body is awaited here, so a defect of the caller,
+    /// which a transport reports with an <see cref="InvalidOperationException"/> before it sends, keeps escaping.
+    /// </summary>
+    /// <exception cref="ProviderUnreachableException">The body cannot be decoded.</exception>
+    private static async Task<TResult> DecodedAsync<TResult>(Task<TResult> body)
+    {
+        try
+        {
+            return await body.ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is InvalidDataException or InvalidOperationException)
+        {
+            throw new ProviderUnreachableException(requestDispatched: true, ProviderFailureCause.Protocol);
+        }
     }
 
     private static async Task<byte[]?> ReadBoundedAsync(HttpContent content, int sizeLimit, CancellationToken cancellationToken)

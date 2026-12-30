@@ -82,7 +82,9 @@ public interface IProviderCredentials
     /// token when the connection may use one, anonymous when the read may only see public content.
     /// </returns>
     /// <exception cref="WorkspaceProviderException">
-    /// No credential can be issued for the connection now. The read fails with this exception.
+    /// No credential can be issued for the connection now. The read fails with this exception. A source that
+    /// knows why states the reason, and the wait when there is one, with the factory of that reason, such as
+    /// <see cref="WorkspaceProviderException.CredentialRefused"/> or <see cref="WorkspaceProviderException.RateLimited"/>.
     /// </exception>
     /// <exception cref="OperationCanceledException">The caller cancelled.</exception>
     ValueTask<ProviderCredential> ForConnectionAsync(ProviderCredentialRequest request, CancellationToken cancellationToken)
@@ -108,9 +110,10 @@ public interface IProviderCredentials
     /// with a token: a credential without one fails the call as missing credentials.
     /// </returns>
     /// <exception cref="WorkspaceProviderException">
-    /// No credential can be issued for the origin now. The call fails as unavailable when the failure is
-    /// <see cref="WorkspaceProviderFailure.Unavailable"/> and as missing credentials otherwise, with the
-    /// message of this exception.
+    /// No credential can be issued for the origin now. The call fails with the message of this exception. A
+    /// stated reason of a refused credential, a denied permission or a rate limit decides the kind of that
+    /// failure. Otherwise the call fails as unavailable when the failure is
+    /// <see cref="WorkspaceProviderFailure.Unavailable"/> and as missing credentials when it is not.
     /// </exception>
     /// <exception cref="OperationCanceledException">The request was cancelled.</exception>
     ValueTask<ProviderCredential> ForOriginAsync(ProviderOriginCredentialRequest request, CancellationToken cancellationToken)
@@ -123,10 +126,20 @@ public interface IProviderCredentials
     /// Learns that the provider refused a credential this source issued, so a kept token can be dropped.
     /// </summary>
     /// <remarks>
-    /// A transport calls this once for an answer of 401 or 403 that is not a rate limit, to a request that
-    /// carried the token of the credential, before it reports the failure to its caller. The request is not
-    /// sent again. The implementation here does nothing, which suits a source that reads its token anew for
-    /// every request. An implementation returns quickly and does not throw.
+    /// <para>
+    /// A transport calls this once, before it reports the failure to its caller, for an answer that refuses the
+    /// credential to a request that carried its token: a 401, a 403 that is not a rate limit, and for a hosted
+    /// read of Azure DevOps a 203 or a redirect, which is its sign-in answer. The request is not sent again.
+    /// </para>
+    /// <para>
+    /// The call does not say which answer it was. The caller of a hosted read learns that from
+    /// <see cref="WorkspaceProviderException.Reason"/>. A 403 can refuse one read while the token is good for
+    /// others, so a source drops a kept token on this call and does not retire a connection on it alone.
+    /// </para>
+    /// <para>
+    /// The implementation here does nothing, which suits a source that reads its token anew for every request.
+    /// An implementation returns quickly and does not throw.
+    /// </para>
     /// </remarks>
     /// <param name="credential">The instance that <see cref="ForConnectionAsync"/> or <see cref="ForOriginAsync"/> returned.</param>
     void Refused(ProviderCredential credential)

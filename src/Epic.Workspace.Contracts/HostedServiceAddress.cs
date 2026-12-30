@@ -19,10 +19,6 @@ public static class HostedServiceAddress
     public static bool IsCleanHttps([NotNullWhen(true)] Uri? address) =>
         address is { IsAbsoluteUri: true, Scheme: "https", Host.Length: > 0, UserInfo.Length: 0, Query.Length: 0, Fragment.Length: 0 };
 
-    private const string GitHubHost = "github.com";
-    private const string AzureDevOpsHost = "dev.azure.com";
-    private const string AzureDevOpsLegacySuffix = ".visualstudio.com";
-
     /// <summary>
     /// Gives the one address of a provider service that Epic can read: GitHub at github.com, or an organization of
     /// Azure DevOps Services at dev.azure.com or at its older visualstudio.com address.
@@ -44,23 +40,23 @@ public static class HostedServiceAddress
 
         return provider switch
         {
-            "GitHub" => address.Host == GitHubHost && address.AbsolutePath == "/" ? new Uri("https://" + GitHubHost + "/") : null,
+            "GitHub" => address.Host == GitHubOrigin.Host && address.AbsolutePath == "/" ? new Uri("https://" + GitHubOrigin.Host + "/") : null,
             "AzureDevOps" => AzureDevOpsOrganization(address) is { Length: > 0 } name
                 && name.All(character => char.IsAsciiLetterOrDigit(character) || character == '-')
-                    ? new Uri("https://" + AzureDevOpsHost + "/" + name.ToLowerInvariant() + "/") : null,
+                    ? new Uri("https://" + AzureDevOpsOrigin.CloudHost + "/" + name.ToLowerInvariant() + "/") : null,
             _ => null
         };
     }
 
     private static string? AzureDevOpsOrganization(Uri address)
     {
-        if (address.Host.Equals(AzureDevOpsHost, StringComparison.OrdinalIgnoreCase))
+        if (address.Host.Equals(AzureDevOpsOrigin.CloudHost, StringComparison.OrdinalIgnoreCase))
         {
             return address.AbsolutePath.Trim('/');
         }
 
-        return address.AbsolutePath == "/" && address.Host.EndsWith(AzureDevOpsLegacySuffix, StringComparison.OrdinalIgnoreCase)
-            ? address.Host[..^AzureDevOpsLegacySuffix.Length] : null;
+        return address.AbsolutePath == "/" && AzureDevOpsOrigin.IsLegacyHost(address.Host)
+            ? address.Host[..^AzureDevOpsOrigin.LegacyHostSuffix.Length] : null;
     }
 
     /// <summary>

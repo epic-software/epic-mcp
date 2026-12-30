@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Sends the plain Azure DevOps REST reads through the provider pipeline, without the Azure DevOps SDK.</Description>
+    <!-- This project has no analyzer findings left, so a new one fails its build instead of becoming a warning. -->
+    <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The SDK connector builds its transport on this one and shares the admission of an organization address. -->
+    <InternalsVisibleTo Include="Epic.Connectors.Ado" />
+    <InternalsVisibleTo Include="Epic.Connectors.Tests" />
+    <ProjectReference Include="../Epic.Providers.Http/Epic.Providers.Http.csproj" />
+    <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,8 +1,7 @@
 using System.Diagnostics;
-using System.Net;
-using System.Net.Http.Headers;
 using System.Runtime.Loader;
-using System.Text;
+using Epic.Connectors.Ado.Rest.Addresses;
+using Epic.Connectors.Ado.Rest.Transport;
 using Epic.Providers.Http;
 using Epic.Workspace.Contracts;
 using Microsoft.VisualStudio.Services.Common;
@@ -20,6 +19,10 @@ namespace Epic.Connectors.Ado.Transport;
 /// issued for Azure DevOps under the grant of the request.
 /// </para>
 /// <para>
+/// The transport is built on an <see cref="AdoRestTransport"/>. Its raw reads go through that transport, and
+/// its SDK requests use the pipeline and the clock of that transport, so both share one pipeline and one clock.
+/// </para>
+/// <para>
 /// An instance is shared by all operations of the host and is safe to use from any thread. The state of one
 /// SDK operation flows with its asynchronous context, so concurrent operations do not see each other's
 /// deadline. Dispose the transport once, after the last operation ended.
@@ -34,27 +37,51 @@ public sealed class AdoTransport : IDisposable
     /// <summary>
     /// Names Azure DevOps the way a credential names its provider.
     /// </summary>
-    internal const string CredentialProvider = "AzureDevOps";
+    internal const string CredentialProvider = AdoRestTransport.CredentialProvider;
 
-    private static readonly ActivitySource s_source = new(AdoConnector.ActivitySourceName);
     private static readonly TimeSpan s_operationBudget = TimeSpan.FromSeconds(100);
     private readonly AdoConnectionCache _connections;
-    private readonly HttpMessageInvoker _pipeline;
-    private readonly TimeProvider _clock;
+    private readonly AdoRestTransport _rest;
+    private readonly bool _ownsRest;
     private readonly AsyncLocal<SdkOperation?> _sdkOperation = new();
 
+    // A borrowed raw transport outlives this one, so its own disposal cannot stop the sends of this transport.
+    private volatile bool _disposed;
+
     /// <summary>
-    /// Borrows the pipeline owned by Workspace composition.
+    /// Borrows the pipeline owned by Workspace composition and creates the raw transport on it.
     /// </summary>
+    /// <remarks>
+    /// The transport owns the raw transport it creates here and disposes it. A host that also composes the
+    /// hosted readers passes its one <see cref="AdoRestTransport"/> to the other constructor instead.
+    /// </remarks>
     /// <param name="pipeline">
     /// The Azure DevOps provider pipeline. The transport does not dispose it, because the composition that
     /// created it also releases it.
     /// </param>
     /// <param name="clock">Measures operation budgets and interprets the date form of a provider wait.</param>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="pipeline"/> or <paramref name="clock"/> is <see langword="null"/>.
+    /// </exception>
     public AdoTransport(HttpMessageHandler pipeline, TimeProvider clock)
     {
-        _pipeline = new(pipeline, disposeHandler: false);
-        _clock = clock;
+        _rest = new(pipeline, clock);
+        _ownsRest = true;
+        _connections = new(CreateConnection);
+    }
+
+    /// <summary>
+    /// Builds the SDK transport on the raw transport of the host, so both send through its pipeline.
+    /// </summary>
+    /// <param name="rest">
+    /// The raw transport of the host. This transport does not dispose it, because the composition that created
+    /// it also releases it, after this transport.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="rest"/> is <see langword="null"/>.</exception>
+    public AdoTransport(AdoRestTransport rest)
+    {
+        ArgumentNullException.ThrowIfNull(rest);
+        _rest = rest;
         _connections = new(CreateConnection);
     }
 
@@ -65,14 +92,7 @@ public sealed class AdoTransport : IDisposable
     /// A new primary handler that follows no redirect, keeps no cookies and gives up connecting after
     /// 15 seconds. The caller owns it.
     /// </returns>
-    public static SocketsHttpHandler CreatePrimaryHandler() => new()
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        AutomaticDecompression = DecompressionMethods.All,
-        ConnectTimeout = TimeSpan.FromSeconds(15),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-    };
+    public static SocketsHttpHandler CreatePrimaryHandler() => AdoRestTransport.CreatePrimaryHandler();
 
     /// <summary>
     /// Lets Workspace inspect a bounded response under the same deadline as the send.
@@ -90,9 +110,21 @@ public sealed class AdoTransport : IDisposable
     /// </param>
     /// <param name="cancellationToken">Cancels the read on behalf of the caller.</param>
     /// <returns>The result of <paramref name="read"/> for the final response.</returns>
+    /// <remarks>
+    /// An exception that <paramref name="read"/> throws for the final response passes on as it is. One that
+    /// reports a transport failure, such as an <see cref="IOException"/>, fails the attempt instead and ends as a
+    /// <see cref="ProviderUnreachableException"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="routeTemplate"/>, <paramref name="mediaType"/>, <paramref name="credential"/> or
+    /// <paramref name="read"/> is <see langword="null"/>. Nothing was sent.
+    /// </exception>
     /// <exception cref="InvalidOperationException">
     /// The organization address is no Azure DevOps Services address, the API address lies outside it, or the
     /// credential was not issued for a workspace read of Azure DevOps. Nothing was sent.
+    /// </exception>
+    /// <exception cref="ObjectDisposedException">
+    /// This transport, or the raw transport it is built on, was disposed. Nothing was sent.
     /// </exception>
     /// <exception cref="ProviderUnreachableException">No usable answer arrived within the budget.</exception>
     /// <exception cref="OperationCanceledException">The caller cancelled.</exception>
@@ -100,9 +132,9 @@ public sealed class AdoTransport : IDisposable
         ProviderCredential credential, TimeSpan budget, Func<HttpResponseMessage, CancellationToken, Task<TResult>> read,
         CancellationToken cancellationToken)
     {
-        using var operation = new ProviderOperation(_clock, budget, cancellationToken);
-        return await SendReadAsync(RequireOrganization(organization), address, routeTemplate, mediaType,
-            credential, ProviderGrant.Workspace, operation, read, cancellationToken).ConfigureAwait(false);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return await _rest.ReadAsync(organization, address, routeTemplate, mediaType, credential, budget, read, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -110,7 +142,7 @@ public sealed class AdoTransport : IDisposable
     /// </summary>
     internal async Task<TResult> RunAsync<TResult>(Func<SdkOperation, Task<TResult>> run, CancellationToken cancellationToken)
     {
-        using var operation = new ProviderOperation(_clock, s_operationBudget, cancellationToken);
+        using var operation = new ProviderOperation(_rest.Clock, s_operationBudget, cancellationToken);
         SdkOperation? previous = _sdkOperation.Value;
         var scope = new SdkOperation(operation);
         _sdkOperation.Value = scope;
@@ -143,72 +175,34 @@ public sealed class AdoTransport : IDisposable
     /// <summary>
     /// Sends raw REST traffic through the same pipeline as the SDK.
     /// </summary>
+    /// <exception cref="ObjectDisposedException">This transport was disposed. Nothing was sent.</exception>
     internal async Task<TResult> SendReadAsync<TResult>(AdoOrganizationUrl organization, Uri address, string routeTemplate,
         string mediaType, ProviderCredential credential, ProviderGrant grant, ProviderOperation operation,
         Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken)
     {
-        // Epic builds the address of a raw read itself, so one outside the organization is a defect of the
-        // caller and not an answer of the provider.
-        if (!organization.Admits(address))
-        {
-            throw new InvalidOperationException("The Azure DevOps API address lies outside the admitted organization.");
-        }
-
-        if (!credential.IsAdmittedFor(CredentialProvider, grant) || !credential.CanBeSent)
-        {
-            throw new InvalidOperationException("The Azure DevOps request requires an admitted credential.");
-        }
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, address);
-        request.Headers.UserAgent.ParseAdd("Epic.Connectors.Ado/1.0");
-        request.Headers.Accept.ParseAdd(mediaType);
-        if (credential.Secret is { } secret)
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Basic",
-                Convert.ToBase64String(Encoding.UTF8.GetBytes(":" + secret)));
-        }
-
-        using Activity? activity = StartRequest(request, routeTemplate);
-        bool dispatched = false;
-        try
-        {
-            operation.Token.ThrowIfCancellationRequested();
-            dispatched = true;
-            return await ProviderRequest.ReadAsync(_pipeline, request, operation, replaySafe: true, activity, ReadResponseAsync, cancellationToken)
-                .ConfigureAwait(false);
-
-            Task<TResult> ReadResponseAsync(HttpResponseMessage response, CancellationToken token)
-            {
-                RecordResponse(activity, response);
-                return read(response, token);
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw new OperationCanceledException(cancellationToken);
-        }
-        catch (Exception error) when (error is HttpRequestException or IOException
-            or ProviderUnreachableException or OperationCanceledException)
-        {
-            var failure = ProviderUnreachableException.From(error, dispatched);
-            RecordFailure(activity, error, failure.Cause);
-            throw failure;
-        }
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return await _rest.SendReadAsync(organization, address, routeTemplate, mediaType, credential, grant, operation, read,
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Uses the transport clock when a caller classifies a throttling response.
     /// </summary>
-    internal TimeSpan? ReadRetryAfter(HttpResponseMessage response) =>
-        ProviderThrottling.RetryAfter(response, _clock.GetUtcNow());
+    internal TimeSpan? ReadRetryAfter(HttpResponseMessage response) => _rest.ReadRetryAfter(response);
 
     /// <summary>
-    /// Retires the cached SDK connections. The pipeline stays with the composition that owns it.
+    /// Stops the sends of this transport and retires the cached SDK connections, and the raw transport when this
+    /// transport created it. A raw transport that was passed in, and the pipeline, stay with the composition that
+    /// owns them.
     /// </summary>
     public void Dispose()
     {
+        _disposed = true;
         _connections.Dispose();
-        _pipeline.Dispose();
+        if (_ownsRest)
+        {
+            _rest.Dispose();
+        }
     }
 
     private AdoConnectionCache.Entry CreateConnection(AdoOrganizationUrl organization, ProviderCredential credential)
@@ -226,31 +220,6 @@ public sealed class AdoTransport : IDisposable
     /// Connects a VSS client to the shared handler under its admitted organization.
     /// </summary>
     internal HttpMessageHandler CreateSdkHandler(AdoOrganizationUrl organization) => new SdkHandler(this, organization);
-
-    private static AdoOrganizationUrl RequireOrganization(Uri address) =>
-        AdoOrganizationUrl.TryCreate(address, out AdoOrganizationUrl? organization)
-            ? organization : throw new InvalidOperationException("The Azure DevOps organization address is unsupported.");
-
-    private static Activity? StartRequest(HttpRequestMessage request, string routeTemplate)
-    {
-        Activity? activity = s_source.StartActivity(request.Method.Method + " " + routeTemplate, ActivityKind.Client);
-        activity?.SetTag("http.request.method", request.Method.Method);
-        activity?.SetTag("http.route", routeTemplate);
-        return activity;
-    }
-
-    private static void RecordResponse(Activity? activity, HttpResponseMessage response) =>
-        activity?.SetTag("http.response.status_code", (int)response.StatusCode);
-
-    private static void RecordFailure(Activity? activity, Exception error, ProviderFailureCause? cause = null)
-    {
-        activity?.SetStatus(ActivityStatusCode.Error);
-        activity?.SetTag("error.type", error.GetType().FullName);
-        if (cause is { } stopped)
-        {
-            activity?.SetTag("epic.failure.cause", stopped.ToString());
-        }
-    }
 
     /// <summary>
     /// Carries the deadline and write-dispatch state for one SDK operation.
@@ -311,8 +280,9 @@ public sealed class AdoTransport : IDisposable
 
             SdkOperation scope = owner._sdkOperation.Value
                 ?? throw new InvalidOperationException("Azure DevOps SDK calls require an operation budget.");
+            ObjectDisposedException.ThrowIf(owner._disposed, owner);
             cancellationToken.ThrowIfCancellationRequested();
-            using Activity? activity = StartRequest(request, "azure-devops/sdk");
+            using Activity? activity = AdoRequestActivity.Start(request, "azure-devops/sdk");
             try
             {
                 bool read = IsRead(request.Method);
@@ -320,9 +290,9 @@ public sealed class AdoTransport : IDisposable
                 {
                     scope.RecordWrite();
                 }
-                HttpResponseMessage response = await ProviderRequest.SendBufferedAsync(owner._pipeline, request, scope.Deadline,
+                HttpResponseMessage response = await ProviderRequest.SendBufferedAsync(owner._rest.Pipeline, request, scope.Deadline,
                     read, activity, SdkResponseLimit, cancellationToken).ConfigureAwait(false);
-                RecordResponse(activity, response);
+                AdoRequestActivity.RecordResponse(activity, response);
                 if (ProviderThrottling.IsTransient(response.StatusCode))
                 {
                     using (response)
@@ -335,13 +305,13 @@ public sealed class AdoTransport : IDisposable
             catch (Exception error) when (error is HttpRequestException or IOException)
             {
                 var failure = ProviderUnreachableException.From(error, requestDispatched: true);
-                RecordFailure(activity, error, failure.Cause);
+                AdoRequestActivity.RecordFailure(activity, error, failure.Cause);
                 throw failure;
             }
             catch (Exception error) when (error is OperationCanceledException or ProviderUnreachableException
                 or AdoResponseFailure or ProviderResponseTooLargeException)
             {
-                RecordFailure(activity, error, (error as ProviderUnreachableException)?.Cause);
+                AdoRequestActivity.RecordFailure(activity, error, (error as ProviderUnreachableException)?.Cause);
                 throw;
             }
         }

@@ -127,7 +127,7 @@ internal sealed class AdoPullRequestScope
         }
 
         Uri? endpoint = AdoRepositoryAddress.NormalizeOrganizationEndpoint(Address.OrganizationUrl);
-        if (endpoint is null || !ValidSegment(sourceProject) || !ValidSegment(sourceRepository))
+        if (endpoint is null || !AzureDevOpsOrigin.IsValidSegment(sourceProject) || !AzureDevOpsOrigin.IsValidSegment(sourceRepository))
         {
             throw AdoFailure.InvalidResponse();
         }
@@ -149,9 +149,6 @@ internal sealed class AdoPullRequestScope
 
         return (pullRequest, response.ForkSource);
     }
-
-    private static bool ValidSegment(string value) => !string.IsNullOrWhiteSpace(value) && value is not ("." or "..")
-        && !value.Any(character => char.IsControl(character) || character is '/' or '\\');
 
     /// <summary>
     /// Reads the iteration with the highest number.

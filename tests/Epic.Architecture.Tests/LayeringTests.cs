@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Xml.Linq;
 using Epic.Testing;
 using Microsoft.CodeAnalysis;
@@ -20,6 +21,13 @@ public sealed class LayeringTests
 
     // The library of typed requests. A feature states its request types with it, and it depends on nothing itself.
     private const string RequestLibrary = "Epic.Requests";
+
+    // Azure DevOps has two connector projects. The first holds the pull request, comment and work item services
+    // on the Azure DevOps SDK. The second holds the plain REST send and has no SDK, so the hosted readers can use
+    // it alone.
+    private const string AdoSdkConnector = "Epic.Connectors.Ado";
+    private const string AdoRestConnector = "Epic.Connectors.Ado.Rest";
+    private const string HostedReaders = "Epic.Workspace.Data.Providers";
 
     /// <summary>
     /// Keeps aggregate rules independent of application, adapter and transport code.
@@ -357,6 +365,183 @@ public sealed class LayeringTests
     }
 
     /// <summary>
+    /// Keeps the plain REST send of Azure DevOps on the provider pipeline and the Workspace contracts alone, so a
+    /// host that composes it brings in nothing else.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-access-ownership")]
+    public async Task AdoRestConnector_DependsOnTheProviderPipelineAndTheContractsOnly()
+    {
+        // Arrange
+
+        // Act
+        string[] projects = [.. ProjectDependencies(AdoRestConnector).Order(StringComparer.Ordinal)];
+        string[] packages = [.. Dependencies(AdoRestConnector, "PackageReference")];
+
+        // Assert
+        await Assert.That(projects).IsEquivalentTo(["Epic.Providers.Http", "Epic.Workspace.Contracts"], CollectionOrdering.Matching);
+        await Assert.That(packages).IsEmpty();
+    }
+
+    /// <summary>
+    /// Keeps the Azure DevOps SDK out of what a host composes to read hosted repositories: neither the project of
+    /// the plain REST send nor the hosted readers reference a package of the SDK, themselves or through a project
+    /// they reach, and neither reaches the connector that holds the SDK.
+    /// </summary>
+    /// <param name="project">A project that a host without the SDK composes.</param>
+    [Test]
+    [Property("Requirement", "provider-access-ownership")]
+    [Arguments(AdoRestConnector)]
+    [Arguments(HostedReaders)]
+    public async Task HostedReaders_ReachNoAzureDevOpsSdkPackage(string project)
+    {
+        // Arrange
+
+        // Act
+        string[] projects = [.. Reachable(project).Append(project).Order(StringComparer.Ordinal)];
+        string[] packages = [.. projects.SelectMany(reached => Dependencies(reached, "PackageReference")).Distinct()];
+
+        // Assert
+        await Assert.That(projects).Contains("Epic.Providers.Http");
+        await Assert.That(projects).DoesNotContain(AdoSdkConnector);
+        await Assert.That(packages).DoesNotContain(package => IsAdoSdkName(package));
+    }
+
+    /// <summary>
+    /// Keeps the compiled hosted readers free of the SDK: no assembly that they reference, directly or through
+    /// another assembly of this repository, is an assembly of the SDK or the connector that holds it.
+    /// </summary>
+    /// <param name="assemblyName">An assembly that a host without the SDK loads.</param>
+    [Test]
+    [Property("Requirement", "provider-access-ownership")]
+    [Arguments(AdoRestConnector)]
+    [Arguments(HostedReaders)]
+    public async Task HostedReaders_CompileAgainstNoAzureDevOpsSdkAssembly(string assemblyName)
+    {
+        // Arrange
+
+        // Act
+        string[] references = [.. CompiledReferences(assemblyName).Order(StringComparer.Ordinal)];
+
+        // Assert
+        await Assert.That(references).Contains("Epic.Providers.Http");
+        await Assert.That(references).DoesNotContain(AdoSdkConnector);
+        await Assert.That(references).DoesNotContain(reference => IsAdoSdkName(reference));
+    }
+
+    /// <summary>
+    /// Keeps the SDK out of what is published with the hosted readers. The build writes, next to these tests, the
+    /// file that lists what every library needs at run time. From the project of the plain REST send and from the
+    /// hosted readers, that list reaches no package of the SDK, no assembly of it and not the connector that holds
+    /// it.
+    /// </summary>
+    /// <param name="project">A project that a host without the SDK publishes.</param>
+    [Test]
+    [Property("Requirement", "provider-access-ownership")]
+    [Arguments(AdoRestConnector)]
+    [Arguments(HostedReaders)]
+    public async Task HostedReaders_PublishNoAzureDevOpsSdkAssembly(string project)
+    {
+        // Arrange
+
+        // Act
+        (string[] libraries, string[] assemblies) = PublishedWith(project);
+
+        // Assert
+        await Assert.That(assemblies).Contains("Epic.Providers.Http.dll");
+        await Assert.That(libraries).DoesNotContain(AdoSdkConnector);
+        await Assert.That(libraries).DoesNotContain(library => IsAdoSdkName(library));
+        await Assert.That(assemblies).DoesNotContain(assembly => IsAdoSdkName(assembly));
+    }
+
+    /// <summary>
+    /// Proves that the three checks above see the SDK where it is: each finds it from the connector that holds it.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-access-ownership")]
+    public async Task SdkChecks_FindTheSdkOfTheSdkConnector()
+    {
+        // Arrange
+
+        // Act
+        string[] packages = [.. Dependencies(AdoSdkConnector, "PackageReference").Where(IsAdoSdkName)];
+        string[] references = [.. CompiledReferences(AdoSdkConnector)];
+        (string[] libraries, string[] assemblies) = PublishedWith(AdoSdkConnector);
+
+        // Assert
+        await Assert.That(packages).IsEquivalentTo(["Microsoft.TeamFoundationServer.Client"]);
+        await Assert.That(references).Contains("Microsoft.VisualStudio.Services.WebApi");
+        await Assert.That(libraries).Contains("Microsoft.TeamFoundationServer.Client");
+        await Assert.That(assemblies).Contains("Microsoft.TeamFoundation.SourceControl.WebApi.dll");
+        await Assert.That(assemblies).Contains("Microsoft.VisualStudio.Services.WebApi.dll");
+    }
+
+    // The packages and the assemblies of the Azure DevOps SDK share these two beginnings.
+    private static bool IsAdoSdkName(string name) =>
+        name.StartsWith("Microsoft.TeamFoundation", StringComparison.Ordinal)
+        || name.StartsWith("Microsoft.VisualStudio.Services", StringComparison.Ordinal);
+
+    // Every assembly that a compiled assembly references, directly or through another assembly of this repository.
+    private static HashSet<string> CompiledReferences(string assemblyName)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>([assemblyName]);
+        while (pending.TryPop(out string? next))
+        {
+            foreach (AssemblyName reference in System.Reflection.Assembly.Load(next).GetReferencedAssemblies())
+            {
+                if (seen.Add(reference.Name!) && reference.Name!.StartsWith("Epic.", StringComparison.Ordinal))
+                {
+                    pending.Push(reference.Name);
+                }
+            }
+        }
+
+        return seen;
+    }
+
+    // What a publish copies for a project: the project itself, every project and package it needs at run time, and
+    // the assemblies they carry. The build resolves this for every library, transitive packages included, and
+    // writes it to the dependency file of these tests.
+    private static (string[] Libraries, string[] Assemblies) PublishedWith(string project)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, typeof(LayeringTests).Assembly.GetName().Name + ".deps.json");
+        using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+        var libraries = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (JsonProperty library in document.RootElement.GetProperty("targets").EnumerateObject().Single().Value.EnumerateObject())
+        {
+            libraries.Add(library.Name[..library.Name.IndexOf('/', StringComparison.Ordinal)], library.Value);
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var assemblies = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>([project]);
+        while (pending.TryPop(out string? next))
+        {
+            if (!seen.Add(next))
+            {
+                continue;
+            }
+
+            JsonElement library = libraries[next];
+            if (library.TryGetProperty("runtime", out JsonElement runtime))
+            {
+                assemblies.UnionWith(runtime.EnumerateObject().Select(asset => Path.GetFileName(asset.Name)));
+            }
+
+            if (library.TryGetProperty("dependencies", out JsonElement dependencies))
+            {
+                foreach (JsonProperty dependency in dependencies.EnumerateObject())
+                {
+                    pending.Push(dependency.Name);
+                }
+            }
+        }
+
+        return ([.. seen.Order(StringComparer.Ordinal)], [.. assemblies.Order(StringComparer.Ordinal)]);
+    }
+
+    /// <summary>
     /// Includes every production project so new assemblies cannot silently opt out of encapsulation checks.
     /// </summary>
     public static IEnumerable<string> ProductionAssemblies() =>
@@ -365,20 +550,28 @@ public sealed class LayeringTests
     /// <summary>
     /// Keeps connector construction inside the Workspace composition and its provider adapters.
     /// </summary>
+    /// <remarks>
+    /// One reference between connectors is part of the design and is not counted: the SDK connector of Azure
+    /// DevOps builds its transport on the project that holds the plain REST send.
+    /// </remarks>
     [Test]
     [Property("Requirement", "provider-access-ownership")]
     public async Task ConnectorReferences_BelongToWorkspaceProviderAccess()
     {
         string[] allowed = ["Epic.Modules.Workspace", "Epic.Workspace.Data.Providers"];
-        IEnumerable<string> direct = SourceProjects().Where(project => ProjectDependencies(project).Any(IsConnector));
+        IEnumerable<string> direct = SourceProjects().Where(project => ProjectDependencies(project)
+            .Any(dependency => IsConnector(dependency) && !IsRestPartOfTheSdkConnector(project, dependency)));
         await Assert.That(direct).IsEquivalentTo(allowed);
 
         IEnumerable<string> compiled = SourceProjects().Where(project => System.Reflection.Assembly.Load(project).GetReferencedAssemblies()
-            .Any(reference => IsConnector(reference.Name!)));
+            .Any(reference => IsConnector(reference.Name!) && !IsRestPartOfTheSdkConnector(project, reference.Name!)));
         await Assert.That(compiled).IsEquivalentTo(allowed);
     }
 
     private static bool IsConnector(string name) => name.StartsWith("Epic.Connectors.", StringComparison.Ordinal);
+
+    private static bool IsRestPartOfTheSdkConnector(string project, string dependency) =>
+        project == AdoSdkConnector && dependency == AdoRestConnector;
 
     [Test]
     [Property("Requirement", "provider-access-ownership")]
@@ -593,7 +786,7 @@ public sealed class LayeringTests
     }
 
     private static bool IsPrimaryHandlerFactory(SyntaxTree tree, BaseObjectCreationExpressionSyntax creation) =>
-        tree.FilePath.Replace(Path.DirectorySeparatorChar, '/') is "src/Epic.Connectors.Ado/Transport/AdoTransport.cs"
+        tree.FilePath.Replace(Path.DirectorySeparatorChar, '/') is "src/Epic.Connectors.Ado.Rest/Transport/AdoRestTransport.cs"
             or "src/Epic.Connectors.GitHub/Transport/GitHubTransport.cs" or "src/Epic.Infra.Hosted/Http/HostTransport.cs"
         && creation.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText == "CreatePrimaryHandler";
 
@@ -622,7 +815,8 @@ public sealed class LayeringTests
             .Where(file => !file.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj" or "node_modules"));
 
     /// <summary>
-    /// Allows tests and the provider credential transport boundary to access internals.
+    /// Allows tests and the provider credential transport boundary to access internals. Within that boundary the
+    /// plain REST transport of Azure DevOps shows its internals to the SDK connector that is built on it.
     /// </summary>
     /// <param name="assemblyName">A production assembly built from the current source project inventory.</param>
     /// <remarks>Reads compiled metadata, including attributes generated by project configuration. It does not depend on AssemblyInfo file names.</remarks>
@@ -681,9 +875,13 @@ public sealed class LayeringTests
         await Assert.That(actual).IsEqualTo(isTestProject);
     }
 
+    // The contracts show the secret of a credential to the projects that send it. The plain REST transport of
+    // Azure DevOps shows its pipeline and its admission of an organization address to the SDK connector that is
+    // built on it, and to no other production project.
     private static bool IsProviderCredentialFriend(string assembly, InternalsVisibleToAttribute friend) =>
-        assembly == "Epic.Workspace.Contracts" && new AssemblyName(friend.AssemblyName).Name is
-            "Epic.Connectors.Ado" or "Epic.Connectors.GitHub" or "Epic.Workspace.Data.Providers";
+        new AssemblyName(friend.AssemblyName).Name is { } name
+        && (assembly == "Epic.Workspace.Contracts" && name is AdoSdkConnector or AdoRestConnector or "Epic.Connectors.GitHub" or HostedReaders
+            || assembly == AdoRestConnector && name == AdoSdkConnector);
 
     private static bool IsTestFriend(InternalsVisibleToAttribute friend) =>
         new AssemblyName(friend.AssemblyName).Name is { } name && s_testAssemblies.Contains(name);

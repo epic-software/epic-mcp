@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
+using Epic.Connectors.Ado.Rest.Addresses;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Workspace.Contracts;
 
@@ -30,6 +32,13 @@ internal sealed class AdoCommitReader(AdoTransport transport, AdoOrganizationUrl
 
     private async Task<AdoPullRequestCommitPage> ReadResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
+        // Azure DevOps can answer a bad or ended token with its sign-in instead of a 401: a redirect, or a 203
+        // with a page. Neither is followed or read.
+        if (response.StatusCode == HttpStatusCode.NonAuthoritativeInformation || (int)response.StatusCode is >= 300 and <= 399)
+        {
+            throw new AdoResponseFailure(HttpStatusCode.Unauthorized, retryAfter: null);
+        }
+
         if (!response.IsSuccessStatusCode)
         {
             throw new AdoResponseFailure(response.StatusCode, transport.ReadRetryAfter(response));

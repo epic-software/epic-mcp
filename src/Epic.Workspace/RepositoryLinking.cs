@@ -246,7 +246,7 @@ public sealed record RepositorySource
     /// </summary>
     /// <param name="connectionId">The connection of a listed repository. Give it with <paramref name="locator"/> and without <paramref name="url"/>.</param>
     /// <param name="locator">The listed repository's locator, kept exactly as given.</param>
-    /// <param name="url">An absolute repository address. Give it without a connection and without a locator.</param>
+    /// <param name="url">An absolute repository address, read without the white space around it. Give it without a connection and without a locator.</param>
     /// <returns>The source by connection and locator, or by address.</returns>
     /// <exception cref="WorkspaceWorktreeException">
     /// Both ways or neither are given, a listed repository lacks its connection or locator, or the address is not absolute.
@@ -258,7 +258,7 @@ public sealed record RepositorySource
             return new(id, locator, null);
         }
 
-        if (connectionId is null && string.IsNullOrWhiteSpace(locator) && Uri.TryCreate(url, UriKind.Absolute, out Uri? address))
+        if (connectionId is null && string.IsNullOrWhiteSpace(locator) && Uri.TryCreate(url?.Trim(), UriKind.Absolute, out Uri? address))
         {
             return new(null, null, address);
         }

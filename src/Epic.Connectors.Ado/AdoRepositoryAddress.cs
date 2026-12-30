@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Epic.Connectors.Ado.Rest.Addresses;
 using Epic.Connectors.Ado.Transport;
 using Epic.Workspace.Contracts;
 
@@ -15,10 +16,6 @@ namespace Epic.Connectors.Ado;
 public sealed record AdoRepositoryAddress
 {
     internal const string ProviderName = "ado";
-
-    private const string ScpPrefix = "git@ssh." + AdoOrganizationUrl.CloudHost + ":v3/";
-    private const string SshPrefix = "ssh://git@ssh." + AdoOrganizationUrl.CloudHost + "/v3/";
-    private const string GitSegment = "_git";
 
     private AdoRepositoryAddress(AdoOrganizationUrl organization, string project, string repository)
     {
@@ -69,38 +66,11 @@ public sealed record AdoRepositoryAddress
     /// </returns>
     public static bool TryParse([NotNullWhen(true)] string? origin, [NotNullWhen(true)] out AdoRepositoryAddress? address)
     {
-        address = null;
-        if (string.IsNullOrWhiteSpace(origin))
-        {
-            return false;
-        }
-
-        // An SSH origin names the same path as HTTPS, without the "_git" segment.
-        string? sshPath = origin.StartsWith(ScpPrefix, StringComparison.OrdinalIgnoreCase) ? origin[ScpPrefix.Length..]
-            : origin.StartsWith(SshPrefix, StringComparison.OrdinalIgnoreCase) ? origin[SshPrefix.Length..]
-            : null;
-        string candidate = sshPath is null ? origin : "https://" + AdoOrganizationUrl.CloudHost + "/" + sshPath;
-        if (!Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri) || uri.Scheme != Uri.UriSchemeHttps)
-        {
-            return false;
-        }
-
-        string[] parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString).ToArray();
-        if (uri.Host.Equals(AdoOrganizationUrl.CloudHost, StringComparison.OrdinalIgnoreCase))
-        {
-            if (sshPath is not null)
-            {
-                return parts.Length == 3 && TryCreate(AdoOrganizationUrl.CreateCloudAddress(parts[0]), parts[1], parts[2], out address);
-            }
-
-            return parts.Length == 4 && parts[2] == GitSegment
-                && TryCreate(AdoOrganizationUrl.CreateCloudAddress(parts[0]), parts[1], parts[3], out address);
-        }
-
-        return sshPath is null
-            && AdoOrganizationUrl.IsLegacyHost(uri.Host)
-            && parts.Length == 3 && parts[1] == GitSegment
-            && TryCreate("https://" + uri.Host, parts[0], parts[2], out address);
+        address = AzureDevOpsOrigin.TryParse(origin, out AzureDevOpsOrigin? named)
+            && AdoOrganizationUrl.TryCreate(named.OrganizationUrl, out AdoOrganizationUrl? organization)
+                ? new(organization, named.Project, named.Repository)
+                : null;
+        return address is not null;
     }
 
     /// <summary>
@@ -111,15 +81,4 @@ public sealed record AdoRepositoryAddress
     /// </exception>
     internal static AdoRepositoryAddress Require(string? origin) =>
         TryParse(origin, out AdoRepositoryAddress? address) ? address : throw AdoFailure.UnsupportedOrigin();
-
-    private static bool TryCreate(string organizationAddress, string project, string repository, [NotNullWhen(true)] out AdoRepositoryAddress? address)
-    {
-        address = !string.IsNullOrWhiteSpace(project)
-            && !string.IsNullOrWhiteSpace(repository)
-            && Uri.TryCreate(organizationAddress, UriKind.Absolute, out Uri? url)
-            && AdoOrganizationUrl.TryCreate(url, out AdoOrganizationUrl? organization)
-                ? new AdoRepositoryAddress(organization, project, repository)
-                : null;
-        return address is not null;
-    }
 }

@@ -11,6 +11,11 @@ namespace Epic.ContractTests;
 /// </summary>
 public sealed class HostedRepositoryListingTests
 {
+    private const string LedgerEntry = """{"id":"3b04d08b-106c-4709-8c53-027b3d855b11","name":"Ledger","project":{"name":"Finance"}}""";
+
+    private static readonly WorkspaceProviderConnection s_ado = new(Guid.Parse("40000000-0000-0000-0000-000000000004"),
+        Guid.Parse("20000000-0000-0000-0000-000000000002"), "AzureDevOps", new("https://dev.azure.com/approved"));
+
     /// <summary>
     /// Reads multiple GitHub pages with the registered workspace grant and derives clone addresses from admitted metadata.
     /// </summary>
@@ -68,8 +73,9 @@ public sealed class HostedRepositoryListingTests
             {
                 value = new[]
                 {
-                    new { id = "3b04d08b-106c-4709-8c53-027b3d855b11", name = "Ledger", project = new { name = "Finance Team" }, remoteUrl = "https://example.test/other" },
-                    new { id = "81ad98b8-1658-49c4-8e02-b5341808c640", name = "Stock", project = new { name = "Warehouse" }, remoteUrl = "https://example.test/other" }
+                    // The IDs descend, so a list that is sorted by them shows.
+                    new { id = "81ad98b8-1658-49c4-8e02-b5341808c640", name = "Stock", project = new { name = "Warehouse" }, remoteUrl = "https://example.test/other" },
+                    new { id = "3b04d08b-106c-4709-8c53-027b3d855b11", name = "Ledger", project = new { name = "Finance Team" }, remoteUrl = "https://example.test/other" }
                 }
             });
         }), new ProviderCredentials($"{workspace:D}=https://dev.azure.com/approved", _ => "workspace-fixture"));
@@ -78,13 +84,119 @@ public sealed class HostedRepositoryListingTests
 
         await Assert.That(repositories.Select(repository => (repository.Locator, repository.CloneUrl.AbsoluteUri))).IsEquivalentTo(new[]
         {
-            ("Finance Team/Ledger", "https://dev.azure.com/approved/Finance%20Team/_git/Ledger"),
-            ("Warehouse/Stock", "https://dev.azure.com/approved/Warehouse/_git/Stock")
+            ("Warehouse/Stock", "https://dev.azure.com/approved/Warehouse/_git/Stock"),
+            ("Finance Team/Ledger", "https://dev.azure.com/approved/Finance%20Team/_git/Ledger")
         }, CollectionOrdering.Matching);
         await Assert.That(requests).IsEquivalentTo(new[]
         {
             ("https://dev.azure.com/approved/_apis/git/repositories?api-version=7.1&includeHidden=false", (string?)"Basic")
         }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// Lists an Azure DevOps answer that is larger than other metadata may be, up to exactly 16 MiB.
+    /// </summary>
+    [Test]
+    [Arguments(5_242_880)]
+    [Arguments(16_777_216)]
+    public async Task AzureDevOps_ListWithinItsLimit_IsRead(int size, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using HostedTestServices services = AzureDevOps(HttpStatusCode.OK, $"[{LedgerEntry}]", size);
+
+        // Act
+        ResolvedHostedRepository[] repositories = await services.Reader.ListAsync(s_ado, cancellationToken);
+
+        // Assert
+        await Assert.That(repositories.Select(repository => repository.Locator)).IsEquivalentTo(new[] { "Finance/Ledger" });
+    }
+
+    /// <summary>
+    /// Refuses an Azure DevOps answer of one byte more than 16 MiB and says that it was too large.
+    /// </summary>
+    [Test]
+    public async Task AzureDevOps_ListOverItsLimit_IsTooLarge(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using HostedTestServices services = AzureDevOps(HttpStatusCode.OK, $"[{LedgerEntry}]", 16_777_217);
+
+        // Act
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ListAsync(s_ado, cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        // Assert
+        await Assert.That((failure!.Failure, failure.Reason))
+            .IsEqualTo((WorkspaceProviderFailure.Unavailable, WorkspaceProviderUnavailableReason.ResponseTooLarge));
+    }
+
+    /// <summary>
+    /// Returns a repository that Azure DevOps answers twice once, as it was answered first and in that place.
+    /// </summary>
+    [Test]
+    public async Task AzureDevOps_ListThatRepeatsARepository_ReturnsTheFirstOnce(CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Stock = """{"id":"81ad98b8-1658-49c4-8e02-b5341808c640","name":"Stock","project":{"name":"Finance"}}""";
+        const string Renamed = """{"id":"3b04d08b-106c-4709-8c53-027b3d855b11","name":"Renamed","project":{"name":"Finance"}}""";
+        using HostedTestServices services = AzureDevOps(HttpStatusCode.OK, $"[{LedgerEntry},{Stock},{Renamed}]");
+
+        // Act
+        ResolvedHostedRepository[] repositories = await services.Reader.ListAsync(s_ado, cancellationToken);
+
+        // Assert
+        await Assert.That(repositories.Select(repository => repository.Locator))
+            .IsEquivalentTo(new[] { "Finance/Ledger", "Finance/Stock" }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// Leaves out a repository that is answered as disabled first and as usable later: the first answer counts.
+    /// </summary>
+    [Test]
+    public async Task AzureDevOps_ListThatRepeatsADisabledRepository_LeavesItOut(CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Disabled = """{"id":"3b04d08b-106c-4709-8c53-027b3d855b11","name":"Ledger","isDisabled":true,"project":{"name":"Finance"}}""";
+        using HostedTestServices services = AzureDevOps(HttpStatusCode.OK, $"[{Disabled},{LedgerEntry}]");
+
+        // Act
+        ResolvedHostedRepository[] repositories = await services.Reader.ListAsync(s_ado, cancellationToken);
+
+        // Assert
+        await Assert.That(repositories).IsEmpty();
+    }
+
+    /// <summary>
+    /// Refuses a list that Azure DevOps answers with another success than 200, which does not say that it is whole.
+    /// </summary>
+    [Test]
+    public async Task AzureDevOps_ListAnsweredWith202_IsUnavailable(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using HostedTestServices services = AzureDevOps(HttpStatusCode.Accepted, $"[{LedgerEntry}]");
+
+        // Act
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ListAsync(s_ado, cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        // Assert
+        await Assert.That(failure!.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
+    }
+
+    /// <summary>
+    /// Reports an Azure DevOps organization that the connection cannot see as not found.
+    /// </summary>
+    [Test]
+    public async Task AzureDevOps_ListOfAHiddenOrganization_IsNotFound(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using HostedTestServices services = AzureDevOps(HttpStatusCode.NotFound, "[]");
+
+        // Act
+        WorkspaceProviderException? failure = await Assert.That(() => services.Reader.ListAsync(s_ado, cancellationToken))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        // Assert
+        await Assert.That(failure!.Failure).IsEqualTo(WorkspaceProviderFailure.NotFound);
     }
 
     /// <summary>
@@ -126,6 +238,15 @@ public sealed class HostedRepositoryListingTests
 
         await Assert.That(failure!.Failure).IsEqualTo(WorkspaceProviderFailure.InvalidRequest);
     }
+
+    /// <summary>
+    /// Answers every read of Azure DevOps with the entries in their envelope, padded with spaces to a size in bytes.
+    /// </summary>
+    private static HostedTestServices AzureDevOps(HttpStatusCode status, string entries, int size = 0) =>
+        new(new DesignerProviderTests.CallbackHandler(_ => new HttpResponseMessage(status)
+        {
+            Content = new StringContent($$"""{"value":{{entries}}}""".PadRight(size), Encoding.UTF8, "application/json")
+        }), new RecordingCredentialSource(ProviderCredential.PersonalToken("AzureDevOps", ProviderGrant.Workspace, "workspace-fixture")));
 
     private static object Repository(int id) => new
     {

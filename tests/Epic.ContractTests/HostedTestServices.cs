@@ -1,4 +1,4 @@
-using Epic.Connectors.Ado.Transport;
+using Epic.Connectors.Ado.Rest.Transport;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Providers;
@@ -13,7 +13,7 @@ internal sealed class HostedTestServices : IDisposable
 {
     private readonly HttpMessageHandler _handler;
     private readonly GitHubTransport _gitHub;
-    private readonly AdoTransport _ado;
+    private readonly AdoRestTransport _ado;
 
     internal HostedTestServices(HttpMessageHandler handler, IProviderCredentials credentials, ILogger? logger = null)
     {

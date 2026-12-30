@@ -49,6 +49,11 @@ public sealed class WorkspaceHostedCheckoutBinding(IWorkspaceCheckoutOriginReade
                 return false;
             }
 
+            if (observed.IsDisabled)
+            {
+                throw WorkspaceProviderException.RepositoryDisabled("The provider states that this repository is disabled.");
+            }
+
             string? currentOrigin = await origins.ReadAsync(checkout.Path, cancellationToken).ConfigureAwait(false);
             if (!string.Equals(origin, currentOrigin, StringComparison.Ordinal))
             {
@@ -98,6 +103,10 @@ public interface IWorkspaceHostedRemoteStore : IWorkspaceHostedCheckoutReader
     /// <summary>
     /// Retains a verified origin or refreshes metadata for the same provider repository.
     /// </summary>
+    /// <remarks>
+    /// The caller refuses an observation whose <see cref="HostedRemoteIdentity.IsDisabled"/> is true before it binds. A
+    /// store does not check that and binds what it is given.
+    /// </remarks>
     HostedBindOutcome TryBind(Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, Guid connectionId, HostedRemoteIdentity observed,
         CancellationToken cancellationToken);
 }

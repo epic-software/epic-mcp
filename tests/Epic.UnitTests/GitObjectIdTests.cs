@@ -25,7 +25,8 @@ public sealed class GitObjectIdTests
     }
 
     /// <summary>
-    /// Missing, abbreviated and malformed values cannot select an exact Git object.
+    /// Missing, abbreviated and malformed values cannot select an exact Git object. A digit of another script, such
+    /// as a full-width or an Arabic-Indic nine, is malformed.
     /// </summary>
     [Test]
     [Arguments(null)]
@@ -33,6 +34,8 @@ public sealed class GitObjectIdTests
     [Arguments("a123456")]
     [Arguments("z123456789012345678901234567890123456789")]
     [Arguments("a123456789012345678901234567890123456789 ")]
+    [Arguments("a12345678901234567890123456789012345678\uff19")]
+    [Arguments("a12345678901234567890123456789012345678\u0669")]
     public async Task TryParse_IncompleteOrMalformedObjectId_RejectsValue(string? commit)
     {
         bool parsed = GitObjectId.TryParse(commit, out GitObjectId? objectId);

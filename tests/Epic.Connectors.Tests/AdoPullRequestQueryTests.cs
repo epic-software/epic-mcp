@@ -3,6 +3,7 @@ using System.Text;
 using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.Comments;
 using Epic.Connectors.Ado.PullRequests;
+using Epic.Connectors.Ado.Rest.Addresses;
 using Epic.Connectors.Ado.Transport;
 using Epic.Providers.Http;
 using Epic.Reviews.Contracts.Comments;
@@ -161,6 +162,56 @@ public sealed class AdoPullRequestQueryTests : IDisposable
         string authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(":" + token));
         await Assert.That(handler.Requests.Select(request => request.Authorization)).IsEquivalentTo(
             new string?[] { authorization, authorization }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// Reports a sign-in answer to the commit read, a 203 or a redirect, as rejected credentials, as a 401 is. It is
+    /// neither followed nor read. The statuses beside those keep their own kinds.
+    /// </summary>
+    [Test]
+    [Arguments(203, PullRequestFailureKind.Authentication)]
+    [Arguments(300, PullRequestFailureKind.Authentication)]
+    [Arguments(302, PullRequestFailureKind.Authentication)]
+    [Arguments(399, PullRequestFailureKind.Authentication)]
+    [Arguments(401, PullRequestFailureKind.Authentication)]
+    [Arguments(202, PullRequestFailureKind.InvalidResponse)]
+    [Arguments(299, PullRequestFailureKind.InvalidResponse)]
+    [Arguments(400, PullRequestFailureKind.Validation)]
+    public async Task Details_SignInAnswerToTheCommitRead_IsARejectedCredential(int status, PullRequestFailureKind kind,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var handler = new SignInHandler(status);
+        using var transport = new AdoTransport(handler, TimeProvider.System);
+        using var operation = new ProviderOperation(TimeProvider.System, TimeSpan.FromSeconds(10), cancellationToken);
+        AdoOrganizationUrl.TryCreate(new Uri("https://dev.azure.com/example"), out AdoOrganizationUrl? organization);
+        _api.CommitTransport = new AdoCommitReader(transport, organization!,
+            new ProviderCredential("AzureDevOps", ProviderGrant.Host, "fixture-token"), new(operation));
+
+        // Act
+        PullRequestAccessException? failure = await Assert.That(() =>
+            Sut.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellationToken)).ThrowsExactly<PullRequestAccessException>();
+
+        // Assert
+        await Assert.That(failure!.Kind).IsEqualTo(kind);
+        await Assert.That(failure.ToString()).DoesNotContain("sign-in.example", StringComparison.Ordinal);
+        await Assert.That(handler.Requests).IsEqualTo(1);
+    }
+
+    private sealed class SignInHandler(int status) : HttpMessageHandler
+    {
+        internal int Requests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            var response = new HttpResponseMessage((HttpStatusCode)status)
+            {
+                Content = new StringContent("<html>Sign in</html>", Encoding.UTF8, "text/html")
+            };
+            response.Headers.Location = new Uri("https://sign-in.example/page");
+            return Task.FromResult(response);
+        }
     }
 
     private sealed class CommitPagesHandler(string continuation) : HttpMessageHandler

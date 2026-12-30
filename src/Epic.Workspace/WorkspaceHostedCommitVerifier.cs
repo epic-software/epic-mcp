@@ -83,6 +83,13 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
             return HostedCommitVerification.IdentityMismatch;
         }
 
+        if (observed.IsDisabled)
+        {
+            // The provider refuses the commit read of a disabled repository, and the refusal would be taken for one
+            // of the credential.
+            return HostedCommitVerification.Unavailable;
+        }
+
         HostedCommitMatch? match = await commits.VerifyCommitAsync(connection, expected.NativeRepositoryId, commit, cancellationToken)
             .ConfigureAwait(false);
         if (match is null)

@@ -480,6 +480,10 @@ public sealed class WorkspaceRepositoryWireTests
             Task.FromResult<ResolvedHostedRepository[]>([Repository]);
 
         /// <inheritdoc />
+        public Task<HostedRepositoryPage> ListPageAsync(WorkspaceProviderConnection connection, string? cursor, CancellationToken cancellationToken) =>
+            Task.FromResult(new HostedRepositoryPage([Repository], NextCursor: null));
+
+        /// <inheritdoc />
         public Task<ResolvedHostedRepository> ResolveAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken) =>
             Task.FromResult(Repository);
 

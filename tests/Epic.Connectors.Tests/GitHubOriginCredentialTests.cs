@@ -239,6 +239,64 @@ public sealed class GitHubOriginCredentialTests
     }
 
     /// <summary>
+    /// Takes a 403 whose message is not valid text, a lone surrogate or a byte that is no UTF-8, for a 403 without
+    /// a message: the refusal its status states. No exception of the JSON reader reaches the caller.
+    /// </summary>
+    [Test]
+    [Arguments(new byte[] { 0x5C, 0x75, 0x64, 0x38, 0x30, 0x30 })]
+    [Arguments(new byte[] { 0xFF })]
+    public async Task Forbidden_WhoseMessageIsNoValidText_IsARefusedCredential(byte[] message, CancellationToken cancellationToken)
+    {
+        // Arrange
+        byte[] body = [.. "{\"message\":\""u8, .. message, .. "\"}"u8];
+        var policy = new OriginPolicy(_ => ProviderCredential.Installation("GitHub", "installation-team"));
+        using var api = new RecordingApi((_, _) => Forbidden(new ByteArrayContent(body)));
+        using var transport = new GitHubTransport(api, TimeProvider.System);
+        var connector = GitHubConnector.Create(transport, policy);
+
+        // Act
+        PullRequestAccessException? failure = await Assert.That(() =>
+            connector.PullRequests.GetAsync(Origin, GitHubTestApi.Identity(), cancellationToken)).ThrowsExactly<PullRequestAccessException>();
+
+        // Assert
+        await Assert.That(failure!.Kind).IsEqualTo(PullRequestFailureKind.Permission);
+        await Assert.That(api.Sent).HasSingleItem();
+        await Assert.That(policy.Refusals).HasSingleItem();
+    }
+
+    /// <summary>
+    /// Takes a 403 for a rate limit by the presence of its wait, also when the wait has a value that cannot be
+    /// read. The call names the documented minimum of GitHub, is not sent again and refuses no token.
+    /// </summary>
+    [Test]
+    [Arguments("1.5")]
+    [Arguments("-5")]
+    [Arguments("99999999999")]
+    public async Task Forbidden_WithAWaitThatCannotBeRead_IsARateLimitAndNoRefusedCredential(string wait, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var policy = new OriginPolicy(_ => ProviderCredential.Installation("GitHub", "installation-team"));
+        using var api = new RecordingApi((_, _) =>
+        {
+            HttpResponseMessage response = Forbidden(new StringContent("{}", Encoding.UTF8, "application/json"));
+            response.Headers.TryAddWithoutValidation("Retry-After", wait);
+            return response;
+        });
+        using var transport = new GitHubTransport(api, TimeProvider.System);
+        var connector = GitHubConnector.Create(transport, policy);
+
+        // Act
+        PullRequestAccessException? failure = await Assert.That(() =>
+            connector.PullRequests.GetAsync(Origin, GitHubTestApi.Identity(), cancellationToken)).ThrowsExactly<PullRequestAccessException>();
+
+        // Assert
+        await Assert.That(failure!.Kind).IsEqualTo(PullRequestFailureKind.RateLimit);
+        await Assert.That(failure.Message).Contains("60 seconds", StringComparison.Ordinal);
+        await Assert.That(api.Sent).HasSingleItem();
+        await Assert.That(policy.Refusals).IsEmpty();
+    }
+
+    /// <summary>
     /// Reports a throttled write as a rate limit that was not applied, and a refused write whose answer breaks
     /// off as the refusal its status states, never as a write that may have completed.
     /// </summary>
@@ -290,6 +348,49 @@ public sealed class GitHubOriginCredentialTests
         await Assert.That(failure.Message).IsEqualTo(report);
         await Assert.That(failure.ToString()).DoesNotContain("host-detail", StringComparison.Ordinal);
         await Assert.That(api.Sent).IsEmpty();
+    }
+
+    /// <summary>
+    /// Fails a call with the kind that fits the reason its policy states and with the words of the policy, and
+    /// sends nothing. The policy knows of the refusal, so it is not told of one.
+    /// </summary>
+    [Test]
+    [Arguments(WorkspaceProviderUnavailableReason.CredentialRefused, PullRequestFailureKind.Authentication)]
+    [Arguments(WorkspaceProviderUnavailableReason.PermissionDenied, PullRequestFailureKind.Permission)]
+    [Arguments(WorkspaceProviderUnavailableReason.RateLimited, PullRequestFailureKind.RateLimit)]
+    [Arguments(WorkspaceProviderUnavailableReason.Outage, PullRequestFailureKind.Unavailable)]
+    [Arguments(WorkspaceProviderUnavailableReason.ResponseTooLarge, PullRequestFailureKind.Unavailable)]
+    [Arguments(WorkspaceProviderUnavailableReason.RepositoryDisabled, PullRequestFailureKind.Unavailable)]
+    [Arguments(WorkspaceProviderUnavailableReason.Unspecified, PullRequestFailureKind.Unavailable)]
+    public async Task Policy_ThatStatesAReason_FailsTheCallWithTheFittingKind(WorkspaceProviderUnavailableReason reason,
+        PullRequestFailureKind kind, CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string report = "No token can be issued for this repository now.";
+        var policy = new OriginPolicy(_ => throw (reason switch
+        {
+            WorkspaceProviderUnavailableReason.CredentialRefused => WorkspaceProviderException.CredentialRefused(report),
+            WorkspaceProviderUnavailableReason.PermissionDenied => WorkspaceProviderException.PermissionDenied(report),
+            WorkspaceProviderUnavailableReason.RateLimited => WorkspaceProviderException.RateLimited(report, TimeSpan.FromSeconds(75)),
+            WorkspaceProviderUnavailableReason.Outage => WorkspaceProviderException.Outage(report, TimeSpan.FromSeconds(30)),
+            WorkspaceProviderUnavailableReason.ResponseTooLarge => WorkspaceProviderException.ResponseTooLarge(report),
+            WorkspaceProviderUnavailableReason.RepositoryDisabled => WorkspaceProviderException.RepositoryDisabled(report),
+            _ => WorkspaceProviderException.Unavailable(report)
+        }));
+        using var api = new RecordingApi((_, _) => Array.Empty<object>());
+        using var transport = new GitHubTransport(api, TimeProvider.System);
+        var connector = GitHubConnector.Create(transport, policy);
+
+        // Act
+        PullRequestAccessException? failure = await Assert.That(() =>
+            connector.PullRequests.ListActiveAsync(Origin, cancellationToken)).ThrowsExactly<PullRequestAccessException>();
+
+        // Assert
+        await Assert.That(failure!.Kind).IsEqualTo(kind);
+        await Assert.That(failure.Message).IsEqualTo(report);
+        await Assert.That(failure.WriteMayHaveCompleted).IsFalse();
+        await Assert.That(api.Sent).IsEmpty();
+        await Assert.That(policy.Refusals).IsEmpty();
     }
 
     /// <summary>

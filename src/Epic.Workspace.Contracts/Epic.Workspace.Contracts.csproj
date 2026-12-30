@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Epic.Connectors.Ado" />
+    <InternalsVisibleTo Include="Epic.Connectors.Ado.Rest" />
     <InternalsVisibleTo Include="Epic.Connectors.GitHub" />
     <InternalsVisibleTo Include="Epic.Workspace.Data.Providers" />
     <InternalsVisibleTo Include="Epic.Connectors.Tests" />

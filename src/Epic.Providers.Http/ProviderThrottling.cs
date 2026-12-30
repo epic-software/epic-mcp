@@ -29,11 +29,12 @@ public static class ProviderThrottling
     /// <param name="response">A response of GitHub. Only its status and headers are read.</param>
     /// <returns>
     /// <see langword="true"/> for 429, and for 403 with a <c>Retry-After</c> header or an exhausted rate limit.
+    /// The header counts whatever its value, also one that cannot be read as a wait.
     /// </returns>
     public static bool IsGitHubThrottle(HttpResponseMessage response) =>
         response.StatusCode == HttpStatusCode.TooManyRequests
         || response.StatusCode == HttpStatusCode.Forbidden
-            && (response.Headers.RetryAfter is not null || IsGitHubQuotaExhausted(response));
+            && (response.Headers.Contains("Retry-After") || IsGitHubQuotaExhausted(response));
 
     /// <summary>
     /// Interprets both forms of Retry-After against the operation clock.
@@ -41,7 +42,8 @@ public static class ProviderThrottling
     /// <param name="response">A response. Only its <c>Retry-After</c> header is read.</param>
     /// <param name="now">The current time, against which the date form of the header is measured.</param>
     /// <returns>
-    /// The advertised wait, never negative, or <see langword="null"/> when the response advertises none.
+    /// The advertised wait, never negative, or <see langword="null"/> when the response advertises none that can
+    /// be read.
     /// </returns>
     public static TimeSpan? RetryAfter(HttpResponseMessage response, DateTimeOffset now) =>
         response.Headers.RetryAfter is { } retry && (retry.Delta ?? retry.Date - now) is { } delay
@@ -54,7 +56,8 @@ public static class ProviderThrottling
     /// <param name="now">The current time, against which a reset time is measured.</param>
     /// <returns>
     /// The longer of the advertised wait and the time until an exhausted rate limit resets, one minute for a
-    /// throttle that advertises neither, or <see langword="null"/> when the response is no throttle.
+    /// throttle that advertises neither in a form that can be read, or <see langword="null"/> when the response
+    /// advertises no wait and is no throttle.
     /// </returns>
     public static TimeSpan? GitHubWait(HttpResponseMessage response, DateTimeOffset now)
     {
@@ -84,7 +87,7 @@ public static class ProviderThrottling
     /// <param name="cancellationToken">Cancels the read of the body.</param>
     /// <returns>
     /// The <c>message</c> of the error object, or <see langword="null"/> when the body is larger than the
-    /// limit, is no JSON object or has no message that is text.
+    /// limit, is no JSON object or has no message that can be read as text.
     /// </returns>
     /// <exception cref="IOException">The body broke off.</exception>
     /// <exception cref="HttpRequestException">The body could not be received.</exception>
@@ -125,8 +128,10 @@ public static class ProviderThrottling
                 ? message.GetString()
                 : null;
         }
-        catch (JsonException)
+        catch (Exception error) when (error is JsonException or InvalidOperationException)
         {
+            // A message with a lone surrogate or with bytes that are no UTF-8 parses, and fails only when its
+            // text is read.
             return null;
         }
     }

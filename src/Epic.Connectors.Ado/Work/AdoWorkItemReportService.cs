@@ -1,5 +1,6 @@
 using System.Globalization;
 using Epic.Connectors.Ado.Reporting;
+using Epic.Connectors.Ado.Rest.Addresses;
 using Epic.Connectors.Ado.Transport;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Workspace.Contracts.WorkItems;

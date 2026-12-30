@@ -1,4 +1,5 @@
 using System.Globalization;
+using Epic.Connectors.Ado.Rest.Addresses;
 using Epic.Connectors.Ado.Transport;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi.Models;

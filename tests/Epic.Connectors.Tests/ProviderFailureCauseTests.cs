@@ -51,6 +51,7 @@ public sealed class ProviderFailureCauseTests
             await Assert.That(failure.ToString()).DoesNotContain(ProviderText, StringComparison.Ordinal);
             Activity request = (await Assert.That(reported.Where(activity => activity.TraceId == trace.TraceId)).HasSingleItem())!;
             await Assert.That(request.GetTagItem("epic.failure.cause")).IsEqualTo(cause.ToString());
+            await Assert.That(request.GetTagItem("error.type")).IsEqualTo("System.Net.Http.HttpRequestException");
             await Assert.That(endpoint.Attempts).IsEqualTo(1);
         }
     }

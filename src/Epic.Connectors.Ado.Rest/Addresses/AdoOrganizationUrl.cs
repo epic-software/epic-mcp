@@ -1,21 +1,19 @@
 using System.Diagnostics.CodeAnalysis;
+using Epic.Workspace.Contracts;
 
-namespace Epic.Connectors.Ado;
+namespace Epic.Connectors.Ado.Rest.Addresses;
 
 /// <summary>
 /// Identifies an Azure DevOps Services organization that may receive the access token.
 /// </summary>
 /// <remarks>
 /// An instance exists only after <see cref="TryCreate"/> accepted an address, so every place that holds one may
-/// connect to it. This is the only place that knows which hosts belong to Azure DevOps Services. Instances are
+/// connect to it. The hosts of Azure DevOps Services are named in the Workspace contracts. Instances are
 /// immutable and safe to share between threads.
 /// </remarks>
 internal sealed record AdoOrganizationUrl
 {
-    internal const string CloudHost = "dev.azure.com";
-    internal const string LegacyHostSuffix = ".visualstudio.com";
-
-    private const string CloudAddress = "https://" + CloudHost + "/";
+    internal const string CloudHost = AzureDevOpsOrigin.CloudHost;
 
     private AdoOrganizationUrl(Uri value, string name)
     {
@@ -48,7 +46,7 @@ internal sealed record AdoOrganizationUrl
     {
         string? name = ReadOrganization(candidate);
         organization = name is null ? null : new AdoOrganizationUrl(
-            candidate!.Host == CloudHost ? new Uri(CreateCloudAddress(name)) : new Uri(candidate.GetLeftPart(UriPartial.Authority)),
+            candidate!.Host == CloudHost ? new Uri(AzureDevOpsOrigin.CreateCloudAddress(name)) : new Uri(candidate.GetLeftPart(UriPartial.Authority)),
             name);
         return organization is not null;
     }
@@ -99,24 +97,10 @@ internal sealed record AdoOrganizationUrl
             return Uri.UnescapeDataString(path);
         }
 
-        return path.Length == 0 && IsLegacyHost(candidate.Host) ? candidate.Host[..^LegacyHostSuffix.Length] : null;
+        return path.Length == 0 && AzureDevOpsOrigin.IsLegacyHost(candidate.Host) ? candidate.Host[..^AzureDevOpsOrigin.LegacyHostSuffix.Length] : null;
     }
-
-    /// <summary>
-    /// Builds the address of an organization on <c>dev.azure.com</c> from its name.
-    /// </summary>
-    internal static string CreateCloudAddress(string name) => CloudAddress + Uri.EscapeDataString(name);
-
-    /// <summary>
-    /// Tells whether a host is one organization below <c>visualstudio.com</c>, and not the domain itself or a
-    /// host nested deeper.
-    /// </summary>
-    internal static bool IsLegacyHost(string host) =>
-        host.Length > LegacyHostSuffix.Length
-        && host.EndsWith(LegacyHostSuffix, StringComparison.OrdinalIgnoreCase)
-        && !host.AsSpan(0, host.Length - LegacyHostSuffix.Length).Contains('.');
 
     [SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase",
         Justification = "The key is stored by Reviews in lower case. Changing its case would orphan every stored pull request.")]
-    private static string CreateKey(string name) => CreateCloudAddress(name.ToLowerInvariant());
+    private static string CreateKey(string name) => AzureDevOpsOrigin.CreateCloudAddress(name.ToLowerInvariant());
 }

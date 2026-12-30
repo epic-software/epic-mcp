@@ -975,7 +975,7 @@ internal sealed class FakeOriginReader : IWorkspaceCheckoutOriginReader
 /// Unknown input fails as the provider adapter does: an unparsed address is
 /// <see cref="WorkspaceProviderFailure.InvalidRequest"/>, an unknown locator or ID is
 /// <see cref="WorkspaceProviderFailure.NotFound"/>. A connection without seeded repositories lists none. Locators
-/// and IDs compare ordinally. Head and file reads are not supported.
+/// and IDs compare ordinally. Head, branch, tree, file and run reads and a listing by page are not supported.
 /// </remarks>
 internal sealed class FakeHostedRepositories : IWorkspaceHostedRepositories, IWorkspaceHostedRepositoryDiscovery
 {
@@ -1059,6 +1059,12 @@ internal sealed class FakeHostedRepositories : IWorkspaceHostedRepositories, IWo
     }
 
     /// <summary>
+    /// Not supported by this double.
+    /// </summary>
+    public Task<HostedRepositoryPage> ListPageAsync(WorkspaceProviderConnection connection, string? cursor, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("The checkout doubles do not list repositories by page.");
+
+    /// <summary>
     /// Returns the connection's repository with the locator, or throws a not-found failure.
     /// </summary>
     public Task<ResolvedHostedRepository> ResolveAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken)
@@ -1083,6 +1089,31 @@ internal sealed class FakeHostedRepositories : IWorkspaceHostedRepositories, IWo
     /// </summary>
     public Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string refName,
         CancellationToken cancellationToken) => throw new NotSupportedException("The checkout doubles do not read branch heads.");
+
+    /// <summary>
+    /// Not supported by this double.
+    /// </summary>
+    public Task<HostedBranch[]> ListBranchesAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository,
+        CancellationToken cancellationToken) => throw new NotSupportedException("The checkout doubles do not list branches.");
+
+    /// <summary>
+    /// Not supported by this double.
+    /// </summary>
+    public Task<HostedTree> ReadTreeAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string commit,
+        HostedTreeRequest request, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("The checkout doubles do not read trees.");
+
+    /// <summary>
+    /// Not supported by this double.
+    /// </summary>
+    public Task<HostedRunPage> ListRunsAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, int page,
+        CancellationToken cancellationToken) => throw new NotSupportedException("The checkout doubles do not list runs.");
+
+    /// <summary>
+    /// Not supported by this double.
+    /// </summary>
+    public Task<HostedRunDetail> ReadRunAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, long runId,
+        CancellationToken cancellationToken) => throw new NotSupportedException("The checkout doubles do not read runs.");
 
     /// <summary>
     /// Not supported by this double.

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using Epic.Connectors.Ado.Rest.Transport;
 using Epic.Diagnostics;
 using Epic.Providers.Http;
 using Epic.Reviews.Contracts.PullRequests;
@@ -17,7 +18,9 @@ namespace Epic.Connectors.Ado.Transport;
 /// </remarks>
 internal static class AdoDiagnostics
 {
-    internal const string SourceName = "Epic.Connectors.Ado";
+    // One name for the operations reported here and the requests the transports report, so a listener of the
+    // name sees both.
+    internal const string SourceName = AdoRestTransport.ActivitySourceName;
 
     private static readonly ActivitySource s_source = new(SourceName);
 

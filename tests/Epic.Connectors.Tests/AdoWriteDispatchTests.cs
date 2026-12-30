@@ -1,5 +1,6 @@
 using System.Net;
 using Epic.Connectors.Ado;
+using Epic.Connectors.Ado.Rest.Addresses;
 using Epic.Connectors.Ado.Transport;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Testing;

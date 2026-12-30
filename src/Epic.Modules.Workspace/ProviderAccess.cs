@@ -1,5 +1,6 @@
 using Epic.Configuration;
 using Epic.Connectors.Ado;
+using Epic.Connectors.Ado.Rest.Transport;
 using Epic.Connectors.Ado.Settings;
 using Epic.Connectors.Ado.Transport;
 using Epic.Connectors.GitHub;
@@ -33,11 +34,15 @@ internal static class ProviderAccess
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<IProviderCredentials, ProviderCredentials>();
         AddPipeline(services, ProviderEndpoint.GitHub, GitHubTransport.CreatePrimaryHandler);
-        AddPipeline(services, ProviderEndpoint.AzureDevOps, AdoTransport.CreatePrimaryHandler);
+        AddPipeline(services, ProviderEndpoint.AzureDevOps, AdoRestTransport.CreatePrimaryHandler);
         services.TryAddSingleton(provider => new GitHubTransport(
             provider.GetRequiredKeyedService<ProviderPipeline>(ProviderEndpoint.GitHub), provider.GetRequiredService<TimeProvider>()));
-        services.TryAddSingleton(provider => new AdoTransport(
+
+        // One raw transport on the Azure DevOps pipeline serves the hosted reads. The SDK transport is built on
+        // it and not on the pipeline, so raw reads and SDK requests share the one pipeline and its clock.
+        services.TryAddSingleton(provider => new AdoRestTransport(
             provider.GetRequiredKeyedService<ProviderPipeline>(ProviderEndpoint.AzureDevOps), provider.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton(provider => new AdoTransport(provider.GetRequiredService<AdoRestTransport>()));
 
         services.TryAddSingleton<IConfigurationStorage>(_ => new SqliteSettingsStorageService(databasePath));
         services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();

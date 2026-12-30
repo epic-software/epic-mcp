@@ -504,6 +504,22 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         await Assert.That(actual.Locator).IsNull();
     }
 
+    /// <summary>
+    /// Reads an address that was pasted with white space around it as the address itself. The text is asserted,
+    /// because two addresses are equal whatever white space surrounds them.
+    /// </summary>
+    [Test]
+    [Arguments(" https://github.com/energy/pricing")]
+    [Arguments("https://github.com/energy/pricing\r\n")]
+    public async Task Parse_AddressWithWhiteSpaceAroundIt_NamesTheAddressAlone(string url)
+    {
+        // Act
+        var actual = RepositorySource.Parse(null, null, url);
+
+        // Assert
+        await Assert.That(actual.Address?.OriginalString).IsEqualTo("https://github.com/energy/pricing");
+    }
+
     [Test]
     [Arguments(true, Locator, "https://github.com/energy/pricing")]
     [Arguments(true, null, null)]
@@ -765,6 +781,69 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
             .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", null) });
     }
 
+    /// <summary>
+    /// Adopts the managed clone of a pinned repository whose origin resolves to the same provider repository, also when
+    /// the provider states that it is disabled: adoption compares the identity and reads no code.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AdoptAsync_PinnedRepositoryWithTheSameIdentity_BecomesManaged_AlsoWhenDisabled(bool isDisabled, CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository repository = PinnedOutsideTheFolder();
+        var resolver = new SeededOriginResolver(new(new("github", "https://github.com/energy", "42"), Locator, s_address) { IsDisabled = isDisabled });
+
+        // Act
+        bool actual = await Linking(resolver).AdoptAsync(_workspaceId, repository.Id, cancellationToken);
+
+        // Assert
+        await Assert.That(actual).IsTrue();
+        await Assert.That(resolver.Origins).IsEquivalentTo(new[] { "https://github.com/energy/pricing.git" });
+        await Assert.That(_hosted.ResolveCalls).IsEqualTo(0);
+        await Assert.That(_store.StoredAssignments(_workspaceId))
+            .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", null) });
+    }
+
+    /// <summary>
+    /// Refuses the managed clone of a pinned repository whose origin resolves to another provider repository, and stores
+    /// nothing beside the checkout operation itself.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AdoptAsync_PinnedRepositoryWithAnotherIdentity_IsRefused(bool isDisabled, CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository repository = PinnedOutsideTheFolder();
+        var resolver = new SeededOriginResolver(new(new("github", "https://github.com/energy", "43"), Locator, s_address) { IsDisabled = isDisabled });
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => Linking(resolver).AdoptAsync(_workspaceId, repository.Id, cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("The managed clone could not be verified against the retained provider repository.");
+        await Assert.That(_store.StoredAssignments(_workspaceId))
+            .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", s_externalPath) });
+        await Assert.That(_store.CommittedWrites).IsEqualTo(OperationWrites);
+    }
+
+    private RepositoryLinking Linking(IWorkspaceHostedRepositoryResolver resolver) =>
+        new(_store, _files, _connections, _hosted, _hosted, _operations, _writer, _origins, [resolver]);
+
+    /// <summary>
+    /// Stores a repository that is pinned to its provider identity and checked out elsewhere, with a clone of its name in
+    /// the workspace folder.
+    /// </summary>
+    private GitRepository PinnedOutsideTheFolder()
+    {
+        GitRepository repository = Hosted();
+        _store.AddRepository(repository, _workspaceId, "tools", s_externalPath);
+        _disk.AddManagedCheckout(_layout, "tools");
+        return repository;
+    }
+
     private LinkRepository Listed(string name, string? shortKey = null) =>
         new(_workspaceId, RepositorySource.Parse(_endpoint.Id, Locator, null), name, shortKey);
 
@@ -787,6 +866,20 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     {
         await _scheduler.SettleAsync().WaitAsync(cancellationToken);
         return _operations.Snapshot(_workspaceId, cancellationToken);
+    }
+
+    /// <summary>
+    /// Resolves every origin to one observation and keeps the origins it was asked for.
+    /// </summary>
+    private sealed class SeededOriginResolver(HostedRemoteIdentity observed) : IWorkspaceHostedRepositoryResolver
+    {
+        internal List<string> Origins { get; } = [];
+
+        public Task<HostedRemoteIdentity?> ResolveOriginAsync(WorkspaceProviderConnection connection, string origin, CancellationToken cancellationToken)
+        {
+            Origins.Add(origin);
+            return Task.FromResult<HostedRemoteIdentity?>(observed);
+        }
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.GitHub;
 
@@ -13,9 +14,7 @@ namespace Epic.Connectors.GitHub;
 public sealed record GitHubRepositoryAddress
 {
     internal const string ProviderName = "github";
-    internal const string Host = "github.com";
-
-    private const string ScpPrefix = "git@" + Host + ":";
+    internal const string Host = GitHubOrigin.Host;
 
     private GitHubRepositoryAddress(string owner, string repository)
     {
@@ -55,59 +54,8 @@ public sealed record GitHubRepositoryAddress
     /// </returns>
     public static bool TryParse([NotNullWhen(true)] string? origin, [NotNullWhen(true)] out GitHubRepositoryAddress? address)
     {
-        address = null;
-        if (string.IsNullOrWhiteSpace(origin))
-        {
-            return false;
-        }
-
-        string candidate = origin.StartsWith(ScpPrefix, StringComparison.OrdinalIgnoreCase)
-            ? "ssh://git@" + Host + "/" + origin[ScpPrefix.Length..]
-            : origin;
-
-        if (!Uri.TryCreate(candidate, UriKind.Absolute, out Uri? uri)
-            || !uri.Host.Equals(Host, StringComparison.OrdinalIgnoreCase)
-            || uri.Query.Length != 0
-            || uri.Fragment.Length != 0
-            || !HasSupportedTransport(uri))
-        {
-            return false;
-        }
-
-        // Uri normalizes dot segments; reject them in the original path before trusting its parsed form.
-        string raw = candidate[(candidate.IndexOf("://", StringComparison.Ordinal) + 3)..];
-        int slash = raw.IndexOf('/', StringComparison.Ordinal);
-        if (slash < 0)
-        {
-            return false;
-        }
-
-        string[] rawParts = raw[(slash + 1)..].TrimEnd('/').Split('/');
-        if (rawParts.Length != 2 || rawParts.Any(part => !IsValidSegment(Uri.UnescapeDataString(part))))
-        {
-            return false;
-        }
-
-        string[] parts = uri.AbsolutePath.TrimEnd('/').Split('/');
-        if (parts.Length != 3)
-        {
-            return false;
-        }
-
-        string owner = Uri.UnescapeDataString(parts[1]);
-        string repository = Uri.UnescapeDataString(parts[2]);
-        if (repository.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
-        {
-            repository = repository[..^4];
-        }
-
-        if (!IsValidSegment(owner) || !IsValidSegment(repository))
-        {
-            return false;
-        }
-
-        address = new(owner, repository);
-        return true;
+        address = GitHubOrigin.TryParse(origin, out GitHubOrigin? named) ? new(named.Owner, named.Repository) : null;
+        return address is not null;
     }
 
     /// <summary>
@@ -131,15 +79,5 @@ public sealed record GitHubRepositoryAddress
     /// <summary>
     /// Accepts the characters GitHub allows in an owner or repository name, and no dot segment.
     /// </summary>
-    internal static bool IsValidSegment(string value) =>
-        !string.IsNullOrEmpty(value)
-        && value is not "." and not ".."
-        && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
-
-    /// <summary>
-    /// Accepts HTTPS on its default port, and SSH on its default port.
-    /// </summary>
-    private static bool HasSupportedTransport(Uri uri) =>
-        (uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort)
-        || (uri.Scheme == Uri.UriSchemeSsh && uri.Port is -1 or 22);
+    internal static bool IsValidSegment(string value) => GitHubOrigin.IsValidSegment(value);
 }

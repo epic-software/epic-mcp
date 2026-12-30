@@ -927,6 +927,51 @@ public sealed class DesignerProviderTests
     }
 
     /// <summary>
+    /// Keeps the other sources of a workspace visible when the stored repository ID of one source is malformed, and
+    /// reports that evidence is unavailable.
+    /// </summary>
+    [Test]
+    [Arguments("GitHub", "042")]
+    [Arguments("GitHub", "42\n")]
+    [Arguments("GitHub", "abc")]
+    [Arguments("AzureDevOps", "10000000-0000-0000-0000-00000000000A")]
+    [Arguments("AzureDevOps", " 10000000-0000-0000-0000-00000000000a")]
+    [Arguments("AzureDevOps", "42")]
+    [EpicRequirement("designer-hosted-evidence")]
+    public async Task SourceWithAMalformedStoredId_LeavesTheOtherSourcesVisible(string provider, string malformedId)
+    {
+        // Arrange
+        bool github = provider == "GitHub";
+        var connection = new WorkspaceProviderConnection(Guid.Parse("30000000-0000-0000-0000-000000000003"),
+            Guid.Parse("20000000-0000-0000-0000-000000000002"), provider, new(github ? "https://github.com" : "https://dev.azure.com/approved"));
+        var good = new GitRepositorySource(Guid.Parse("50000000-0000-0000-0000-000000000005"), connection.WorkspaceId, connection.Id,
+            github ? "github" : "ado", github ? "https://github.com/owner" : "https://dev.azure.com/approved",
+            github ? "42" : "10000000-0000-0000-0000-00000000000a", github ? "owner/pricing" : "Sales/pricing", "pricing");
+        GitRepositorySource malformed = good with { Id = Guid.Parse("60000000-0000-0000-0000-000000000006"), NativeRepositoryId = malformedId };
+        using var reader = new GitSourceOverProviders(new CallbackHandler(request =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(request.RequestUri!.AbsolutePath switch
+                {
+                    "/repositories/42" => """{"id":42,"name":"pricing","owner":{"login":"owner"}}""",
+                    "/repositories/42/branches" => "[]",
+                    "/approved/_apis/git/repositories/10000000-0000-0000-0000-00000000000a" =>
+                        """{"id":"10000000-0000-0000-0000-00000000000a","name":"pricing","project":{"name":"Sales"}}""",
+                    "/approved/_apis/git/repositories/10000000-0000-0000-0000-00000000000a/refs" => """{"value":[]}""",
+                    _ => throw new InvalidOperationException("Unexpected provider route.")
+                })
+            }), new ProviderCredentials(null, _ => null));
+        var access = new HostedSourceAccess(new SingleConnection(connection), reader.Source);
+
+        // Act
+        VisibleSources visible = await access.VisibleAsync([malformed, good], Cancellation);
+
+        // Assert
+        await Assert.That(visible.Sources.Keys).IsEquivalentTo(new[] { good.Id }, CollectionOrdering.Matching);
+        await Assert.That(visible.EvidenceUnavailable).IsTrue();
+    }
+
+    /// <summary>
     /// Reads pinned YAML from an archive and retains the tracked file's last change.
     /// </summary>
     [Test]

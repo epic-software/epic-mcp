@@ -156,7 +156,16 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
         catch (WorkspaceProviderException failure)
         {
             // The message of the source is written for a caller. Its cause stays with the source.
-            throw GitHubFailure.NoCredential(failure.Message, failure.Failure == WorkspaceProviderFailure.Unavailable);
+            throw failure.Reason switch
+            {
+                WorkspaceProviderUnavailableReason.CredentialRefused =>
+                    new PullRequestAccessException(failure.Message, PullRequestFailureKind.Authentication),
+                WorkspaceProviderUnavailableReason.PermissionDenied =>
+                    new PullRequestAccessException(failure.Message, PullRequestFailureKind.Permission),
+                WorkspaceProviderUnavailableReason.RateLimited =>
+                    new PullRequestAccessException(failure.Message, PullRequestFailureKind.RateLimit),
+                _ => GitHubFailure.NoCredential(failure.Message, failure.Failure == WorkspaceProviderFailure.Unavailable)
+            };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

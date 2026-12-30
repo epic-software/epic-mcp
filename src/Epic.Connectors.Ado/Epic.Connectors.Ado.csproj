@@ -7,6 +7,7 @@
     <Compile Include="../Shared/OperationFailure.cs" Link="Diagnostics/OperationFailure.cs" />
     <Compile Include="../Shared/ProviderHttpFailure.cs" Link="Diagnostics/ProviderHttpFailure.cs" />
     <InternalsVisibleTo Include="Epic.Connectors.Tests" />
+    <ProjectReference Include="../Epic.Connectors.Ado.Rest/Epic.Connectors.Ado.Rest.csproj" />
     <ProjectReference Include="../Epic.Providers.Http/Epic.Providers.Http.csproj" />
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
