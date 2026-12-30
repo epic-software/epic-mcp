@@ -31,7 +31,10 @@ Only enable [modules included in your package](../client-setup.md#module-selecti
 
 ## Check the runtime
 
-The installer checks this for you. For a manual archive, look for `ASP.NET-CORE-RUNTIME` in the extracted folder. If present, use [ASP.NET Core Runtime 11](https://dotnet.microsoft.com/download/dotnet/11.0) for Windows or Linux x64, or macOS arm64 on Apple Silicon. The base .NET runtime alone is insufficient. Archives without the marker include the runtime.
+The installer checks this for you. For a manual archive, look for `ASP.NET-CORE-RUNTIME` in the extracted folder. Archives without the marker include the runtime. If the marker is present, use the [Windows, Linux or macOS downloads for .NET 11](https://dotnet.microsoft.com/download/dotnet/11.0).
+
+- **Windows x64** — Install both **.NET Runtime 11** and **ASP.NET Core Runtime 11** for x64. The [Windows installers](https://learn.microsoft.com/en-us/dotnet/core/install/windows#choose-the-correct-runtime) provide them separately.
+- **Linux x64 or Apple Silicon** — Use ASP.NET Core Runtime 11 for Linux x64 or macOS arm64. The base .NET runtime alone is insufficient.
 
 For a custom runtime, set `DOTNET_ROOT_X64` (Apple Silicon: `DOTNET_ROOT_ARM64`) to its absolute directory in the terminal and in the Epic server’s `env` alongside `EPIC_DATABASE`. For Codex or Claude Code, add `--env "DOTNET_ROOT_X64=/absolute/path/to/dotnet"` before `--` with the matching variable name. The installer includes this setting in new registrations. Update existing entries yourself and restart the client.
 
@@ -45,7 +48,7 @@ Skip this step if you used the installer. Only do this for a manual archive and 
 & {
     if (Test-Path -LiteralPath .\ASP.NET-CORE-RUNTIME -ErrorAction Stop) {
         & .\Epic.Database.Migrations.exe --check-runtime
-        if ($LASTEXITCODE -ne 0) { throw 'Check the x64 ASP.NET Core Runtime 11 installation.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Check the x64 .NET Runtime 11 and ASP.NET Core Runtime 11 installations.' }
     }
     $database = Join-Path $env:LOCALAPPDATA 'Epic\epic.db'
     if (Test-Path -LiteralPath $database -ErrorAction Stop) {

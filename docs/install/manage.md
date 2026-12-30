@@ -29,7 +29,7 @@ Run the commands once per source database. Each run creates a fresh destination 
     $ErrorActionPreference = 'Stop'
     if (Test-Path -LiteralPath .\ASP.NET-CORE-RUNTIME -ErrorAction Stop) {
         & .\Epic.Database.Migrations.exe --check-runtime
-        if ($LASTEXITCODE -ne 0) { throw 'Check the x64 ASP.NET Core Runtime 11 installation.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Check the x64 .NET Runtime 11 and ASP.NET Core Runtime 11 installations.' }
     }
     $dataDirectory = 'C:\path\to\your\data'
     $updatedDatabase = Join-Path $dataDirectory "epic-$([Guid]::NewGuid()).db"

@@ -25,6 +25,52 @@ try {
     if (-not $caught) { throw "Expected failure: $Expected" }
   }
 
+  function Assert-WindowsRuntimeOffer {
+    # Exercise the standalone Windows installer function without launching a real package manager.
+    $path = Join-Path $repository 'scripts/install.ps1'
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
+    $offer = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Confirm-SharedRuntime' }, $true)
+    . ([scriptblock]::Create($offer.Extent.Text))
+
+    Set-Content (Join-Path $root 'ASP.NET-CORE-RUNTIME') '11.0'
+    $interactive = $true
+    $runtimeRoot = $null
+    $calls = [Collections.Generic.List[string]]::new()
+    function Get-Command {
+      param($Name, $CommandType, $ErrorAction)
+      if ($Name -ne 'winget') { throw "Unexpected command: $Name" }
+      @{ Source = { $calls.Add($args -join ' ') } }
+    }
+    function Read-Host {
+      if ($reply -eq 'blocked') { throw [System.Management.Automation.PSInvalidOperationException]::new() }
+      return $reply
+    }
+    function Get-SharedRuntimeStatus {
+      $calls.Add('probe')
+      if ($ready -and $calls.Count -gt 1) { return @{ ExitCode = 0 } }
+      return @{ ExitCode = -2147450730 }
+    }
+
+    $manual = 'x64 [.]NET Runtime 11 and x64 ASP[.]NET Core Runtime 11'
+    foreach ($reply in 'n', 'blocked') {
+      $calls.Clear()
+      Assert-Failure $manual { Confirm-SharedRuntime $root }
+      if (($calls -join ',') -ne 'probe') { throw 'WinGet ran without consent.' }
+    }
+    $reply = 'y'
+    $expected = @('probe',
+      'install --id Microsoft.DotNet.Runtime.11 --exact --architecture x64 --source winget',
+      'install --id Microsoft.DotNet.AspNetCore.11 --exact --architecture x64 --source winget',
+      'probe')
+    foreach ($ready in $false, $true) {
+      $calls.Clear()
+      if ($ready) { Confirm-SharedRuntime $root }
+      else { Assert-Failure $manual { Confirm-SharedRuntime $root } }
+      if (($calls -join ',') -cne ($expected -join ',')) { throw "Unexpected WinGet sequence: $calls" }
+    }
+  }
+  Assert-WindowsRuntimeOffer
+
   function Publish-UnsupportedHost {
     $destination = $args[$args.IndexOf('-o') + 1]
     $config = '{"runtimeOptions":{"frameworks":[{"name":"Microsoft.AspNetCore.App","version":"12.0.0"}]}}'
@@ -308,7 +354,7 @@ try {
     $databaseLock = [IO.File]::Open($env:EPIC_DATABASE, 'Open', 'Read', 'None')
     try {
       $env:DOTNET_ROOT_X64 = $unavailableRuntime.FullName
-      Assert-Failure 'Update or clear DOTNET_ROOT_X64=.*Install the x64 ASP.NET Core Runtime 11' { & $installer }
+      Assert-Failure 'Update or clear DOTNET_ROOT_X64=.*Install both the x64 [.]NET Runtime 11 and x64 ASP[.]NET Core Runtime 11' { & $installer }
     }
     finally {
       $env:DOTNET_ROOT_X64 = $originalRuntime

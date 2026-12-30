@@ -116,7 +116,7 @@ function Confirm-SharedRuntime([string]$PackageDirectory) {
     throw "Epic could not start: $($status.Diagnostic)"
   }
 
-  $manual = 'Install the x64 ASP.NET Core Runtime 11 and run this installer again: https://dotnet.microsoft.com/download/dotnet/11.0'
+  $manual = 'Install both the x64 .NET Runtime 11 and x64 ASP.NET Core Runtime 11 and run this installer again: https://dotnet.microsoft.com/download/dotnet/11.0'
   if ($runtimeRoot) {
     throw "Update or clear $runtimeOverride=$runtimeRoot before retrying. It can override the system runtime. If the runtime is still missing: $manual"
   }
@@ -125,10 +125,15 @@ function Confirm-SharedRuntime([string]$PackageDirectory) {
     throw $manual
   }
 
-  $answer = Read-Host 'Epic needs ASP.NET Core Runtime 11. Install it with WinGet? [y/N]'
+  try { $answer = Read-Host 'Epic needs .NET Runtime 11 and ASP.NET Core Runtime 11 (x64). Install both with WinGet? [y/N]' }
+  catch [System.Management.Automation.PSInvalidOperationException] { throw $manual }
   if ($answer -notmatch '^(y|yes)$') { throw $manual }
-  & $winget.Source install --id Microsoft.DotNet.AspNetCore.11 --exact --architecture x64 --source winget
-  if ($LASTEXITCODE -ne 0 -or (Get-SharedRuntimeStatus $probe).ExitCode -ne 0) { throw $manual }
+  # WinGet can return a nonzero exit code for an up-to-date package. Let the apphost check the pair.
+  $PSNativeCommandUseErrorActionPreference = $false
+  foreach ($package in 'Microsoft.DotNet.Runtime.11', 'Microsoft.DotNet.AspNetCore.11') {
+    & $winget.Source install --id $package --exact --architecture x64 --source winget
+  }
+  if ((Get-SharedRuntimeStatus $probe).ExitCode -ne 0) { throw $manual }
 }
 
 function Invoke-InstallStep([string]$Activity, [scriptblock]$Action) {

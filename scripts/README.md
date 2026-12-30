@@ -15,7 +15,7 @@
 | Update from this checkout | `./epic.ps1 update -Name epic` | Read the registered database and verify a candidate before selection |
 | Select a previous build | `./epic.ps1 update -Name epic -Build artifacts/dev-tools/<directory>` | Reuse the same verification and schema checks |
 | Publish for another caller | `./epic.ps1 publish -Output artifacts/new-package` | Avoid stale binaries by requiring an empty directory |
-| Publish a release bundle | `./epic.ps1 publish -Runtime win-x64 -SelfContained -Output artifacts/new-release` | Include the runtime and database tool |
+| Publish a release bundle | `./epic.ps1 publish -Runtime win-x64 -Output artifacts/new-release` | Use the shared runtime and include the database tool |
 | Check everything | `./epic.ps1 test -Suite all` | Run .NET, integration, frontend tests/builds, browser tests and installer/source-update checks |
 | Check default .NET behavior | `./epic.ps1 test` | Avoid package preparation during the normal development loop |
 | Check published hosts | `./epic.ps1 test -Suite integration` | Build once and verify the prepared executables |
@@ -37,7 +37,7 @@
 For a regular install, start with the [Quick Start](../README.md#quick-start) and [client tutorials](../docs/install/README.md). This section documents installer behavior for contributors.
 
 - Public bootstrap URLs remain `scripts/install.ps1` and `scripts/install.sh`. Both are standalone files because a first install has no checkout.
-- Windows needs x64 PowerShell. `install.sh` supports Linux x64 and macOS Apple Silicon (arm64). New packages use the shared ASP.NET Core Runtime 11 for the package architecture. Older self-contained packages still work. Both POSIX platforms need `curl`, `tar` and Python 3. Signed-manifest verification also needs OpenSSL. Intel macOS and other architectures are not supported.
+- Windows needs x64 PowerShell. `install.sh` supports Linux x64 and macOS Apple Silicon (arm64). New packages require [shared runtimes](../docs/install/local-mcp.md#check-the-runtime). On Windows, install both .NET Runtime 11 and ASP.NET Core Runtime 11 (x64). Older self-contained packages still work. Both POSIX platforms need `curl`, `tar` and Python 3. Signed-manifest verification also needs OpenSSL. Intel macOS and other architectures are not supported.
 - Run the same installer again to update. An unchanged version and the same recorded database skip the download.
 - Beta numbering starts at `.1` for each `major.minor.patch` series and increments the highest published beta in that series. Before the first stable release the default series is `0.0.1`. After that, the largest Conventional Commit change since the latest stable tag chooses the series: `fix:` is patch, `feat:` is minor, and a breaking `!` header or `BREAKING CHANGE:` footer is minor while the latest stable version is `0.x`, and major from `1.0.0` onward. If no commit indicates a bump, use the next patch. Set the GitHub Actions repository variable `EPIC_BETA_BASE` (for example `2.0.0`) to start a new minor or major series. Clear it or choose a newer series after promoting that version to stable.
 - The default is the latest stable release. For beta, run the downloaded script with `-Beta` (Windows) or `--beta` (Linux or macOS). To pin a release, use `-Version v0.0.1-beta.1` or `--version v0.0.1-beta.1` instead. Explicit historical `main-N-N` tags still work. You can set the database path with `-Database` or `--database`.
@@ -58,7 +58,7 @@ pwsh -NoLogo -NoProfile -File ./epic.ps1 publish -Runtime linux-x64 -Output arti
 DOTNET_ROOT=/path/to/aspnetcore-runtime node scripts/release/smoke-package.mjs artifacts/shared-runtime
 ```
 
-For this Linux x64 example, point the root at an ASP.NET Core Runtime 11 x64 installation. An SDK is not required to run the package. Match the runtime architecture to the package. The installer probes the signed and verified package before it starts a database upgrade. On Windows and Linux with a suitable configured apt feed, an interactive installer can offer to install the prerequisite. Without a terminal, an available package, or on other platforms, install it yourself from [Microsoft's .NET downloads](https://dotnet.microsoft.com/download/dotnet/11.0) before continuing.
+For this Linux x64 example, point the root at an ASP.NET Core Runtime 11 x64 installation. An SDK is not required to run the package. Match the runtime architecture to the package. The installer probes the signed and verified package before it starts a database upgrade. The interactive installer can offer both runtimes through WinGet on Windows, or the ASP.NET Core runtime package through a configured apt feed on Linux. Without a terminal, an available package, or on other platforms, install it yourself from [Microsoft's .NET downloads](https://dotnet.microsoft.com/download/dotnet/11.0) before continuing.
 
 A manual run of the beta workflow builds the same packages without publishing a release. Select **bundle_runtime** to build self-contained artifacts for comparison.
 
