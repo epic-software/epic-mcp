@@ -129,26 +129,28 @@ test("an Index navigation that changes the route reads each dossier list once", 
   await page.goto("/epic-app.html?guide&initial=research")
   const app = page.frameLocator("iframe[title=Epic]")
   const rail = app.getByRole("navigation", { name: "Indexes", exact: true })
-  const settled = async () => {
-    await expect(app.getByText("0 dossiers")).toBeVisible()
-    return calls("index_dossier_list")
-  }
-  const start = await settled()
+  const dossierReads = () => calls("index_dossier_list")
+  const emptyList = app.getByText("0 dossiers")
+  await expect(emptyList).toBeVisible()
+  const start = await dossierReads()
 
-  // The hash stays #/index, so this click shows what one panel mount reads.
+  // Each visit reads the single Guide index once. The previous list can still be visible.
+  async function expectVisit(visit: number) {
+    await expect.poll(dossierReads).toBe(start + visit)
+    await expect(emptyList).toBeVisible()
+    expect(await dossierReads()).toBe(start + visit)
+  }
+
   await rail.getByRole("button", { name: "Dashboard", exact: true }).click()
-  const dashboard = await settled()
-  const mount = dashboard - start
-  expect(mount).toBeGreaterThan(0)
+  await expectVisit(1)
 
   await rail.getByRole("button", { name: "Guide", exact: true }).click()
   await expect.poll(appHash(page)).toBe("#/index/workspace-1/GUIDE")
-  const guide = await settled()
-  expect(guide - dashboard).toBe(mount)
+  await expectVisit(2)
 
   await rail.getByRole("button", { name: "Dashboard", exact: true }).click()
   await expect.poll(appHash(page)).toBe("#/index")
-  expect(await settled() - guide).toBe(mount)
+  await expectVisit(3)
 })
 
 test("Refresh Index keeps focus while recovering the catalog and its first dossier list", {
