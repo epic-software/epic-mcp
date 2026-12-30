@@ -6,7 +6,7 @@ This page is for maintainers. To install Epic, start with the [quick start](../R
 
 - The [beta workflow](../.github/workflows/beta-release.yml) builds and smoke-tests Windows x64, Linux x64, and Apple Silicon packages on pushes to main. It signs the Windows bundle before publishing. Bundles include the runtime and database tool.
 - Start the [stable promotion workflow](../.github/workflows/production-release.yml) manually from main to promote packages from an immutable beta whose commit is reachable from main. Older betas may predate the Apple Silicon archive.
-- Use the separate [Apple Silicon package check](macos-package.md) to verify macOS packaging before a release.
+- Use the separate [Apple Silicon package check](../.github/workflows/macos-package.yml) to verify macOS packaging before a release.
 - Use the published checksum to verify the downloaded archive. A checksum distributed alongside a file detects corruption but does not, on its own, authenticate the publisher.
 - Each `.sha256` file holds one `<sha256>  <file name>` line, which `sha256sum -c` and `shasum -a 256 -c` read. Beta publishing rejects any other content. Promotion accepts the hash-only files of older betas and publishes the stable checksum in the standard format. The [release policy checks](../scripts/release/test-release-policy.sh) cover both.
 - Check Windows Authenticode signatures and timestamps. Do not publish an unsigned Windows bundle if signing fails. Linux and macOS release archives provide checksums, not a publisher signature.

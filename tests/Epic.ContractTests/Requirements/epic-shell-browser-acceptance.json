@@ -30,7 +30,7 @@
     },
     "workspace-repositories-browser-overview": {
       "suite": "browser",
-      "description": "Repositories opens Overview. A sidebar offers Overview and Pull requests when Reviews is enabled. Overview skips that sidebar when its menu would list only the current page. The breadcrumb toggle preserves its collapsed state when Details opens Changes for the chosen checkout. Worktrees show the branch, status and commit metadata together and group their Git metrics. Labeled row actions stay aligned on desktop and move below the metadata when the pane is narrow. Long branch names wrap. Overview requests outside worktree statistics only after expansion. A workspace without a folder offers Settings."
+      "description": "Repositories opens Overview. A sidebar offers Overview and Pull requests when Reviews is enabled. Overview skips that sidebar when its menu would list only the current page. The breadcrumb toggle preserves its collapsed state when Details opens Changes for the chosen checkout. A click anywhere on a worktree row, or its branch link from the keyboard, opens that worktree's Changes page, while the row's actions keep their own destinations. That page starts with a summary of the branch, head commit and subject, its statistics against the default branch, uncommitted files and the last commit. The summary never shows the head of one read with the statistics of another. The page opens on Default branch when the working tree is clean and Git can compare it, and on Working tree otherwise. Worktrees show the branch, status and commit metadata together and group their Git metrics. Labeled row actions stay aligned on desktop and move below the metadata when the pane is narrow. Long branch names wrap. Overview requests outside worktree statistics only after expansion. A workspace without a folder offers Settings."
     },
     "workspace-repositories-browser-linking": {
       "suite": "browser",
@@ -51,6 +51,10 @@
     "epic-shell-browser-recent-workspace": {
       "suite": "browser",
       "description": "A workspace opened through the shared picker is remembered for unlinked launches, including when the person opens it without linking. The remembered workspace opens across Epic views, with repositories loaded when switching to Workspace. Restoring it does not create chat or project links, and the picker marks it as last opened. The person can explicitly link the restored workspace through the chat confirmation without switching workspaces or discarding drafts. Create Index suggests the restored workspace as owner and allows another available owner to be chosen without linking the chat."
+    },
+    "epic-shell-browser-reload-page": {
+      "suite": "browser",
+      "description": "The app reports its open page to its host on every page change. On its first launch it opens the page in its frame address, in that page's app when that app is enabled, so a host that keeps the page reopens it after a reload. A page of an app that is not enabled opens the launched app's start page. A later launch in the same frame opens the app it names. A page the host asks for afterwards opens as a page link does: the app asks before it discards a draft. The address of the browser launcher shows the open page until the person confirms, and a page typed before the app has loaded opens without a question."
     },
     "epic-shell-browser-index-sidebar": {
       "suite": "browser",
