@@ -59,14 +59,18 @@ Run the commands once per source database. Each run creates a fresh destination 
 )
 ```
 
-After both commands succeed, point every client that shared the source database at the new executable and set `EPIC_DATABASE` to the same prepared copy. If you used a custom runtime, set the same `DOTNET_ROOT_X64` or `DOTNET_ROOT_ARM64` in each client’s Epic environment. Confirm a known workspace is still there. Keep the original database and executable together for rollback.
+After the copy and preparation succeed, set `EPIC_DATABASE` to the same prepared copy in every client that shared the source database. If you used a custom runtime, set the same `DOTNET_ROOT_X64` or `DOTNET_ROOT_ARM64` in each client's Epic environment.
+
+Point each client at the new executable. If you use the [macOS Keychain launcher](../secure-pat.md#upgrade-a-packaged-host), keep the launcher as the client command and update its `exec` line instead.
+
+Confirm a known workspace is still there. With the launcher, also [verify private provider access](../provider-access.md#verify-provider-access). Keep the original database and executable together for rollback.
 
 ## Roll back
 
 1. Close all Epic clients. Keep the upgraded database separate. A rollback restores only the data present before the upgrade.
 2. Use the original verified program folder. If the installer removed it, download the recorded tag from [Releases](https://github.com/epic-software/epic-mcp/releases), [verify the archive](verify.md), and extract it into a separate folder.
-3. In each affected client, set the command to that folder's host and `EPIC_DATABASE` to the original manual database or a fresh copy of the matching **Previous database** backup printed by the installer. Never open the upgraded database with the older host.
-4. Restart the client and list workspaces to confirm your data is back.
+3. Point each affected client at that folder's host. If you use the Keychain launcher, keep it as the command and point its `exec` line at that host instead. Set `EPIC_DATABASE` to the original manual database or a fresh copy of the matching **Previous database** backup printed by the installer. Never open the upgraded database with the older host.
+4. Restart the client and list workspaces to confirm your data is back. If you use the launcher, also [verify private provider access](../provider-access.md#verify-provider-access).
 
 ## Uninstall
 

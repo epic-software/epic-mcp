@@ -6,13 +6,7 @@ Local workspace and Git operations do not need a provider token. For hosted revi
 
 Create an organization-scoped PAT under **User settings > Personal access tokens > New Token**. Grant **Work Items (Read)** for work item reports and **Code (Read)** for pull requests. Comment writes need **Code (Read & write)**. See [Microsoft's PAT setup](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
 
-```powershell
-$env:EPIC_ADO_PAT = '<your-pat>'
-```
-
-In Bash or Zsh, use `export EPIC_ADO_PAT='<your-pat>'`.
-
-To keep the PAT out of plain-text files, store it in your operating system's credential store and read it from a launcher script. See [Store provider tokens securely](secure-pat.md) for macOS, Linux and Windows.
+Supply the PAT as `EPIC_ADO_PAT` through [terminal setup on Windows or Linux](#terminal-setup-on-windows-and-linux) or the [macOS Keychain launcher](secure-pat.md).
 
 Set your organization URL, `https://dev.azure.com/<organization>`, under **Settings > Azure DevOps** in Workspace before fetching work items.
 
@@ -20,15 +14,67 @@ Set your organization URL, `https://dev.azure.com/<organization>`, under **Setti
 
 Create a [GitHub token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) with access to the repositories you want to review. It needs read access to pull requests, contents, commit statuses and checks. Comment writes need pull request write access. Opening an issue from a Finding needs issue write access.
 
-```powershell
-$env:EPIC_GITHUB_TOKEN = '<your-token>'
-```
-
-In Bash or Zsh, use `export EPIC_GITHUB_TOKEN='<your-token>'`.
-
-Many MCP clients store environment values in plain text. Prefer a trusted launching environment or your client’s credential store where available.
+Supply the token as `EPIC_GITHUB_TOKEN`. See [terminal setup on Windows or Linux](#terminal-setup-on-windows-and-linux) or the [macOS Keychain launcher](secure-pat.md).
 
 Reviews selects the provider from each repository's Git origin. The connector supports `github.com`. It does not support GitHub Enterprise Server endpoints.
+
+## Terminal setup on Windows and Linux
+
+Start with an existing local Epic stdio registration. Remove any literal token from it. These prompts work for a client you launch from the same terminal. They cannot update an already running client or a desktop app opened separately. For other clients, check [your client’s setup](install/README.md#connect-your-agent) and use its supported secret or environment settings.
+
+If you used the old Windows or Linux launcher, restore the original host `command` and `args` first. Keep `EPIC_DATABASE`, `MCP_MODULES` and other non-secret settings. The old launcher overwrites the token you enter below with the stored token.
+
+On Windows, changing the command leaves SecretStore settings unchanged. If you disabled password protection for Epic, check `Get-SecretStoreConfiguration` and [restore password authentication](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.secretstore/set-secretstoreconfiguration#-authentication) with `Set-SecretStoreConfiguration -Authentication Password -Interaction Prompt`. This affects the whole vault.
+
+### Choose your client
+
+**[Codex CLI](install/codex.md)** — Run `codex mcp list` to find your server name. In `~/.codex/config.toml`, edit the existing server table (usually `[mcp_servers.epic]`). Add this line alongside `command`, before any `[mcp_servers.<server-name>.env]` table. If `env_vars` already exists, append the name to that list. [Codex forwards variables by name](https://developers.openai.com/codex/mcp/#configure-with-configtoml).
+
+```toml
+env_vars = ["EPIC_ADO_PAT"]
+```
+
+**[Claude Code CLI](install/claude-code.md)** — Skip the Codex table and replace `codex --no-daemon` with `claude` in the launch block below. The local server inherits the variable from the terminal. Keep the token out of `claude mcp add --env`, which saves the value in the registration.
+
+### Launch the client
+
+For GitHub, replace `EPIC_ADO_PAT` with `EPIC_GITHUB_TOKEN` in the registration and launch block. Use a fresh, trusted terminal because the client and its child processes can access the variable. Enter the token only at the masked prompt.
+
+Codex’s shared background server keeps the environment it started with. Use [`--no-daemon`](https://learn.chatgpt.com/docs/developer-commands?surface=cli) so each launch uses the token and scopes from this terminal without leaving them in a shared server.
+
+**Windows (PowerShell 7.1+)**
+
+```powershell
+try {
+    $env:EPIC_ADO_PAT = Read-Host 'Provider token' -MaskInput
+    if ($env:EPIC_ADO_PAT) { codex --no-daemon }
+} finally {
+    Remove-Item Env:EPIC_ADO_PAT -ErrorAction SilentlyContinue
+}
+```
+
+**Linux (Bash)**
+
+```bash
+(
+    set +x
+    IFS= read -r -s -p 'Provider token: ' EPIC_ADO_PAT || exit 1
+    printf '\n'
+    if [[ -n "$EPIC_ADO_PAT" ]]; then
+        export EPIC_ADO_PAT
+        codex --no-daemon
+    fi
+)
+```
+
+Repeat the launch for each session. The token stays out of shell history and configuration files.
+
+## Verify provider access
+
+Ask the client to make a read-only request through Epic for data that requires authentication.
+
+- **Pull requests (Azure DevOps or GitHub)** — With Reviews enabled, call `workspace_catalog` for the `workspaceId`, then `reviews_catalog` with that ID. Check for a known open pull request in a registered private repository and inspect any `loadError`. Listing local workspaces alone does not verify authentication.
+- **Azure DevOps work item reports** — With **Work Items (Read)**, call `workspace_work_item_read` with the `workItemId` of a known private work item. Check its title.
 
 ## Provider credential scopes
 
@@ -36,6 +82,18 @@ Workspace owns provider access for the host. Pull requests, repositories, commen
 
 ```powershell
 $env:EPIC_PROVIDER_CREDENTIAL_SCOPES = '<workspace-id>=https://github.com,<workspace-id>=https://dev.azure.com/<organization>'
+```
+
+In Bash, use the same value with `export`.
+
+```bash
+export EPIC_PROVIDER_CREDENTIAL_SCOPES='<workspace-id>=https://github.com,<workspace-id>=https://dev.azure.com/<organization>'
+```
+
+For private repository discovery, set the scopes in the same terminal before launching the client. With Codex CLI, append `EPIC_PROVIDER_CREDENTIAL_SCOPES` to the server’s existing `env_vars` list so Epic receives both settings. For example, a GitHub registration can use this list.
+
+```toml
+env_vars = ["EPIC_GITHUB_TOKEN", "EPIC_PROVIDER_CREDENTIAL_SCOPES"]
 ```
 
 The endpoint is `https://github.com` or an Azure DevOps Services organization. Get the workspace ID from `workspace_catalog` in Reviews or `designer_workspace_list` in Designer. An approved GitHub endpoint gets `EPIC_GITHUB_TOKEN` and an approved Azure DevOps endpoint gets `EPIC_ADO_PAT`, so an approval covers every repository that token can read. The host does not start with an entry in another form, whichever modules are selected. The host log then names the variable and the position of the entry, never its value.
