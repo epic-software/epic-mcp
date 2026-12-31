@@ -41,7 +41,7 @@ To inspect the installer before running it, download a tagged asset such as [ins
 ## Install from an archive
 
 1. Download your platform's archive and checksum from the same [public release](https://github.com/epic-software/epic-mcp/releases). [Verify the download](docs/install/verify.md) before opening it.
-2. Extract into a new folder. [Prepare a fresh database and find the host path](docs/install/local-mcp.md#prepare-a-fresh-database).
+2. Extract into a new folder and [check the runtime](docs/install/local-mcp.md#check-the-runtime). [Prepare a fresh database and find the host path](docs/install/local-mcp.md#prepare-a-fresh-database).
 3. [Connect your agent](docs/install/README.md#connect-your-agent) with those two paths and try a real Epic tool call.
 
 ## Build from source

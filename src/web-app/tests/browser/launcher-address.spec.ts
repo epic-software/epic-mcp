@@ -94,11 +94,13 @@ launcher("the installed dashboard keeps its key when a page replaces the launch 
     document.addEventListener("readystatechange", () => {
       const { dataset } = document.documentElement
       if (document.readyState !== "interactive" || !dataset.bridgeToken) return
-      if (!location.hash) history.replaceState(null, "", "#key=" + dataset.bridgeToken)
+      sessionStorage.setItem("printedKey", dataset.bridgeToken)
       delete dataset.bridgeToken
     })
   })
   await page.goto(url)
+  await expect(page.locator("#status")).toHaveText("Open the dashboard link printed by Epic.")
+  await type(page, "#key=" + await page.evaluate(() => sessionStorage.getItem("printedKey")))
   await expect(page.locator("#status")).toBeHidden({ timeout: 20000 })
   await type(page, settings)
   const draft = page.frameLocator("iframe").getByRole("checkbox", { name: "Ask before linking" })

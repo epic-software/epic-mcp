@@ -11,13 +11,13 @@ If clients sharing the same executable use different databases, don't replace th
 
 The installer on `main` reuses `current/DATABASE` unless you set `EPIC_DATABASE` or pass a database path. The command-line path takes precedence. If the record or database is missing or invalid, restore it or specify the verified path to your existing database.
 
-Choose the [installer command](../../ONBOARDING.md#use-the-public-installer) for the channel you want to use. Pass the recorded database path (`-Database` in PowerShell, `--database` in Bash). For example, use `& $installer -Beta -Database 'D:\Epic\work.db' -Client skip` inside the PowerShell recipe or `bash -c "$installer" -- --beta --database "$HOME/data/work.db" --client skip` after downloading the Bash script. Substitute your actual path. For stable, omit only `-Beta` or `--beta`. Keep your existing client settings.
+Choose the [installer command](../../ONBOARDING.md#use-the-public-installer) for the channel you want to use. Pass the recorded database path (`-Database` in PowerShell, `--database` in Bash). For example, use `& $installer -Beta -Database 'D:\Epic\work.db' -Client skip` inside the PowerShell recipe or `bash -c "$installer" -- --beta --database "$HOME/data/work.db" --client skip` after downloading the Bash script. Substitute your actual path. For stable, omit only `-Beta` or `--beta`. Keep your existing client settings. If the installer prints a [custom runtime setting](local-mcp.md#check-the-runtime), add or update it in each existing Epic entry before restarting.
 
 If activation fails, the installer attempts to restore the previous database and binaries. Check any recovery message before restarting. After a successful update, keep the printed **Previous database** path with the old release tag. Restart your client and ask it to list Epic workspaces. Confirm a workspace you recognize is still there.
 
 ## Update a manual archive
 
-Download and [verify](verify.md) the new archive and extract it into a **new folder**. Open a terminal in that folder. Replace the example source path below with the active database path you recorded. Choose an existing data directory outside both program folders.
+Download and [verify](verify.md) the new archive and extract it into a **new folder**. Open a terminal in that folder and [check the runtime](local-mcp.md#check-the-runtime). Replace the example source path below with the active database path you recorded. Choose an existing data directory outside both program folders.
 
 Run the commands once per source database. Each run creates a fresh destination in the data directory. For subsequent updates, use the path now in the client entry as the source.
 
@@ -27,6 +27,10 @@ Run the commands once per source database. Each run creates a fresh destination 
 & {
     $database = 'C:\path\to\the\active\epic.db'
     $ErrorActionPreference = 'Stop'
+    if (Test-Path -LiteralPath .\ASP.NET-CORE-RUNTIME -ErrorAction Stop) {
+        & .\Epic.Database.Migrations.exe --check-runtime
+        if ($LASTEXITCODE -ne 0) { throw 'Check the x64 .NET Runtime 11 and ASP.NET Core Runtime 11 installations.' }
+    }
     $dataDirectory = 'C:\path\to\your\data'
     $updatedDatabase = Join-Path $dataDirectory "epic-$([Guid]::NewGuid()).db"
     & .\Epic.Database.Migrations.exe copy $database $updatedDatabase
@@ -42,6 +46,9 @@ Run the commands once per source database. Each run creates a fresh destination 
 ```bash
 (
   set -e
+  if [[ -f ASP.NET-CORE-RUNTIME ]]; then
+    ./Epic.Database.Migrations --check-runtime
+  fi
   database='/absolute/path/to/the/active/epic.db'
   data_directory='/absolute/path/to/your/data'
   destination=$(mktemp -d "$data_directory/epic.XXXXXXXX")
@@ -52,7 +59,7 @@ Run the commands once per source database. Each run creates a fresh destination 
 )
 ```
 
-After both commands succeed, point every client that shared the source database at the new executable and set `EPIC_DATABASE` to the same prepared copy. Confirm a known workspace is still there. Keep the original database and executable together for rollback.
+After both commands succeed, point every client that shared the source database at the new executable and set `EPIC_DATABASE` to the same prepared copy. If you used a custom runtime, set the same `DOTNET_ROOT_X64` or `DOTNET_ROOT_ARM64` in each client’s Epic environment. Confirm a known workspace is still there. Keep the original database and executable together for rollback.
 
 ## Roll back
 

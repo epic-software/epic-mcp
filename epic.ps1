@@ -49,7 +49,7 @@ Epic commands, run with pwsh /path/to/epic.ps1 <command> from any working direct
               Add -Register to register with Codex. Use -Database <absolute-path>.
   update      Verify and activate a source build for the Codex registration -Name epic.
               Stop Epic clients first. Use -Build <previous-directory> to select a build.
-  publish     Publish to an empty -Output directory. Add -Runtime <RID> -SelfContained.
+  publish     Publish to an empty -Output directory. Use -Runtime <RID> for a shared-runtime release package.
   test        Run the default .NET suite. Use -Suite integration for published-host checks.
               Select -Suite all|scripts|dotnet|integration|web|browser; tests accept -Configuration.
   database    Prepare -Database using the selected build. Stop clients and back up first.

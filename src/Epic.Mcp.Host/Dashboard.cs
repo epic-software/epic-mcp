@@ -72,9 +72,15 @@ internal sealed class Dashboard : IAsyncDisposable
         try
         {
             // A browser started in the terminal's process group would receive the dashboard's Ctrl+C.
-            ProcessStartInfo opener = OperatingSystem.IsLinux()
-                ? new ProcessStartInfo("/usr/bin/setsid") { ArgumentList = { "xdg-open", url } }
-                : new ProcessStartInfo(url) { UseShellExecute = true };
+            ProcessStartInfo opener = new(url) { UseShellExecute = true };
+            if (OperatingSystem.IsLinux())
+            {
+                string[] paths = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator);
+                string xdgOpen = paths.Select(path => Path.Combine(path, "xdg-open")).FirstOrDefault(File.Exists)
+                    ?? throw new InvalidOperationException("xdg-open is missing.");
+                opener = new ProcessStartInfo("/usr/bin/setsid") { ArgumentList = { xdgOpen, url } };
+            }
+
             using var browser = Process.Start(opener);
         }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException)

@@ -15,10 +15,81 @@ $originalCI = $env:CI
 $releaseRsa = $null
 $foreignRsa = $null
 try {
+  function Assert-Failure([string]$Expected, [scriptblock]$Action) {
+    $caught = $false
+    try { & $Action }
+    catch {
+      $caught = $true
+      if ($_.Exception.Message -notmatch $Expected) { throw }
+    }
+    if (-not $caught) { throw "Expected failure: $Expected" }
+  }
+
+  function Assert-WindowsRuntimeOffer {
+    # Exercise the standalone Windows installer function without launching a real package manager.
+    $path = Join-Path $repository 'scripts/install.ps1'
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
+    $offer = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Confirm-SharedRuntime' }, $true)
+    . ([scriptblock]::Create($offer.Extent.Text))
+
+    Set-Content (Join-Path $root 'ASP.NET-CORE-RUNTIME') '11.0'
+    $interactive = $true
+    $runtimeRoot = $null
+    $calls = [Collections.Generic.List[string]]::new()
+    function Get-Command {
+      param($Name, $CommandType, $ErrorAction)
+      if ($Name -ne 'winget') { throw "Unexpected command: $Name" }
+      @{ Source = { $calls.Add($args -join ' ') } }
+    }
+    function Read-Host {
+      if ($reply -eq 'blocked') { throw [System.Management.Automation.PSInvalidOperationException]::new() }
+      return $reply
+    }
+    function Get-SharedRuntimeStatus {
+      $calls.Add('probe')
+      if ($ready -and $calls.Count -gt 1) { return @{ ExitCode = 0 } }
+      return @{ ExitCode = -2147450730 }
+    }
+
+    $manual = 'x64 [.]NET Runtime 11 and x64 ASP[.]NET Core Runtime 11'
+    foreach ($reply in 'n', 'blocked') {
+      $calls.Clear()
+      Assert-Failure $manual { Confirm-SharedRuntime $root }
+      if (($calls -join ',') -ne 'probe') { throw 'WinGet ran without consent.' }
+    }
+    $reply = 'y'
+    $expected = @('probe',
+      'install --id Microsoft.DotNet.Runtime.11 --exact --architecture x64 --source winget',
+      'install --id Microsoft.DotNet.AspNetCore.11 --exact --architecture x64 --source winget',
+      'probe')
+    foreach ($ready in $false, $true) {
+      $calls.Clear()
+      if ($ready) { Confirm-SharedRuntime $root }
+      else { Assert-Failure $manual { Confirm-SharedRuntime $root } }
+      if (($calls -join ',') -cne ($expected -join ',')) { throw "Unexpected WinGet sequence: $calls" }
+    }
+  }
+  Assert-WindowsRuntimeOffer
+
+  function Publish-UnsupportedHost {
+    $destination = $args[$args.IndexOf('-o') + 1]
+    $config = '{"runtimeOptions":{"frameworks":[{"name":"Microsoft.AspNetCore.App","version":"12.0.0"}]}}'
+    Set-Content -LiteralPath (Join-Path $destination 'Epic.Mcp.Host.runtimeconfig.json') -Value $config
+    Set-Variable -Name LASTEXITCODE -Scope 1 -Value 0
+  }
+  $publisher = Join-Path $repository 'scripts/build/Publish-Epic.ps1'
+  $unsupported = Join-Path $root 'unsupported'
+  Assert-Failure 'Unsupported runtime requirement: 12[.]0' {
+    & $publisher -Dotnet Publish-UnsupportedHost -Runtime linux-x64 -Output ([IO.Path]::GetRelativePath($repository, $unsupported))
+  }
+  if (Test-Path -LiteralPath (Join-Path $unsupported 'ASP.NET-CORE-RUNTIME')) { throw 'Publish wrote an unsupported runtime marker.' }
+
   if (-not $PackageRoot) {
     $PackageRoot = Join-Path $root 'package'
     $runtime = if ($IsWindows) { 'win-x64' } elseif ($IsLinux) { 'linux-x64' } else { 'osx-arm64' }
-    & (Join-Path $repository 'scripts/build/Publish-Epic.ps1') -Output ([IO.Path]::GetRelativePath($repository, $PackageRoot)) -Runtime $runtime -SelfContained
+    & $publisher -Output ([IO.Path]::GetRelativePath($repository, $PackageRoot)) -Runtime $runtime
+    $marker = Get-Content -LiteralPath (Join-Path $PackageRoot 'ASP.NET-CORE-RUNTIME') -Raw
+    if ($marker.Trim() -cne '11.0') { throw 'Expected a shared ASP.NET Core Runtime 11.0 package.' }
   }
   $PackageRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
   if (-not $IsWindows) {
@@ -151,15 +222,6 @@ try {
     if ((Get-Content -LiteralPath (Join-Path $installed 'marker') -Raw).Trim() -ne 'previous') { throw 'The previous binaries were lost.' }
     if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'EpicMcp/.install-lock')) { throw 'Installer leaked its lock.' }
   }
-  function Assert-Failure([string]$Expected, [scriptblock]$Action) {
-    $caught = $false
-    try { & $Action }
-    catch {
-      $caught = $true
-      if ($_.Exception.Message -notmatch $Expected) { throw }
-    }
-    if (-not $caught) { throw "Expected failure: $Expected" }
-  }
   function Assert-ManifestRefusal([string]$Expected, [string]$Hash, [string]$Tag, [string[]]$Requests) {
     $fixtureState.AssetRequests.Clear()
     $before = $fixtureState.Verified.Count
@@ -189,7 +251,11 @@ try {
     $codex = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
     $databaseArgument = $env:EPIC_DATABASE.Replace("'", "''")
     $hostArgument = $hostPath.Replace("'", "''")
-    $expected = "codex mcp add epic --env 'EPIC_DATABASE=$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"
+    $runtimeRoot = if (Test-Path (Join-Path $installed 'ASP.NET-CORE-RUNTIME')) {
+      if ($env:DOTNET_ROOT_X64) { $env:DOTNET_ROOT_X64 } else { $env:DOTNET_ROOT }
+    }
+    $runtimeOption = if ($runtimeRoot) { " --env 'DOTNET_ROOT_X64=$($runtimeRoot.Replace("'", "''"))'" }
+    $expected = "codex mcp add epic --env 'EPIC_DATABASE=$databaseArgument' --env 'MCP_MODULES=$modules'$runtimeOption -- '$hostArgument'"
     if (-not $codex.Contains($expected)) { throw 'The default Codex command changed.' }
     $explicitCodex = (& $installer -Client codex 6>&1 | ForEach-Object ToString) -join "`n"
     if ($codex -cne $explicitCodex) { throw 'Explicit Codex selection differed from the default.' }
@@ -206,7 +272,9 @@ try {
     if ($command.Count -ne 1) { throw 'Expected one copy-ready Claude Code command.' }
     $captureArguments = $command -replace '^claude ', 'node -p ''JSON.stringify(process.argv.slice(1))'' -- '
     $registration = & ([scriptblock]::Create($captureArguments)) | ConvertFrom-Json
-    $expectedArguments = @('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic', '--env', "EPIC_DATABASE=$env:EPIC_DATABASE", '--env', "MCP_MODULES=$modules", '--', $hostPath)
+    $expectedArguments = @('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic', '--env', "EPIC_DATABASE=$env:EPIC_DATABASE", '--env', "MCP_MODULES=$modules")
+    if ($runtimeRoot) { $expectedArguments += '--env', "DOTNET_ROOT_X64=$runtimeRoot" }
+    $expectedArguments += '--', $hostPath
     if (($registration -join "`n") -cne ($expectedArguments -join "`n")) { throw 'Claude Code registration arguments changed.' }
 
     $junie = (& $installer -Client junie 6>&1 | ForEach-Object ToString) -join "`n"
@@ -216,6 +284,7 @@ try {
     if ($jsonStart -lt 0) { throw 'Expected Junie JSON.' }
     $config = $junie.Substring($jsonStart, $junie.LastIndexOf('}') - $jsonStart + 1) | ConvertFrom-Json
     $epic = $config.mcpServers.epic
+    if ($epic.env.DOTNET_ROOT_X64 -cne $runtimeRoot) { throw 'Junie runtime does not match the installer.' }
     if ($epic.command -cne $hostPath -or $null -eq $epic.args -or $epic.args.Count -ne 0 -or
         $epic.env.EPIC_DATABASE -cne $env:EPIC_DATABASE -or $epic.env.MCP_MODULES -cne $modules) { throw 'Junie JSON does not match the installed host.' }
     foreach ($config in $configs.Keys) {
@@ -288,7 +357,11 @@ try {
     $env:PATH = "$root;$previousPath"
     $command = Join-Path $bin 'epic.cmd'
     $launcher = [IO.File]::ReadAllText($command)
-    $legacy = $launcher.Replace("rem Epic MCP managed launcher`r`n", "").Replace(' --epic-cli', '')
+    [IO.File]::WriteAllText($command, "@echo off`r`nrem Epic MCP managed launcher`r`nexit /b 1`r`n")
+    & $installer -Client skip
+    if ([IO.File]::ReadAllText($command) -cne $launcher) { throw 'The managed Epic launcher was not refreshed.' }
+    $previous = $launcher -replace 'setlocal DisableDelayedExpansion\r\nset "DOTNET_ROOT_X64=.*"\r\n', ''
+    $legacy = $previous.Replace("rem Epic MCP managed launcher`r`n", "").Replace(' --epic-cli', '')
     [IO.File]::WriteAllText($command, $legacy)
     $message = (& $installer -Client skip 6>&1 | ForEach-Object ToString) -join "`n"
     if ([IO.File]::ReadAllText($command) -cne $launcher) { throw 'The previous Epic launcher was not updated.' }
@@ -297,7 +370,18 @@ try {
   }
   finally { $env:PATH = $previousPath }
   $beforeNoOp = $fixtureState.Downloads
-  Assert-ClientSetup
+  $previousRuntime = $env:DOTNET_ROOT_X64
+  try {
+    if (Test-Path -LiteralPath (Join-Path $installed 'ASP.NET-CORE-RUNTIME')) {
+      $env:DOTNET_ROOT_X64 = Split-Path (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
+    }
+    Assert-ClientSetup
+    if ($env:DOTNET_ROOT_X64 -and (Test-Path -LiteralPath (Join-Path $installed 'ASP.NET-CORE-RUNTIME'))) {
+      $setting = 'set "DOTNET_ROOT_X64=' + $env:DOTNET_ROOT_X64.Replace('%', '%%') + '"'
+      if (-not [IO.File]::ReadAllText($command).Contains($setting)) { throw 'Launcher missed the selected runtime.' }
+    }
+  }
+  finally { $env:DOTNET_ROOT_X64 = $previousRuntime }
   if ($fixtureState.UserPath -cne $expectedPath) { throw 'Repeat installation changed the user PATH.' }
   Assert-ClientPathPrecedence
   if ($fixtureState.Downloads -ne $beforeNoOp) { throw 'An unchanged version was downloaded again.' }
@@ -310,6 +394,20 @@ try {
   if ($LASTEXITCODE) { throw 'Could not seed the installed workspace selection.' }
   $databaseHash = (Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.2'
+  if (Test-Path -LiteralPath (Join-Path $PackageRoot 'ASP.NET-CORE-RUNTIME')) {
+    $originalRuntime = $env:DOTNET_ROOT_X64
+    $unavailableRuntime = New-Item -ItemType Directory -Path (Join-Path $root 'unavailable-runtime')
+    $databaseLock = [IO.File]::Open($env:EPIC_DATABASE, 'Open', 'Read', 'None')
+    try {
+      $env:DOTNET_ROOT_X64 = $unavailableRuntime.FullName
+      Assert-Failure 'Update or clear DOTNET_ROOT_X64=.*Install both the x64 [.]NET Runtime 11 and x64 ASP[.]NET Core Runtime 11' { & $installer }
+    }
+    finally {
+      $env:DOTNET_ROOT_X64 = $originalRuntime
+      $databaseLock.Dispose()
+    }
+    Assert-Preserved $databaseHash
+  }
   if ([IO.File]::ReadAllText($rolloutInstaller) -cmatch '(?m)^\$manifestPolicy = ''rollout''') {
     $validHash = $fixtureState.Hash
     $fixtureState.Hash = '0' * 64

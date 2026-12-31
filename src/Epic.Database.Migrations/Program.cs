@@ -2,6 +2,12 @@ using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
 using Microsoft.Data.Sqlite;
 
+// The app host resolves the same shared frameworks as Epic before entering this read-only check.
+if (args is ["--check-runtime"])
+{
+    return 0;
+}
+
 try
 {
     if (args is ["prepare", string database])

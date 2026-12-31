@@ -30,9 +30,10 @@ const frame = document.querySelector("iframe")
 const status = document.querySelector("#status")
 const { bridgeToken, viewUrl } = document.documentElement.dataset
 // The installed launcher puts its session key in the fragment so it never reaches HTTP logs.
+const addressKey = () => new URLSearchParams(location.hash.slice(1)).get("key")
 function installedKey() {
   // Navigation replaces the fragment. Keep the key in this tab on the shell origin only.
-  const key = new URLSearchParams(location.hash.slice(1)).get("key")
+  const key = addressKey()
   if (key) sessionStorage.setItem("epic.dashboard.key", key)
   return key ?? sessionStorage.getItem("epic.dashboard.key")
 }
@@ -85,6 +86,12 @@ bridge.oninitialized = async () => {
   }
 }
 dark.addEventListener("change", () => bridge.sendHostContextChange({ theme: dark.matches ? "dark" : "light" }))
+// Pasting the printed link into a failed launch changes only the fragment in this tab.
+if (!bridgeToken) {
+  addEventListener("hashchange", () => {
+    if (!status.hidden && addressKey()) location.reload()
+  })
+}
 if (token) {
   const viewOrigin = new URL(viewUrl, location.href).origin
   await bridge.connect(appViewTransport(frame.contentWindow, viewOrigin))

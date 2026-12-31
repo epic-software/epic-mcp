@@ -33,6 +33,9 @@ if (action === "seed") {
   const migrations = join(bin, "../current/Epic.Database.Migrations" + (windows ? ".exe" : ""))
   execFileSync(migrations, ["prepare", override])
   const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, EPIC_DASHBOARD_NO_BROWSER: "1" }
+  delete env.DOTNET_ROOT
+  delete env.DOTNET_ROOT_X64
+  delete env.DOTNET_ROOT_ARM64
   delete env.EPIC_DATABASE
   delete env.MCP_MODULES
 
@@ -113,7 +116,7 @@ async function launch(env, expectedDatabase, mode) {
         assert.equal(denied.statusCode, 403)
       }
       const tool = await fetch(new URL("/tool", url), {
-        method: "POST", signal, headers, body: JSON.stringify({ name: "not_an_app_tool" }),
+        method: "POST", signal, headers, body: JSON.stringify({ name: "reviews_flag_register" }),
       })
       assert.equal(tool.status, 404)
     }

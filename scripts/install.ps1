@@ -86,6 +86,56 @@ function Get-ReleaseManifestHash([string]$ReleaseUrl, [string]$Tag, [string]$Ass
   return $entry.Value
 }
 
+function Get-SharedRuntimeStatus([string]$Probe) {
+  # An installed dotnet on PATH is not necessarily the runtime this executable will use.
+  $previousPreference = $ErrorActionPreference
+  $previousGuiErrors = $env:DOTNET_DISABLE_GUI_ERRORS
+  try {
+    $ErrorActionPreference = 'Continue'
+    $env:DOTNET_DISABLE_GUI_ERRORS = '1'
+    $diagnostic = & $Probe --check-runtime 2>&1
+    return @{ ExitCode = $LASTEXITCODE; Diagnostic = ($diagnostic -join [Environment]::NewLine) }
+  }
+  finally {
+    $ErrorActionPreference = $previousPreference
+    $env:DOTNET_DISABLE_GUI_ERRORS = $previousGuiErrors
+  }
+}
+
+function Confirm-SharedRuntime([string]$PackageDirectory) {
+  $marker = Join-Path $PackageDirectory 'ASP.NET-CORE-RUNTIME'
+  if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) { return }
+  $requiredRuntime = (Get-Content -LiteralPath $marker -Raw).Trim()
+  if ($requiredRuntime -cne '11.0') { throw "Unsupported runtime requirement: $requiredRuntime." }
+
+  $probe = Join-Path $PackageDirectory 'Epic.Database.Migrations.exe'
+  $status = Get-SharedRuntimeStatus $probe
+  if ($status.ExitCode -eq 0) { return }
+  # The .NET apphost returns these codes for a missing host library or shared framework.
+  if ($status.ExitCode -notin @(-2147450749, -2147450730)) {
+    throw "Epic could not start: $($status.Diagnostic)"
+  }
+
+  $manual = 'Install both the x64 .NET Runtime 11 and x64 ASP.NET Core Runtime 11 and run this installer again: https://dotnet.microsoft.com/download/dotnet/11.0'
+  if ($runtimeRoot) {
+    throw "Update or clear $runtimeOverride=$runtimeRoot before retrying. It can override the system runtime. If the runtime is still missing: $manual"
+  }
+  $winget = Get-Command winget -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $interactive -or -not $winget) {
+    throw $manual
+  }
+
+  try { $answer = Read-Host 'Epic needs .NET Runtime 11 and ASP.NET Core Runtime 11 (x64). Install both with WinGet? [y/N]' }
+  catch [System.Management.Automation.PSInvalidOperationException] { throw $manual }
+  if ($answer -notmatch '^(y|yes)$') { throw $manual }
+  # WinGet can return a nonzero exit code for an up-to-date package. Let the apphost check the pair.
+  $PSNativeCommandUseErrorActionPreference = $false
+  foreach ($package in 'Microsoft.DotNet.Runtime.11', 'Microsoft.DotNet.AspNetCore.11') {
+    & $winget.Source install --id $package --exact --architecture x64 --source winget
+  }
+  if ((Get-SharedRuntimeStatus $probe).ExitCode -ne 0) { throw $manual }
+}
+
 function Invoke-InstallStep([string]$Activity, [scriptblock]$Action) {
   $ProgressPreference = if ($showProgress) { 'Continue' } else { 'SilentlyContinue' }
   if ($showProgress) { Write-Progress -Activity $Activity }
@@ -124,6 +174,12 @@ if not exist "%~dp0..\current\dashboard-host.js" (
 "%~dp0..\current\Epic.Mcp.Host.exe" --epic-cli %*
 '@
   $launcher = ($launcher -replace '\r?\n', "`r`n") + "`r`n"
+  $marker = "rem Epic MCP managed launcher`r`n"
+  $legacy = $launcher.Replace($marker, "")
+  if ($serverEnv.DOTNET_ROOT_X64) {
+    $root = $serverEnv.DOTNET_ROOT_X64.Replace('%', '%%')
+    $launcher = $launcher.Replace($marker, "$($marker)setlocal DisableDelayedExpansion`r`nset `"DOTNET_ROOT_X64=$root`"`r`n")
+  }
   if ($bin.Contains(';')) { throw "The Epic bin path contains the Windows PATH separator: $bin" }
   $binItem = Get-Item -LiteralPath $bin -Force -ErrorAction SilentlyContinue
   if ($binItem -and ($binItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Epic command directory is a link: $bin" }
@@ -132,7 +188,6 @@ if not exist "%~dp0..\current\dashboard-host.js" (
   if ($existingCommand) {
     if ($existingCommand.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "An existing command is already at $command." }
     $existing = [IO.File]::ReadAllText($command)
-    $legacy = $launcher.Replace("rem Epic MCP managed launcher`r`n", "")
     if (-not $existing.StartsWith("@echo off`r`nrem Epic MCP managed launcher`r`n", [StringComparison]::Ordinal) -and
         $existing -cne $legacy -and $existing -cne $legacy.Replace(' --epic-cli', '')) {
       throw "An existing command is already at $command."
@@ -282,6 +337,8 @@ function Add-JunieUserServer([string]$Json) {
   Write-Host "Registered Epic with Junie CLI at $configPath. Check its status with /mcp."
 }
 
+$runtimeOverride = if ($env:DOTNET_ROOT_X64) { 'DOTNET_ROOT_X64' } else { 'DOTNET_ROOT' }
+$runtimeRoot = [Environment]::GetEnvironmentVariable($runtimeOverride)
 $interactive = -not $env:CI -and $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
 $showProgress = $interactive -and -not [Console]::IsErrorRedirected
 
@@ -351,7 +408,10 @@ try {
   $versionFile = Join-Path $current 'VERSION'
   $upToDate = (Test-Path -LiteralPath $versionFile) -and (Get-Content -LiteralPath $versionFile -Raw).Trim() -eq $Version -and
     $recordedDatabase -eq $Database -and (Test-Path -LiteralPath $Database -PathType Leaf)
-  if ($upToDate) { Write-Host "Already installed: $Version" }
+  if ($upToDate) {
+    Confirm-SharedRuntime $current
+    Write-Host "Already installed: $Version"
+  }
   else {
     Write-Host "[2/4] Downloading and verifying $Version..."
     New-Item -ItemType Directory -Path $stage | Out-Null
@@ -391,6 +451,7 @@ try {
       if ($problem) { throw "Signature verification failed: $($binary.Name) $problem. Nothing from the download was run." }
     }
     Write-Host "Signed by: $publisher"
+    Confirm-SharedRuntime $contents
     [IO.File]::WriteAllText((Join-Path $contents 'VERSION'), $Version + "`r`n")
     [IO.File]::WriteAllText((Join-Path $contents 'DATABASE'), $Database + "`r`n")
     Write-Host '[3/4] Preparing a database copy. Stop all clients using Epic before updating.'
@@ -433,12 +494,16 @@ try {
     Write-Host "Installed $Version at $current"
     if ($databaseMoved) { Write-Host "Previous database: $databaseBackup" }
   }
+  Write-Host "Database: $Database"
+  $serverEnv = [ordered]@{ EPIC_DATABASE = $Database; MCP_MODULES = 'reviews,index,workspace-catalog' }
+  if ($runtimeRoot -and (Test-Path -LiteralPath (Join-Path $current 'ASP.NET-CORE-RUNTIME') -PathType Leaf)) {
+    $serverEnv.DOTNET_ROOT_X64 = $runtimeRoot
+    Write-Host "For existing Epic entries, set DOTNET_ROOT_X64=$runtimeRoot and restart the client."
+  }
   if (Test-Path -LiteralPath (Join-Path $current 'dashboard-host.js') -PathType Leaf) {
     try { Install-EpicCommand }
     catch { Write-Warning "Epic is installed, but command setup failed. $($_.Exception.Message) Run the installed Epic.Mcp.Host.exe with dashboard directly." }
   }
-  Write-Host "Database: $Database"
-  $modules = 'reviews,index,workspace-catalog'
   $hostPath = Join-Path $current 'Epic.Mcp.Host.exe'
   $codex = $null
   $claude = $null
@@ -456,10 +521,16 @@ try {
   }
 
   # PowerShell treats typographic apostrophes as string delimiters too.
-  $databaseArgument = 'EPIC_DATABASE=' + ($Database -replace "['\u2018\u2019]", '$0$0')
+  $registrationArgs = @()
+  $printedEnv = foreach ($entry in $serverEnv.GetEnumerator()) {
+    $setting = "$($entry.Key)=$($entry.Value)"
+    $registrationArgs += '--env', $setting
+    "--env '" + ($setting -replace "['\u2018\u2019]", '$0$0') + "'"
+  }
+  $registrationArgs += '--', $hostPath
   $hostArgument = $hostPath -replace "['\u2018\u2019]", '$0$0'
   # Batch shims interpret command-shell metacharacters in paths.
-  $canUseBatch = ($Database + $hostPath) -notmatch '[%&|<>^!()]'
+  $canUseBatch = ($registrationArgs -join '') -notmatch '[%&|<>^!()]'
   # A switch handles each element in order. Continue to the next client after a successful registration.
   switch ($clients) {
     'codex' {
@@ -471,21 +542,21 @@ try {
         }
         # Codex add can replace an entry. Proceed only on the CLI's specific missing-server result.
         if (($existing.Output | ForEach-Object ToString) -ccontains "Error: No MCP server named 'epic' found.") {
-          $registration = Invoke-McpCommand $codex.Source @('mcp', 'add', 'epic', '--env', "EPIC_DATABASE=$Database", '--env', "MCP_MODULES=$modules", '--', $hostPath)
+          $registration = Invoke-McpCommand $codex.Source (@('mcp', 'add', 'epic') + $registrationArgs)
           if ($registration.ExitCode -eq 0) { Write-Host 'Registered Epic with Codex.'; continue }
         }
       }
       Write-Host 'Register with Codex. Check for an existing entry first with: codex mcp get epic --json'
-      Write-Host "codex mcp add epic --env '$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"
+      Write-Host "codex mcp add epic $($printedEnv -join ' ') -- '$hostArgument'"
     }
     'claude' {
       if ($claude -and ($canUseBatch -or $claude.Source -notmatch '\.(cmd|bat)$')) {
         # Claude Code rejects duplicate names in the requested scope.
-        $registration = Invoke-McpCommand $claude.Source @('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic', '--env', "EPIC_DATABASE=$Database", '--env', "MCP_MODULES=$modules", '--', $hostPath)
+        $registration = Invoke-McpCommand $claude.Source (@('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic') + $registrationArgs)
         if ($registration.ExitCode -eq 0) { Write-Host 'Registered Epic with Claude Code (user scope).'; continue }
       }
       Write-Host 'Register with Claude Code (user scope). If epic already exists, review it with: claude mcp get epic'
-      Write-Host "claude mcp add --scope user --transport stdio epic --env '$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"
+      Write-Host "claude mcp add --scope user --transport stdio epic $($printedEnv -join ' ') -- '$hostArgument'"
     }
     'junie' {
       $config = @{
@@ -493,7 +564,7 @@ try {
           epic = [ordered]@{
             command = $hostPath
             args = @()
-            env = [ordered]@{ EPIC_DATABASE = $Database; MCP_MODULES = $modules }
+            env = $serverEnv
           }
         }
       }
