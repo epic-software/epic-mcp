@@ -65,7 +65,7 @@ const generateKey = () => generateKeyPairSync("rsa", { modulusLength: 3072 })
 const [oldKey, releaseKey, foreignKey] = [generateKey(), generateKey(), generateKey()]
 const fixtureKey = key => key.privateKey.export({ type: "pkcs8", format: "pem" })
 const state = { version: "v0.0.1", bundle, hash: "", signingKey: fixtureKey(releaseKey) }
-const env = { ...process.env, EPIC_FIXTURE_ROOT: root, HOME: posix(root), XDG_DATA_HOME: posix(localData), EPIC_DATABASE: posix(database),
+const env = { ...process.env, EPIC_FIXTURE_ROOT: root, HOME: posix(root), ZDOTDIR: undefined, XDG_DATA_HOME: posix(localData), EPIC_DATABASE: posix(database),
   CODEX_HOME: posix(join(root, ".codex")), JUNIE_HOME: posix(join(root, ".junie")), CLAUDE_CONFIG_DIR: posix(root),
   OS_NAME: process.platform === "darwin" ? "Darwin" : "Linux", OS_ARCH: process.arch === "arm64" ? "arm64" : "x86_64" }
 const sharedRuntime = existsSync(join(packageRoot, "ASP.NET-CORE-RUNTIME"))
@@ -93,7 +93,7 @@ function run(extra = {}, expected, args = [], source = installer) {
     mv() { if [ "\${FAIL_ACTIVATION:-0}" = 1 ] && [ "\${1##*/}" = contents ]; then echo 'Injected activation failure' >&2; return 1; fi; command mv "$@"; }
     ${source}
   `
-  const result = spawnSync(shell, ["-c", command, "install.sh", ...args], { cwd: root, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
+  const result = spawnSync(shell, ["-s", "--", ...args], { input: command, cwd: root, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
   const output = result.stdout + result.stderr
   if (expected) {
     assert.notEqual(result.status, 0, output)
@@ -150,6 +150,8 @@ async function checkClientSetup() {
     const output = run({ DOTNET_ROOT: runtimeRoot, DOTNET_ROOT_X64: "" }, undefined, ["--client", "junie"])
     const server = JSON.parse(output.slice(output.indexOf("{"), output.lastIndexOf("}") + 1)).mcpServers.epic
     assert.equal(server.env.DOTNET_ROOT_X64, runtimeRoot)
+    const command = join(base, "bin", "epic")
+    assert(readFileSync(command, "utf8").includes("export DOTNET_ROOT_X64=" + quote(runtimeRoot)))
     await verifyMcp(server)
   }
   for (const [config, contents] of configs) assert.equal(readFileSync(config, "utf8"), contents)
@@ -319,16 +321,44 @@ try {
   assert(existsSync(database))
   privateToUser(base, current, dirname(database), database)
   if (checksModes) assert.equal(statSync(join(current, "Epic.Mcp.Host")).mode & 0o100, 0o100, "The host is not executable.")
+  if (process.platform === "linux") {
+    const binCommand = join(base, "bin", "epic")
+    const profile = join(root, ".profile")
+    const original = readFileSync(profile, "utf8")
+    const login = spawnSync(shell, ["-c", '. "$HOME/.profile"; command -v epic; epic'], { cwd: root, env, encoding: "utf8" })
+    assert.equal(login.status, 0, login.stderr)
+    assert.deepEqual(login.stdout.trim().split("\n"), [binCommand, "Usage: epic dashboard"])
+    run({}, undefined, ["--client", "skip"])
+    assert.equal(readFileSync(profile, "utf8"), original)
+
+    const collision = join(root, "epic")
+    writeFileSync(collision, "#!/bin/sh\nexit 1\n", { mode: 0o700 })
+    const message = run({ PATH: root + ":" + env.PATH }, undefined, ["--client", "skip"])
+    assert(message.includes(`Use ${quote(binCommand)} dashboard.`))
+
+    const launcher = readFileSync(binCommand)
+    writeFileSync(binCommand, "#!/bin/sh\n# Epic MCP managed launcher\nexit 1\n")
+    run({}, undefined, ["--client", "skip"])
+    assert.deepEqual(readFileSync(binCommand), launcher)
+    const previous = launcher.toString().replace(/^export DOTNET_ROOT_X64=.*\n/m, "")
+    writeFileSync(binCommand, previous.replace("# Epic MCP managed launcher\n", "").replace(" --epic-cli", ""))
+    run({}, undefined, ["--client", "skip"])
+    assert.deepEqual(readFileSync(binCommand), launcher)
+    writeFileSync(binCommand, "# unrelated command\n")
+    const fallback = run({}, undefined, ["--client", "skip"])
+    assert.match(fallback, /An existing command is already at/)
+    assert(fallback.includes(`run ${quote(join(current, "Epic.Mcp.Host"))} dashboard.`))
+    assert.equal(readFileSync(binCommand, "utf8"), "# unrelated command\n")
+    writeFileSync(binCommand, launcher)
+  }
   await checkClientSetup()
   if (process.platform === "linux") checkClientMenu()
   const alternate = join(root, "alternate.db")
   writeText(alternate, "not a database\n")
   run({ EPIC_DATABASE: posix(alternate) }, /not a database/)
   writeText(join(current, "marker"), "previous\n")
-  const workspace = new DatabaseSync(database)
-  workspace.exec(`INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name)
-    VALUES ('10000000-0000-0000-0000-000000000001', '99b7162e-af26-46ca-90bf-1c4b4363538a', 'TEST', 'Before update')`)
-  workspace.close()
+  const dashboard = join(import.meta.dirname, "installed-dashboard.mjs")
+  execFileSync(process.execPath, [dashboard, "seed", database])
   const previousHash = hash(database)
   state.version = "v0.0.2"
   if (checksModes && existsSync(join(fixture, "ASP.NET-CORE-RUNTIME"))) {
@@ -429,13 +459,16 @@ try {
     assert(registration.includes(`EPIC_DATABASE=${database}`))
   }
   const reopened = new DatabaseSync(database, { readOnly: true })
-  assert.equal(reopened.prepare("SELECT Name FROM Workspaces WHERE Code = 'TEST'").get().Name, "Before update")
+  assert.equal(reopened.prepare("SELECT Name FROM Workspaces WHERE Code = 'SECOND'").get().Name, "Second")
   reopened.close()
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), state.version)
   const backups = readdirSync(dirname(database)).filter(file => file.startsWith("epic.db.previous-"))
   assert.equal(backups.length, 1)
   assert.equal(hash(join(dirname(database), backups[0])), previousHash)
   privateToUser(base, current, database, join(dirname(database), backups[0]))
+  if (process.platform !== "win32") {
+    execFileSync(process.execPath, [dashboard, "launch", database, join(base, "bin")], { env, stdio: "inherit" })
+  }
 
   const fresh = join(root, "fresh")
   run({ ...noOverride, XDG_DATA_HOME: posix(fresh) })

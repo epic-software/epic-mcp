@@ -73,3 +73,8 @@ After both commands succeed, point every client that shared the source database 
 1. Before removing any settings or files, check where every database and backup lives. If any are inside the program folder, keep that folder unless you have saved and checked copies elsewhere.
 2. Remove the Epic server entry from each client's MCP settings.
 3. Remove only the program folder, once you know it contains no data or backups you need. Only delete the database and backups if you want to permanently remove your Epic data.
+
+If you installed the dashboard command, remove its PATH entry and open a new terminal.
+
+- **Windows** — In your user environment variables, remove only `%LOCALAPPDATA%\EpicMcp\bin` from Path.
+- **Linux and macOS** — Remove the block from `# Epic MCP install bin` through the matching `esac` in each affected profile (`.profile`, `.bashrc`, `.bash_profile`, `.bash_login`, or `.zshrc` under `ZDOTDIR` or your home directory).

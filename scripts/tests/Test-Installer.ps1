@@ -115,6 +115,21 @@ try {
   $env:CLAUDE_CONFIG_DIR = $root
   $env:JUNIE_HOME = Join-Path $root '.junie'
   $installed = Join-Path $env:LOCALAPPDATA 'EpicMcp/current'
+  $fixtureState.UserPath = '%USERPROFILE%\other'
+  $fixtureRegistry = [pscustomobject]@{ State = $fixtureState }
+  $fixtureRegistry | Add-Member ScriptMethod GetValue { $this.State.UserPath }
+  $fixtureRegistry | Add-Member ScriptMethod GetValueKind { 'ExpandString' }
+  function Get-Item {
+    [CmdletBinding()]
+    param($LiteralPath, [switch]$Force)
+    if ($LiteralPath -eq 'HKCU:\Environment') { return $fixtureRegistry }
+    Microsoft.PowerShell.Management\Get-Item @PSBoundParameters
+  }
+  function Set-ItemProperty {
+    param($LiteralPath, $Name, $Value, $Type)
+    if ($LiteralPath -ne 'HKCU:\Environment' -or $Name -ne 'Path' -or $Type -ne 'ExpandString') { throw 'Unexpected registry write.' }
+    $fixtureState.UserPath = $Value
+  }
   $releaseRsa = [Security.Cryptography.RSA]::Create(3072)
   $foreignRsa = [Security.Cryptography.RSA]::Create(3072)
   $oldRsa = [Security.Cryptography.RSA]::Create(3072)
@@ -324,6 +339,11 @@ try {
   $fixtureState.ManifestVersion = ''
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne $fixtureState.Version) { throw 'Selected the wrong release.' }
   if (-not (Test-Path -LiteralPath $env:EPIC_DATABASE -PathType Leaf)) { throw 'Fresh install did not prepare its database.' }
+  $bin = Join-Path $env:LOCALAPPDATA 'EpicMcp/bin'
+  $expectedPath = '%USERPROFILE%\other;' + $bin
+  if ($fixtureState.UserPath -cne $expectedPath -or -not (Test-Path -LiteralPath (Join-Path $bin 'epic.cmd') -PathType Leaf)) {
+    throw 'Fresh install did not expose the Epic command through its user PATH.'
+  }
   $record = Join-Path $installed 'DATABASE'
   $originalRecord = [IO.File]::ReadAllText($record)
   $signingTargets = @(& (Join-Path $repository 'scripts/release/Get-EpicPackageFiles.ps1') -PackageRoot $PackageRoot |
@@ -331,6 +351,24 @@ try {
   if (-not $signingTargets.Count -or (($fixtureState.Verified | Sort-Object) -join "`n") -cne (($signingTargets | Sort-Object) -join "`n")) {
     throw 'The installer did not check the signature of exactly the files the release pipeline signs.'
   }
+  $previousPath = $env:PATH
+  try {
+    Set-Content -LiteralPath (Join-Path $root 'epic.cmd') -Value '@exit /b 1' -Encoding ascii
+    $env:PATH = "$root;$previousPath"
+    $command = Join-Path $bin 'epic.cmd'
+    $launcher = [IO.File]::ReadAllText($command)
+    [IO.File]::WriteAllText($command, "@echo off`r`nrem Epic MCP managed launcher`r`nexit /b 1`r`n")
+    & $installer -Client skip
+    if ([IO.File]::ReadAllText($command) -cne $launcher) { throw 'The managed Epic launcher was not refreshed.' }
+    $previous = $launcher -replace 'setlocal DisableDelayedExpansion\r\nset "DOTNET_ROOT_X64=.*"\r\n', ''
+    $legacy = $previous.Replace("rem Epic MCP managed launcher`r`n", "").Replace(' --epic-cli', '')
+    [IO.File]::WriteAllText($command, $legacy)
+    $message = (& $installer -Client skip 6>&1 | ForEach-Object ToString) -join "`n"
+    if ([IO.File]::ReadAllText($command) -cne $launcher) { throw 'The previous Epic launcher was not updated.' }
+    $escaped = (Join-Path $bin 'epic.cmd').Replace("'", "''")
+    if (-not $message.Contains("Use & '$escaped' dashboard.")) { throw 'The fallback command did not escape the launcher path.' }
+  }
+  finally { $env:PATH = $previousPath }
   $beforeNoOp = $fixtureState.Downloads
   $previousRuntime = $env:DOTNET_ROOT_X64
   try {
@@ -338,14 +376,22 @@ try {
       $env:DOTNET_ROOT_X64 = Split-Path (Get-Command dotnet -CommandType Application | Select-Object -First 1).Source
     }
     Assert-ClientSetup
+    if ($env:DOTNET_ROOT_X64 -and (Test-Path -LiteralPath (Join-Path $installed 'ASP.NET-CORE-RUNTIME'))) {
+      $setting = 'set "DOTNET_ROOT_X64=' + $env:DOTNET_ROOT_X64.Replace('%', '%%') + '"'
+      if (-not [IO.File]::ReadAllText($command).Contains($setting)) { throw 'Launcher missed the selected runtime.' }
+    }
   }
   finally { $env:DOTNET_ROOT_X64 = $previousRuntime }
+  if ($fixtureState.UserPath -cne $expectedPath) { throw 'Repeat installation changed the user PATH.' }
   Assert-ClientPathPrecedence
   if ($fixtureState.Downloads -ne $beforeNoOp) { throw 'An unchanged version was downloaded again.' }
   $alternate = Join-Path $root 'alternate.db'
   Set-Content -LiteralPath $alternate -Value 'not a database'
   Assert-Failure 'Database copy failed' { & $installer -Database $alternate }
   Set-Content -LiteralPath (Join-Path $installed 'marker') -Value 'previous'
+  $dashboard = Join-Path $PSScriptRoot 'installed-dashboard.mjs'
+  & node $dashboard seed $env:EPIC_DATABASE
+  if ($LASTEXITCODE) { throw 'Could not seed the installed workspace selection.' }
   $databaseHash = (Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.2'
   if (Test-Path -LiteralPath (Join-Path $PackageRoot 'ASP.NET-CORE-RUNTIME')) {
@@ -472,6 +518,8 @@ try {
   if (-not $updated.Contains("EPIC_DATABASE=" + $customDatabase.Replace("'", "''"))) { throw 'Update changed the registration command.' }
   if ([IO.File]::ReadAllText($record).Trim() -cne $customDatabase) { throw 'Update changed the recorded database.' }
   if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Epic/epic.db')) { throw 'Update created the default database.' }
+  & node $dashboard launch $customDatabase $bin
+  if ($LASTEXITCODE) { throw 'Installed dashboard failed.' }
   $env:EPIC_DATABASE = $customDatabase
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'v0.0.2') { throw 'Update did not activate.' }
   $backups = @(Get-ChildItem -LiteralPath (Split-Path $env:EPIC_DATABASE -Parent) -Filter 'epic.db.previous-*')

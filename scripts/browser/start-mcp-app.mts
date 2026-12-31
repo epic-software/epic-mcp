@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { isAbsolute, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { bundleBrowserHost, type BrowserBundler } from "./bundle-mcp-browser-host.mts"
 
 type LaunchTool = { name: string; arguments?: Record<string, unknown> }
 type BrowserTransport = { stderr: { pipe(destination: NodeJS.WritableStream): unknown } | null }
@@ -22,10 +22,7 @@ type LaunchOptions<T extends BrowserTransport> = {
   uiPath?: string
   Client: new (info: { name: string; version: string }, options: { capabilities: { extensions: Record<string, { mimeTypes: string[] }> } }) => BrowserClient<NoInfer<T>>
   StdioClientTransport: new (options: { command: string; args: string[]; stderr: "pipe"; env: Record<string, string> }) => T
-  rolldown(options: { input: string; platform: "browser"; resolve: { alias: Record<string, string> } }): Promise<{
-    generate(options: { format: "es"; codeSplitting: false }): Promise<{ output: { type: string; code?: string }[] }>
-    close(): Promise<void>
-  }>
+  rolldown: BrowserBundler
   bridgeEntry: string | URL
 }
 
@@ -131,13 +128,7 @@ export async function startMcpApp<T extends BrowserTransport>({ publishedHost, t
     const html = contents.find(item => item.uri === uri && item.mimeType === mimeType && typeof item.text === "string")?.text
     if (typeof html !== "string") throw new Error("Epic did not return HTML for " + title + ".")
 
-    const entry = fileURLToPath(new URL("./mcp-browser-host.mjs", import.meta.url))
-    const bundle = await rolldown({ input: entry, platform: "browser",
-      resolve: { alias: { "@modelcontextprotocol/ext-apps/app-bridge": fileURLToPath(bridgeEntry) } } })
-    const { output } = await bundle.generate({ format: "es", codeSplitting: false })
-    await bundle.close()
-    const script = output.find(item => item.type === "chunk")?.code
-    if (script === undefined) throw new Error("The browser bridge did not emit JavaScript.")
+    const script = await bundleBrowserHost(rolldown, bridgeEntry)
 
     viewServer = createServer(async (request, response) => {
       response.setHeader("Cache-Control", "no-store")

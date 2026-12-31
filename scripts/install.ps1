@@ -145,6 +145,97 @@ function Invoke-InstallStep([string]$Activity, [scriptblock]$Action) {
   }
 }
 
+function Send-UserEnvironmentChanged {
+  if (-not ('Epic.EnvironmentChange' -as [type])) {
+    Add-Type -Namespace Epic -Name EnvironmentChange -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint message, System.IntPtr wParam,
+    string setting, uint flags, uint timeout, out System.IntPtr result);
+'@
+  }
+  $result = [IntPtr]::Zero
+  [void][Epic.EnvironmentChange]::SendMessageTimeout([IntPtr]0xffff, 0x001a, [IntPtr]::Zero, 'Environment', 2, 1000, [ref]$result)
+}
+
+function Install-EpicCommand {
+  $bin = Join-Path $base 'bin'
+  $command = Join-Path $bin 'epic.cmd'
+  $launcher = @'
+@echo off
+rem Epic MCP managed launcher
+if "%~1"=="" (
+  echo Usage: epic dashboard
+  exit /b 0
+)
+if not exist "%~dp0..\current\dashboard-host.js" (
+  echo This installed Epic release does not include the dashboard. 1>&2
+  exit /b 1
+)
+"%~dp0..\current\Epic.Mcp.Host.exe" --epic-cli %*
+'@
+  $launcher = ($launcher -replace '\r?\n', "`r`n") + "`r`n"
+  $marker = "rem Epic MCP managed launcher`r`n"
+  $legacy = $launcher.Replace($marker, "")
+  if ($serverEnv.DOTNET_ROOT_X64) {
+    $root = $serverEnv.DOTNET_ROOT_X64.Replace('%', '%%')
+    $launcher = $launcher.Replace($marker, "$($marker)setlocal DisableDelayedExpansion`r`nset `"DOTNET_ROOT_X64=$root`"`r`n")
+  }
+  if ($bin.Contains(';')) { throw "The Epic bin path contains the Windows PATH separator: $bin" }
+  $binItem = Get-Item -LiteralPath $bin -Force -ErrorAction SilentlyContinue
+  if ($binItem -and ($binItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Epic command directory is a link: $bin" }
+  [void][IO.Directory]::CreateDirectory($bin)
+  $existingCommand = Get-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
+  if ($existingCommand) {
+    if ($existingCommand.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "An existing command is already at $command." }
+    $existing = [IO.File]::ReadAllText($command)
+    if (-not $existing.StartsWith("@echo off`r`nrem Epic MCP managed launcher`r`n", [StringComparison]::Ordinal) -and
+        $existing -cne $legacy -and $existing -cne $legacy.Replace(' --epic-cli', '')) {
+      throw "An existing command is already at $command."
+    }
+    if ($existing -cne $launcher) {
+      $replacement = Join-Path $bin ([IO.Path]::GetRandomFileName())
+      try {
+        [IO.File]::WriteAllText($replacement, $launcher, [Text.Encoding]::ASCII)
+        [IO.File]::Replace($replacement, $command, [NullString]::Value)
+      }
+      finally { [IO.File]::Delete($replacement) }
+    }
+  }
+  else {
+    $stream = [IO.File]::Open($command, [IO.FileMode]::CreateNew)
+    try {
+      $bytes = [Text.Encoding]::ASCII.GetBytes($launcher)
+      $stream.Write($bytes, 0, $bytes.Length)
+    }
+    finally { $stream.Dispose() }
+  }
+
+  $environmentKey = 'HKCU:\Environment'
+  $registry = Get-Item -LiteralPath $environmentKey -ErrorAction SilentlyContinue
+  if (-not $registry) { $registry = New-Item -Path $environmentKey }
+  try {
+    $userPath = $registry.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    if (-not ($userPath -split ';' | Where-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd('\') -eq $bin })) {
+      $kind = if ($userPath) { $registry.GetValueKind('Path') } else { 'ExpandString' }
+      $updatedPath = if (-not $userPath) { $bin } elseif ($userPath.EndsWith(';')) { $userPath + $bin } else { $userPath + ';' + $bin }
+      Set-ItemProperty -LiteralPath $environmentKey -Name Path -Value $updatedPath -Type $kind
+      if ($registry -is [Microsoft.Win32.RegistryKey]) {
+        Send-UserEnvironmentChanged
+      }
+    }
+  }
+  finally { if ($registry -is [Microsoft.Win32.RegistryKey]) { $registry.Dispose() } }
+
+  $resolved = Get-Command epic -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($resolved -and $resolved.Source -ne $command) {
+    $quotedCommand = $command -replace "['\u2018\u2019]", '$0$0'
+    Write-Host "An existing epic command already takes precedence. Use & '$quotedCommand' dashboard."
+  }
+  else {
+    Write-Host "Open a new terminal and run epic dashboard. Installed command: $command"
+  }
+}
+
 function Read-ClientChoices($Codex, $Claude, $Junie) {
   $codexStatus = if ($Codex) { 'CLI detected, register Epic' } else { 'CLI unavailable, show command' }
   $claudeStatus = if ($Claude) { 'CLI detected, register Epic' } else { 'CLI unavailable, show command' }
@@ -408,6 +499,10 @@ try {
   if ($runtimeRoot -and (Test-Path -LiteralPath (Join-Path $current 'ASP.NET-CORE-RUNTIME') -PathType Leaf)) {
     $serverEnv.DOTNET_ROOT_X64 = $runtimeRoot
     Write-Host "For existing Epic entries, set DOTNET_ROOT_X64=$runtimeRoot and restart the client."
+  }
+  if (Test-Path -LiteralPath (Join-Path $current 'dashboard-host.js') -PathType Leaf) {
+    try { Install-EpicCommand }
+    catch { Write-Warning "Epic is installed, but command setup failed. $($_.Exception.Message) Run the installed Epic.Mcp.Host.exe with dashboard directly." }
   }
   $hostPath = Join-Path $current 'Epic.Mcp.Host.exe'
   $codex = $null

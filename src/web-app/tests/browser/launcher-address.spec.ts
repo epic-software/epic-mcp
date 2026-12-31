@@ -86,3 +86,27 @@ launcher("a page typed before the app has loaded opens in the app", { tag: "@req
   await expect(page.frameLocator("iframe").getByRole("checkbox", { name: "Ask before linking" })).toBeVisible()
   expect(address(page)).toBe(settings)
 })
+
+launcher("the installed dashboard keeps its key when a page replaces the launch fragment", { tag: "@requirement:epic-shell-browser-reload-page" }, async ({ page, url }) => {
+  // The installed shell receives the key in the link instead of the developer launcher's data attribute.
+  await page.addInitScript(() => {
+    if (window !== window.top) return
+    document.addEventListener("readystatechange", () => {
+      const { dataset } = document.documentElement
+      if (document.readyState !== "interactive" || !dataset.bridgeToken) return
+      sessionStorage.setItem("printedKey", dataset.bridgeToken)
+      delete dataset.bridgeToken
+    })
+  })
+  await page.goto(url)
+  await expect(page.locator("#status")).toHaveText("Open the dashboard link printed by Epic.")
+  await type(page, "#key=" + await page.evaluate(() => sessionStorage.getItem("printedKey")))
+  await expect(page.locator("#status")).toBeHidden({ timeout: 20000 })
+  await type(page, settings)
+  const draft = page.frameLocator("iframe").getByRole("checkbox", { name: "Ask before linking" })
+  await expect(draft).toBeVisible()
+  await expect.poll(() => address(page)).toBe(settings)
+  await page.reload()
+  await expect(draft).toBeVisible()
+  expect(address(page)).toBe(settings)
+})
