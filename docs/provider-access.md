@@ -34,18 +34,20 @@ On Windows, changing the command leaves SecretStore settings unchanged. If you d
 env_vars = ["EPIC_ADO_PAT"]
 ```
 
-**[Claude Code CLI](install/claude-code.md)** — Skip the Codex table and replace `codex` with `claude` in the launch block below. The local server inherits the variable from the terminal. Keep the token out of `claude mcp add --env`, which saves the value in the registration.
+**[Claude Code CLI](install/claude-code.md)** — Skip the Codex table and replace `codex --no-daemon` with `claude` in the launch block below. The local server inherits the variable from the terminal. Keep the token out of `claude mcp add --env`, which saves the value in the registration.
 
 ### Launch the client
 
 For GitHub, replace `EPIC_ADO_PAT` with `EPIC_GITHUB_TOKEN` in the registration and launch block. Use a fresh, trusted terminal because the client and its child processes can access the variable. Enter the token only at the masked prompt.
+
+Codex’s shared background server keeps the environment it started with. Use [`--no-daemon`](https://learn.chatgpt.com/docs/developer-commands?surface=cli) so each launch uses the token and scopes from this terminal without leaving them in a shared server.
 
 **Windows (PowerShell 7.1+)**
 
 ```powershell
 try {
     $env:EPIC_ADO_PAT = Read-Host 'Provider token' -MaskInput
-    if ($env:EPIC_ADO_PAT) { codex }
+    if ($env:EPIC_ADO_PAT) { codex --no-daemon }
 } finally {
     Remove-Item Env:EPIC_ADO_PAT -ErrorAction SilentlyContinue
 }
@@ -60,7 +62,7 @@ try {
     printf '\n'
     if [[ -n "$EPIC_ADO_PAT" ]]; then
         export EPIC_ADO_PAT
-        codex
+        codex --no-daemon
     fi
 )
 ```

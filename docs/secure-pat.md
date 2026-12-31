@@ -53,7 +53,7 @@ Start with an existing Epic stdio registration. This example uses an Azure DevOp
    env = { MCP_MODULES = "reviews,workspace-catalog", EPIC_DATABASE = "/Users/sam/.epic/epic.db" }
    ```
 
-   After putting `/usr/local/share/dotnet/dotnet` in the launcher's `exec` line, change the command as shown below. Keychain may ask for permission at every launch before Epic can respond. If you need longer than [Codex’s default 10 seconds](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), allow 60 seconds with the optional timeout shown here.
+   After putting `/usr/local/share/dotnet/dotnet` in the launcher's `exec` line, change the command as shown below. Keychain may ask for permission at every launch before Epic can respond. If Codex times out while you approve the Keychain request, allow 60 seconds with the optional timeout shown here.
 
    ```toml
    [mcp_servers.epic]

@@ -1,6 +1,6 @@
 # Install Epic on Apple Silicon
 
-Use a native ARM64 terminal on an Apple Silicon Mac. The package includes the .NET runtime. Intel Macs are unsupported.
+Use a native ARM64 terminal on an Apple Silicon Mac. Packages marked `ASP.NET-CORE-RUNTIME` need the [arm64 ASP.NET Core Runtime 11](install/local-mcp.md#check-the-runtime). Intel Macs are unsupported.
 
 For an existing installation, start with [Update or recover Epic](install/manage.md). For a first install, choose a [release](https://github.com/epic-software/epic-mcp/releases) that includes `epic-osx-arm64.tar.gz`.
 
