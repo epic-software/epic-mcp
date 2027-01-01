@@ -25,7 +25,24 @@ Use a review to challenge a rule that matters to users. For example, can any ent
 | Local SQLite database | Frozen brief, source versions, scan and assignment history, model attribution, execution IDs, checks, controls and decisions | A reviewer can reconstruct a decision and compare reruns. Only the authenticated owner’s partition of a local workspace is selected. |
 | Model provider | Question, one check, approved context text and selected Git blobs. A verifier also sees the location hint, two probe inputs and possible outcome labels. | An isolated request can evaluate the same behavior without the prior diagnosis or conversation. Budget one call per assignment plus one for each requested verification that passes preflight. |
 | Connected queue | Owner, repository and input fingerprints, branch, head, requested model, device public key, timestamps, progress and optional projection hash | The host can freeze a scan and reject conflicting retries without receiving the private brief or Flags. |
-| Connected workspace | Signed versions per approved finding with original owner, location, impact, target, model attribution, proof digests, status, checked target, evidence level and times | Other reviewers can act on the decision. Private traces, dismissal reasons and unselected observations stay on the PC. |
+| Connected workspace | Signed versions per approved finding with original owner, location, impact, target, model attribution, proof digests, status, checked target, evidence level and times. Beside each version the place of the finding: commit, path, line and the SHA-256 of the committed file | Other reviewers can act on the decision, and a program that holds the same file finds the code without a clone. Private traces, dismissal reasons, unselected observations and source stay on the PC. |
+
+## The place of a finding
+
+The location of a finding is text for a reader. The place says the same for a program. Epic reads it from the checked commit when an independent check completes, so a later version of a finding has the place at its own commit.
+
+| Member | Value |
+| --- | --- |
+| `commit` | The full ID of the checked commit, which is the `head` of the update |
+| `path` | The file relative to the root of the Git repository, as Git spells it, in a worktree too |
+| `firstLine`, `lastLine` | The reported line, counted from 1. Epic reports one line, so both are the same |
+| `fileHash` | SHA-256 of the bytes that the commit holds for the file, in lowercase hexadecimal digits. No line ending is converted and no filter runs, so it can differ from the hash of the working file |
+| `artifact` | The declaration at the place, as a code catalogue names it. Nothing supplies one to Epic yet, so it is `null` |
+
+- Epic leaves the place out when the commit does not hold the reported line of a regular file, or when no checkout on this PC holds the commit. The check and the publication go on without it. Checks that were stored before this version have no place.
+- The place is in the preview under **All fields sent to Epic** and the approval covers it.
+- A request to `updates` carries it as `place`, beside `update` and `signature`. The signed text of Reviews API v1 does not change. A host that does not know `place` ignores it and accepts the update. `placeSignature` covers the web JSON of the update with `place` as its last member, so a host can tell that the enrolled device approved this place for this version. Both members are absent when the place is not known.
+- The [fixture of a placed update](../tests/Contracts/reviews-api/placed-update.json) holds the exact texts and both signatures. The [place tests](../tests/Epic.ContractTests/ConnectedMode/FindingPlaceTests.cs) cover line endings, worktrees and locations without a place. The [wire tests](../tests/Epic.ContractTests/ConnectedMode/ReviewWireFixtureTests.cs) cover an earlier host and an earlier stored check.
 
 ## Reading the monitor
 
@@ -64,6 +81,7 @@ Use a review to challenge a rule that matters to users. For example, can any ent
 - [Live commands](../src/Epic.Modules.Reviews/Live/LiveReviewTools.cs)
 - [Execution and verification](../src/Epic.Modules.Reviews/Live/LiveReviews.cs)
 - [Flag history](../src/Epic.Reviews/Live/FlagReview.cs)
+- [Place of a finding](../src/Epic.Reviews/Live/FindingPlace.cs)
 - [Independent checks](../src/Epic.Modules.Reviews/Live/VerificationWorker.cs)
 - [Local storage](../src/Epic.Reviews.Data.Sql/Live/ScanJournal.cs)
 - [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)

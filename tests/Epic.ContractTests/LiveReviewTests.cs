@@ -268,6 +268,9 @@ public sealed class LiveReviewTests
         track = scan.Tracks![selected];
         await Assert.That(track.PublishedAt.HasValue).IsTrue();
         await Assert.That(api.Promotions).IsEqualTo(1);
+        await Assert.That(proof.Place).IsEqualTo(new FindingPlace(scan.Manifest.Head, "Rules.cs", 1, 1,
+            await CommittedHashAsync(folder, scan.Manifest.Head, cancellationToken)));
+        await Assert.That(api.Sent!.Place).IsEqualTo(proof.Place);
         var excerpt = new LiveCommand("excerpt", scanId, Digest: track.Finding!.ProofHash, FindingId: track.Finding.FindingId);
         await Assert.That(async () => await live.ExecuteAsync(local, excerpt with { Digest = "other" }, cancellationToken))
             .Throws<ReviewValidationException>();
@@ -333,6 +336,8 @@ public sealed class LiveReviewTests
         await Assert.That(track.History.Last().Proof!.Measured!.ControlActual).IsEqualTo("true");
         await Assert.That(track.Preview!.Version).IsEqualTo(2);
         await Assert.That(track.Preview.Head).IsEqualTo(fix.Head);
+        await Assert.That(track.Preview.Place).IsEqualTo(new FindingPlace(fix.Head, "Rules.cs", 1, 1,
+            await CommittedHashAsync(folder, fix.Head, cancellationToken)));
         await Assert.That(track.Finding!.Head).IsEqualTo(scan.Manifest.Head);
         await live.ExecuteAsync(local, resolve, cancellationToken);
         await Assert.That(model.Calls).IsEqualTo(4);
@@ -374,6 +379,21 @@ public sealed class LiveReviewTests
         {
             File.SetAttributes(file, FileAttributes.Normal);
         }
+    }
+
+    // The bytes that the commit holds for the file, as Git writes them.
+    private static async Task<string> CommittedHashAsync(string folder, string head, CancellationToken token)
+    {
+        using Process process = Process.Start(new ProcessStartInfo("git", ["show", head + ":Rules.cs"])
+        {
+            WorkingDirectory = folder,
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        })!;
+        string hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(process.StandardOutput.BaseStream, token));
+        await process.WaitForExitAsync(token);
+        return hash;
     }
 
     private static async Task GitAsync(string folder, CancellationToken token, params string[] args)
@@ -970,6 +990,9 @@ public sealed class LiveReviewTests
         /// <summary>Approval is the only request allowed to contain a Finding.</summary>
         internal int Promotions { get; private set; }
 
+        /// <summary>The last finding update that was sent for approval.</summary>
+        internal SignedUpdate? Sent { get; private set; }
+
         /// <summary>No source or private evidence belongs in a queue or progress message.</summary>
         internal bool Leaked { get; private set; }
 
@@ -987,6 +1010,7 @@ public sealed class LiveReviewTests
             if (path.EndsWith("/updates", StringComparison.Ordinal))
             {
                 SignedUpdate approval = JsonSerializer.Deserialize<SignedUpdate>(body, JsonSerializerOptions.Web)!;
+                Sent = approval;
                 _published = new(approval.Update.Finding, DateTimeOffset.UtcNow, [], null);
                 Leaked |= body.Contains("bool Allow", StringComparison.Ordinal) || body.Contains("True for dispatched", StringComparison.Ordinal);
                 Promotions++;

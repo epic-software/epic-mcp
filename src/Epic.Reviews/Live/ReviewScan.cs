@@ -27,10 +27,25 @@ public sealed record ReviewReceipt(Guid ScanId, string Owner, DateTimeOffset At,
 
 /// <summary>Only the approved original and the latest attested lifecycle facts may cross the device boundary.</summary>
 public sealed record FindingUpdate(SharedReview Finding, Guid FlagId, string Revision, int Version, string State,
-    string Head, string Branch, string Model, string Level, DateTimeOffset CheckedAt, string CheckHash, string Verdict);
+    string Head, string Branch, string Model, string Level, DateTimeOffset CheckedAt, string CheckHash, string Verdict)
+{
+    /// <summary>The reviewer approves the place with the update. It is sent beside the update, never inside it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FindingPlace? Place { get; init; }
+}
 
 /// <summary>Bind the lifecycle and version to the enrolled signing device.</summary>
-public sealed record SignedUpdate(FindingUpdate Update, string Signature);
+/// <remarks>The first signature covers the update alone, so a host that does not know a place still verifies it.</remarks>
+public sealed record SignedUpdate(FindingUpdate Update, string Signature)
+{
+    /// <summary>Where the finding stands at the head of the update. It is left out when it is not known.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FindingPlace? Place { get; init; }
+
+    /// <summary>Binds the place to this update. It covers the update with the place as its last member.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlaceSignature { get; init; }
+}
 
 /// <summary>Record server time and the authenticated name independently of client-provided text.</summary>
 public sealed record FindingReceipt(FindingUpdate Update, DateTimeOffset At, string? Author);
@@ -90,6 +105,10 @@ public sealed record VerificationRun(Guid FlagId, string Branch, string Head, st
     /// <summary>Every resolution reuses the original intent.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? IntentDigest { get; init; }
+
+    /// <summary>Read from the checked commit. Earlier proofs and a location that the commit does not hold have none.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public FindingPlace? Place { get; init; }
 }
 
 /// <summary>Retain the platform clock for phases with no agent response, including cancellations.</summary>

@@ -52,7 +52,10 @@ public sealed record FlagReview(Guid FlagId, int Index, string Revision, string 
 
             return new(Finding, FlagId, Revision, SharedVersion + 1, State, last.Request.Head, last.Request.Branch,
                 last.Proof.Result.Model, last.Proof.Measured == null ? "Corroborated" : "Reproduced",
-                last.Proof.Result.Finished, ReviewScan.Hash(last.Proof), last.Outcome);
+                last.Proof.Result.Finished, ReviewScan.Hash(last.Proof), last.Outcome)
+            {
+                Place = last.Proof.Place
+            };
         }
     }
 
@@ -85,7 +88,7 @@ public sealed record FlagReview(Guid FlagId, int Index, string Revision, string 
         Finish(new(Pending!, stopped ? "Stopped" : "Refused", DateTimeOffset.UtcNow, State, reason));
 
     /// <summary>The supervisor derives the outcome from the independent observation and the frozen cases.</summary>
-    public FlagReview Complete(ReviewScan scan, Observation answer, BehaviorCheck? measured, string provider)
+    public FlagReview Complete(ReviewScan scan, Observation answer, BehaviorCheck? measured, string provider, FindingPlace? place)
     {
         ReviewRequest request = Pending ?? throw new ReviewValidationException("No active verification request.");
         Observation flag = scan.Assignments[Index]!;
@@ -115,7 +118,8 @@ public sealed record FlagReview(Guid FlagId, int Index, string Revision, string 
             Provider = provider,
             Measured = measured,
             Policy = "behavior-v1",
-            IntentDigest = scan.Manifest.Digest
+            IntentDigest = scan.Manifest.Digest,
+            Place = place
         };
         string state = (request.Resolution, outcome) switch
         {

@@ -110,6 +110,63 @@ internal sealed class ReviewCheckout(IWorkspaceRepositoryAssignments assignments
         return null;
     }
 
+    /// <summary>Reads where a finding stands from the checked commit, and never from the working file.</summary>
+    /// <remarks>
+    /// A working file can have other line endings than the commit, so its hash would match nothing. A location that the
+    /// commit does not hold as a line of a regular file gives no place. Neither does a repository without a checkout here.
+    /// </remarks>
+    /// <param name="workspace">The local workspace that maps the repository.</param>
+    /// <param name="repository">The mapped repository.</param>
+    /// <param name="head">The full ID of the checked commit.</param>
+    /// <param name="file">The file that the check names.</param>
+    /// <param name="line">The line that the check names, counted from 1.</param>
+    /// <param name="token">Ends the read.</param>
+    /// <returns>The place, or null when it is not known.</returns>
+    internal async Task<FindingPlace?> PlaceAsync(Guid workspace, Guid repository, string head, string file, int line, CancellationToken token)
+    {
+        string? path = Choices(workspace).SingleOrDefault(x => x.RepositoryId == repository)?.CheckoutPath;
+        if (path == null || head.Length is not (40 or 64) || !head.All(char.IsAsciiHexDigitLower) || InvalidFile(file))
+        {
+            return null;
+        }
+
+        try
+        {
+            // Git reads a path relative to the folder it runs in, so only the root of the checkout gives a path of the repository.
+            if ((await ReadAsync(path, ["rev-parse", "--show-prefix"], token, localOnly: true)).Length != 0)
+            {
+                return null;
+            }
+
+            string blob = await BlobIdAsync(path, head, file, localOnly: true, token);
+            byte[] bytes = await RunAsync(path, ["cat-file", "blob", blob], BytesAsync, localOnly: true, token);
+            return line >= 1 && line <= Lines(bytes)
+                ? new(head, file, line, line, Convert.ToHexStringLower(SHA256.HashData(bytes))) : null;
+        }
+        catch (Exception error) when (error is ReviewValidationException or IOException or DecoderFallbackException or System.ComponentModel.Win32Exception)
+        {
+            // A place is an extra. Without one the finding is published as before.
+            token.ThrowIfCancellationRequested();
+            return null;
+        }
+    }
+
+    // A line ends at a line feed, a carriage return with a line feed, or a carriage return alone. The rest after the last
+    // end is a line too, when there is one.
+    private static int Lines(ReadOnlySpan<byte> bytes)
+    {
+        int ends = 0;
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            if (bytes[i] == '\n' || (bytes[i] == '\r' && (i + 1 == bytes.Length || bytes[i + 1] != '\n')))
+            {
+                ends++;
+            }
+        }
+
+        return bytes.Length == 0 || bytes[^1] is (byte)'\n' or (byte)'\r' ? ends : ends + 1;
+    }
+
     private static bool InvalidFile(string x) => string.IsNullOrWhiteSpace(x) || x.Length > 320 ||
         x.StartsWith('/', StringComparison.Ordinal) || x.Contains('\\', StringComparison.Ordinal) || x.Contains(':', StringComparison.Ordinal) || x.Any(char.IsControl) ||
         x.Split('/').Any(s => s is "." or ".." or "" or ".git");
@@ -139,13 +196,7 @@ internal sealed class ReviewCheckout(IWorkspaceRepositoryAssignments assignments
 
     private static async Task<(string Text, long Size)> BlobAsync(string path, string head, string file, long remaining, CancellationToken token, bool localOnly = false)
     {
-        string item = await ReadAsync(path, ["ls-tree", head, "--", file], token, localOnly: localOnly);
-        if (!item.StartsWith("100644 blob ", StringComparison.Ordinal) && !item.StartsWith("100755 blob ", StringComparison.Ordinal))
-        {
-            throw new ReviewValidationException("Every selected file must be a regular file tracked at the displayed commit.");
-        }
-
-        string blob = item.Split('\t')[0].Split(' ')[2];
+        string blob = await BlobIdAsync(path, head, file, localOnly, token);
         if (!long.TryParse(await ReadAsync(path, ["cat-file", "-s", blob], token, localOnly: localOnly), out long size) || size > remaining)
         {
             throw new ReviewValidationException("Select at most 96 KB of source for one scan.");
@@ -160,7 +211,30 @@ internal sealed class ReviewCheckout(IWorkspaceRepositoryAssignments assignments
         return (text, size);
     }
 
+    private static async Task<string> BlobIdAsync(string path, string head, string file, bool localOnly, CancellationToken token)
+    {
+        string item = await ReadAsync(path, ["ls-tree", head, "--", file], token, localOnly: localOnly);
+        return item.StartsWith("100644 blob ", StringComparison.Ordinal) || item.StartsWith("100755 blob ", StringComparison.Ordinal)
+            ? item.Split('\t')[0].Split(' ')[2]
+            : throw new ReviewValidationException("Every selected file must be a regular file tracked at the displayed commit.");
+    }
+
     private static async Task<string> ReadAsync(string path, string[] args, CancellationToken token, bool trim = true, bool localOnly = false)
+    {
+        string result = await RunAsync(path, args, static (output, token) => output.ReadToEndAsync(token), localOnly, token);
+        return trim ? result.TrimEnd('\r', '\n') : result;
+    }
+
+    // The bytes as Git writes them. Reading them as text would drop a byte order mark.
+    private static async Task<byte[]> BytesAsync(StreamReader output, CancellationToken token)
+    {
+        using var bytes = new MemoryStream();
+        await output.BaseStream.CopyToAsync(bytes, token);
+        return bytes.ToArray();
+    }
+
+    private static async Task<T> RunAsync<T>(string path, string[] args, Func<StreamReader, CancellationToken, Task<T>> read,
+        bool localOnly, CancellationToken token)
     {
         ProcessStartInfo info = new("git")
         {
@@ -189,13 +263,13 @@ internal sealed class ReviewCheckout(IWorkspaceRepositoryAssignments assignments
         process.StandardInput.Close();
         using CancellationTokenRegistration registration = token.Register(() => { if (!process.HasExited) { process.Kill(true); } });
         Task<string> errors = process.StandardError.ReadToEndAsync(token);
-        string result = await process.StandardOutput.ReadToEndAsync(token);
+        T result = await read(process.StandardOutput, token);
         await process.WaitForExitAsync(token);
         if (process.ExitCode != 0 || !string.IsNullOrEmpty(await errors))
         {
             throw new ReviewValidationException("Git could not establish a clean local branch and readable source.");
         }
 
-        return trim ? result.TrimEnd('\r', '\n') : result;
+        return result;
     }
 }

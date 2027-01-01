@@ -14,7 +14,8 @@ public sealed class DesignerRequirementCoverageTests
                 typeof(DesignerRequests.DesignerRequestConformanceTests), typeof(DesignerRequests.DesignerChangeTests),
                 typeof(ConnectedMode.ConnectedDesignerTests), typeof(ConnectedMode.ConnectedDesignerStorageTests),
                 typeof(ConnectedMode.ConnectedEvidenceTests), typeof(ConnectedMode.RecordedEvidenceTests),
-                typeof(ConnectedMode.RecordedEvidenceRulesTests), typeof(ConnectedMode.ConnectedEvidenceRulesTests))
+                typeof(ConnectedMode.RecordedEvidenceRulesTests), typeof(ConnectedMode.ConnectedEvidenceRulesTests),
+                typeof(ConnectedMode.FindingPlaceTests))
             .Append(DesignerRequirementCoverage.TestCases(typeof(WorkspaceAccessTests))
                 .Single(test => test.Name == nameof(WorkspaceAccessTests.Designer_LimitedHost_ReadsAndWritesOnlyInPermittedWorkspacesWithoutContactingAProvider)))
             .Append(DesignerRequirementCoverage.TestCases(typeof(WorkspaceHostedCommitTests))

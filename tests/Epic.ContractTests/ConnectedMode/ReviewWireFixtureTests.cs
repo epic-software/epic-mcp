@@ -1,10 +1,19 @@
+using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Epic.ContractTests.LocalCopy;
+using Epic.Infra.Hosted.Http;
 using Epic.Modules.Reviews.Live;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Data.Sql;
 using Epic.Reviews.Live;
 using Epic.Testing;
+using Epic.Workspace.Contracts;
+using Microsoft.Extensions.DependencyInjection;
+using Observation = Epic.Reviews.Live.Observation;
 
 namespace Epic.ContractTests.ConnectedMode;
 
@@ -26,6 +35,9 @@ namespace Epic.ContractTests.ConnectedMode;
 public sealed class ReviewWireFixtureTests
 {
     private static readonly string s_fixture = Path.Combine(RepositoryPaths.Root, "tests", "Contracts", "reviews-api", "signed-update.json");
+
+    // The same update with a place beside it, signed with another key that was discarded as well.
+    private static readonly string s_placed = Path.Combine(RepositoryPaths.Root, "tests", "Contracts", "reviews-api", "placed-update.json");
 
     /// <summary>
     /// The identifiers of the fixture are the made-up values that the host's tests use as well, so neither copy holds
@@ -183,6 +195,121 @@ public sealed class ReviewWireFixtureTests
         await Assert.That(ofTheUpdate).IsEqualTo(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Text(fixture, "update")))));
     }
 
+    /// <summary>
+    /// The place has a signature of its own, over the update with the place as its last member. The signature of the
+    /// update covers the same text as before, so a changed place breaks the second signature alone.
+    /// </summary>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-finding-place")]
+    public async Task Signatures_OfThePlacedFixture_HoldForTheBytesOfTheClient(CancellationToken cancellationToken)
+    {
+        // Arrange
+        JsonNode fixture = JsonNode.Parse(await File.ReadAllTextAsync(s_placed, cancellationToken))!;
+        FindingUpdate update = Update(fixture);
+        FindingPlace place = JsonSerializer.Deserialize<FindingPlace>(Text(fixture, "place"), JsonSerializerOptions.Web)!;
+
+        // Act
+        FindingUpdate approved = update with { Place = place };
+        FindingUpdate moved = update with { Place = place with { FirstLine = 41 } };
+
+        // Assert
+        await Assert.That(Json(place)).IsEqualTo(Text(fixture, "place"));
+        await Assert.That(Json(update)).IsEqualTo(Text(fixture, "update"));
+        await Assert.That(Json(approved)).IsEqualTo(Text(fixture, "approved"));
+        await Assert.That(Holds(Text(fixture, "publicKey"), Json(update), Text(fixture, "signature"))).IsTrue();
+        await Assert.That(Holds(Text(fixture, "publicKey"), Json(approved), Text(fixture, "placeSignature"))).IsTrue();
+        await Assert.That(Holds(Text(fixture, "publicKey"), Json(moved), Text(fixture, "placeSignature"))).IsFalse();
+    }
+
+    /// <summary>
+    /// The reviewer approves the place together with the update, so a preview with another place needs another approval.
+    /// </summary>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-finding-place")]
+    public async Task Approve_OfAnotherPlaceThanThePreview_IsRefused(CancellationToken cancellationToken)
+    {
+        // Arrange
+        FindingUpdate update = Update(await FixtureAsync(cancellationToken));
+        using var device = new ReviewDevice(ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        ReviewScan scan = Scan(await FixtureAsync(cancellationToken), update.Finding, device);
+        FlagReview track = Track(update, Place(update));
+
+        // Act
+        ReviewValidationException? refused = await Assert.That(() => device.Approve(scan, track,
+            Track(update, Place(update) with { FirstLine = 41 }).ApprovalDigest)).Throws<ReviewValidationException>();
+
+        // Assert
+        await Assert.That(refused!.Message).IsEqualTo("Review the current finding before sharing it.");
+        await Assert.That(track.Preview!.Place).IsEqualTo(Place(update));
+    }
+
+    /// <summary>
+    /// A host that was built before the place existed verifies the update as it always did and ignores what stands beside
+    /// it. A check that an earlier version of Epic stored has no place, and its finding goes out in the earlier form.
+    /// </summary>
+    /// <param name="placed">Whether the stored check holds a place.</param>
+    /// <param name="members">The members of the request body.</param>
+    /// <param name="cancellationToken">Ends the test at its time limit.</param>
+    [Test]
+    [EpicRequirement("connected-finding-place")]
+    [Arguments(true, "update,signature,place,placeSignature")]
+    [Arguments(false, "update,signature")]
+    public async Task Share_ToAHostThatKnowsNoPlace_IsAccepted(bool placed, string members, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var temp = new TemporaryDirectory();
+        string database = Path.Combine(temp.Path, "epic.db");
+        await TestDatabase.CreateAsync(database, cancellationToken);
+        await using ServiceProvider services = new ServiceCollection().AddReviewsPersistence(database).BuildServiceProvider();
+        ScanJournal journal = services.GetRequiredService<ScanJournal>();
+        JsonNode fixture = await FixtureAsync(cancellationToken);
+        FindingUpdate update = Update(fixture);
+        using var device = new ReviewDevice(ECDsa.Create(ECCurve.NamedCurves.nistP256));
+        FlagReview track = Track(update, placed ? Place(update) : null);
+        ReviewScan scan = Scan(fixture, update.Finding, device) with { Tracks = [track] };
+        using var earlier = new EarlierHost(scan.Account, device.PublicKey);
+        using var transport = new HostTransport(earlier, TimeSpan.FromSeconds(15));
+        var host = new ReviewHost(new HostConnection(ConnectedIndex.Settings, transport, new PersonOnThisPc()), ConnectedIndex.Settings, TimeProvider.System);
+        using var agent = new ReviewAgent(new HttpClient(), null, "review-model");
+        var live = new LiveReviews(host, device, new ReviewSources(services), new ReviewCheckout(new NoCheckout()), journal, agent);
+        string scope = host.Scope(scan.Account, scan.LocalWorkspace);
+        journal.Append(scope, scan);
+
+        // Act
+        await live.ExecuteAsync(scan.LocalWorkspace, new("share", scan.Manifest.ScanId, FlagId: track.FlagId, Revision: track.Revision,
+            RequestId: Guid.NewGuid(), Version: scan.Step.Sequence, Digest: track.ApprovalDigest), cancellationToken);
+
+        // Assert
+        JsonObject body = JsonNode.Parse(earlier.Body!)!.AsObject();
+        FlagReview shared = journal.Read(scope).Single().Tracks!.Single();
+        await Assert.That(string.Join(',', body.Select(static member => member.Key))).IsEqualTo(members);
+        await Assert.That(shared.SharedVersion).IsEqualTo(1);
+        await Assert.That(shared.Finding).IsEqualTo(update.Finding);
+        await Assert.That(Json(track).Contains("\"place\"", StringComparison.Ordinal)).IsEqualTo(placed);
+        if (placed)
+        {
+            await Assert.That(body["place"]!.ToJsonString()).IsEqualTo("""
+                {"commit":"7c46762a3cc4ad23eb4431fe91d7c08aa3d3d736","path":"src/Orders/Rules.cs","firstLine":42,"lastLine":42,"fileHash":"c3f9c8c283a2b1f2f1896f27a01cbe3cddc0c9d93f752e4639035a0f5b36f6e8","artifact":null}
+                """);
+            await Assert.That(Holds(device.PublicKey, Json(track.Preview!), body["placeSignature"]!.GetValue<string>())).IsTrue();
+        }
+    }
+
+    private static FindingPlace Place(FindingUpdate update) =>
+        new(update.Head, "src/Orders/Rules.cs", 42, 42, "c3f9c8c283a2b1f2f1896f27a01cbe3cddc0c9d93f752e4639035a0f5b36f6e8");
+
+    private static string Json<T>(T value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
+
+    private static bool Holds(string publicKey, string text, string signature)
+    {
+        using var key = ECDsa.Create();
+        key.ImportSubjectPublicKeyInfo(Convert.FromBase64String(publicKey), out _);
+        return key.VerifyData(Encoding.UTF8.GetBytes(text), Convert.FromBase64String(signature), HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+    }
+
     private static async Task<JsonNode> FixtureAsync(CancellationToken cancellationToken) =>
         JsonNode.Parse(await File.ReadAllTextAsync(s_fixture, cancellationToken))!;
 
@@ -204,9 +331,15 @@ public sealed class ReviewWireFixtureTests
             finding.VerifiedAt, new(4, "Completed", manifest.Agents), new Observation?[manifest.Agents]);
     }
 
+    private static ReviewScan Scan(JsonNode fixture, SharedReview finding, ReviewDevice device)
+    {
+        ReviewScan scan = Scan(fixture, finding);
+        return scan with { Manifest = scan.Manifest with { PublicKey = device.PublicKey } };
+    }
+
     // The flag of the update after one confirmed check of the original commit, so that the update of the fixture is the
     // next version it shares. Only the check hash differs: the PC takes it from the proof it holds.
-    private static FlagReview Track(FindingUpdate update)
+    private static FlagReview Track(FindingUpdate update, FindingPlace? place = null)
     {
         var request = new ReviewRequest(Guid.NewGuid(), update.Revision, false, update.CheckedAt, update.Finding.Owner, update.Model,
             update.Branch, update.Head, "tree", "input");
@@ -215,9 +348,53 @@ public sealed class ReviewWireFixtureTests
             "Pending orders can still be cancelled.");
         var proof = new VerificationRun(update.FlagId, update.Branch, update.Head, "tree", "input", result)
         {
-            Measured = new("Cancel(dispatched)", "refunded", "Cancel(pending)", "refunded")
+            Measured = new("Cancel(dispatched)", "refunded", "Cancel(pending)", "refunded"),
+            Place = place
         };
         return new(update.FlagId, 1, update.Revision, update.State, [new(request, update.Verdict, update.CheckedAt, update.State, Proof: proof)],
             Finding: update.Finding);
+    }
+
+    private sealed class NoCheckout : IWorkspaceRepositoryAssignments
+    {
+        /// <inheritdoc />
+        public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null,
+            CancellationToken cancellationToken = default) => [];
+    }
+
+    /// <summary>
+    /// A host with the records from before the place. It reads a request with them, checks the signature over the text
+    /// that they give and answers with them.
+    /// </summary>
+    private sealed class EarlierHost(ReviewAccount account, string publicKey) : HttpMessageHandler
+    {
+        /// <summary>The body of the publication as it arrived.</summary>
+        internal string? Body { get; private set; }
+
+        /// <inheritdoc />
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Get)
+            {
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(account) };
+            }
+
+            Body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            EarlierSigned signed = JsonSerializer.Deserialize<EarlierSigned>(Body, JsonSerializerOptions.Web)!;
+            return Holds(publicKey, Json(signed.Update), signed.Signature)
+                ? new(HttpStatusCode.OK) { Content = JsonContent.Create(new EarlierReceipt(signed.Update, signed.Update.CheckedAt, "Reviewer")) }
+                : new(HttpStatusCode.Conflict) { Content = JsonContent.Create(new { reason = "InvalidProjection" }) };
+        }
+
+        private sealed record EarlierFinding(Guid WorkspaceId, string Owner, Guid ScanId, Guid FindingId, string Repository,
+            string Branch, string Head, string Digest, string Title, string Impact, string Location, string Investigator,
+            string Verifier, DateTimeOffset VerifiedAt, string ProofHash);
+
+        private sealed record EarlierUpdate(EarlierFinding Finding, Guid FlagId, string Revision, int Version, string State,
+            string Head, string Branch, string Model, string Level, DateTimeOffset CheckedAt, string CheckHash, string Verdict);
+
+        private sealed record EarlierSigned(EarlierUpdate Update, string Signature);
+
+        private sealed record EarlierReceipt(EarlierUpdate Update, DateTimeOffset At, string? Author);
     }
 }

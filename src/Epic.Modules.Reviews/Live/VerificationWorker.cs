@@ -118,7 +118,8 @@ internal sealed partial class LiveReviews
             Observation answer = await agent.RunAsync(scan.Intent, source, scan.Intent.Checks[track.Index], flag, token);
             BehaviorCheck? measured = PredicateCheck.Measure(source, flag, answer.Line);
             await RequireSameAsync(scan, source, token);
-            FlagReview completed = track.Complete(scan, answer, measured, agent.Provider);
+            FindingPlace? place = await checkout.PlaceAsync(scan.LocalWorkspace, scan.RepositoryId, source.Head, answer.File, answer.Line, token);
+            FlagReview completed = track.Complete(scan, answer, measured, agent.Provider, place);
             token.ThrowIfCancellationRequested();
             isolation.RequireUnchanged();
             journal.Append(scope, scan.Record(completed), changed: completed);

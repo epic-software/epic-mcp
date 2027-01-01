@@ -211,8 +211,9 @@ internal sealed class ReviewDevice : IDisposable
             throw new ReviewValidationException("Review the current finding before sharing it.");
         }
 
-        return new(preview, Convert.ToBase64String(_key.SignData(JsonSerializer.SerializeToUtf8Bytes(preview, JsonSerializerOptions.Web),
-            HashAlgorithmName.SHA256)));
+        // The signed text of an update is fixed, so a place goes beside it under a signature of its own.
+        FindingUpdate update = preview with { Place = null };
+        return new(update, Sign(update)) { Place = preview.Place, PlaceSignature = preview.Place == null ? null : Sign(preview) };
     }
 
     /// <summary>A click applies only to the exact preview digest.</summary>
@@ -225,8 +226,11 @@ internal sealed class ReviewDevice : IDisposable
             throw new ReviewValidationException("Open a new preview of a verified private Finding on the initiating PC.");
         }
 
-        return new(finding, Convert.ToBase64String(_key.SignData(JsonSerializer.SerializeToUtf8Bytes(finding, JsonSerializerOptions.Web), HashAlgorithmName.SHA256)));
+        return new(finding, Sign(finding));
     }
+
+    private string Sign<T>(T value) =>
+        Convert.ToBase64String(_key.SignData(JsonSerializer.SerializeToUtf8Bytes(value, JsonSerializerOptions.Web), HashAlgorithmName.SHA256));
 
     /// <inheritdoc />
     public void Dispose() => _key.Dispose();
